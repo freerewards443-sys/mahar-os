@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+<style name="Theme.PanicParcel" parent="android:Theme.Material.NoActionBar">
+<item name="android:windowLightStatusBar">false</item>
+<item name="android:statusBarColor">#E65100</item>
+<item name="android:navigationBarColor">#BF360C</item>
+<item name="android:windowBackground">#1A237E</item>
+<item name="android:fontFamily">sans</item>
+</style>
+</resources>

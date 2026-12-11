@@ -1,0 +1,68 @@
+name: Build Panic Parcel APK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: 8.7
+
+      - name: Read version from build.gradle
+        id: version
+        run: |
+          CODE=$(grep -E 'versionCode = ' android/PanicParcel/app/build.gradle | grep -oE '[0-9]+' | head -1)
+          NAME=$(grep -E 'versionName = ' android/PanicParcel/app/build.gradle | sed 's/.*"\([^"]*\)".*/\1/' | head -1)
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "versionCode=$CODE versionName=$NAME"
+
+      - name: Build release APK (unsigned)
+        run: |
+          cd android/PanicParcel
+          gradle assembleRelease --no-daemon
+
+      - name: Sign APK with Mahar release key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -e
+          echo "$KEYSTORE_BASE64" | base64 -d > mahar-release.p12
+          UNSIGNED="android/PanicParcel/app/build/outputs/apk/release/app-release-unsigned.apk"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)
+          echo "build-tools: $BT"
+          "$BT/zipalign" -f 4 "$UNSIGNED" PanicParcel-aligned.apk
+          "$BT/apksigner" sign --ks mahar-release.p12 --ks-type PKCS12 \
+            --ks-pass "pass:$KEYSTORE_PASSWORD" --key-pass "pass:$KEY_PASSWORD" \
+            --ks-key-alias "$KEY_ALIAS" --out PanicParcel.apk PanicParcel-aligned.apk
+          "$BT/apksigner" verify --print-certs PanicParcel.apk
+          rm -f mahar-release.p12 PanicParcel-aligned.apk
+          ls -lh PanicParcel.apk
+
+      - name: Upload APK to release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: panic-parcel-android-${{ github.run_number }}
+          name: "Panic Parcel Android ${{ steps.version.outputs.name }}"
+          body: |
+            versionCode: ${{ steps.version.outputs.code }}
+            Panic Parcel v${{ steps.version.outputs.name }} — 3D delivery game: depot se parcel uthao, 3 minute me sahi ghar (naam + number + area) par doorbell baja kar deliver karo. 64 gharon wali city, banana peel, stamina aur city blast. Fully offline, internet nahi chahiye.
+          files: PanicParcel.apk
