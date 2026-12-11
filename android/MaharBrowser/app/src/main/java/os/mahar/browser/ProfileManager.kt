@@ -206,14 +206,62 @@ object ProfileManager {
      * the cookies become active when the user switches to that profile.
      */
     fun saveCookiesToFile(ctx: Context, profileId: String, cookies: List<ImportedCookie>) {
-        val byDomain = cookies.groupBy { it.domain }
+        // Merge with any existing snapshot (new cookies win per name) so
+        // uploading to an existing profile does not wipe its other logins.
+        val merged = LinkedHashMap<String, LinkedHashMap<String, String>>()
+        snapshotMap(ctx, profileId).forEach { (domain, pairs) ->
+            val map = merged.getOrPut(domain) { LinkedHashMap() }
+            pairs.split("; ").forEach { pair ->
+                val eq = pair.indexOf('=')
+                if (eq > 0) map[pair.substring(0, eq)] = pair.substring(eq + 1)
+            }
+        }
+        cookies.forEach { c ->
+            merged.getOrPut(c.domain) { LinkedHashMap() }[c.name] = c.value
+            trackDomain(ctx, profileId, c.domain)
+        }
         val lines = StringBuilder()
-        for ((domain, list) in byDomain) {
-            val pairs = list.joinToString("; ") { "${it.name}=${it.value}" }
+        for ((domain, map) in merged) {
+            val pairs = map.entries.joinToString("; ") { "${it.key}=${it.value}" }
             lines.append(domain).append('\t').append(pairs).append('\n')
-            trackDomain(ctx, profileId, domain)
         }
         try { cookieFile(ctx, profileId).writeText(lines.toString()) } catch (_: Exception) { }
+    }
+
+    /** A profile's saved snapshot as domain -> "name=value; name2=value2". */
+    fun snapshotMap(ctx: Context, profileId: String): Map<String, String> {
+        val out = LinkedHashMap<String, String>()
+        try {
+            val file = cookieFile(ctx, profileId)
+            if (file.exists()) {
+                file.readLines().forEach { line ->
+                    val parts = line.split('\t', limit = 2)
+                    if (parts.size == 2) out[parts[0]] = parts[1]
+                }
+            }
+        } catch (_: Exception) { }
+        return out
+    }
+
+    fun deleteSnapshot(ctx: Context, profileId: String) {
+        try { cookieFile(ctx, profileId).delete() } catch (_: Exception) { }
+    }
+
+    /** Export a (background) profile's saved snapshot as Netscape text. */
+    fun exportSnapshotText(ctx: Context, profileId: String): String {
+        val sb = StringBuilder()
+        sb.append("# Netscape HTTP Cookie File — Mahar Browser export\n")
+        for ((domain, cookies) in snapshotMap(ctx, profileId).toSortedMap()) {
+            cookies.split("; ").forEach { pair ->
+                val eq = pair.indexOf('=')
+                if (eq > 0) {
+                    sb.append(domain).append("\tTRUE\t/\tFALSE\t0\t")
+                        .append(pair.substring(0, eq)).append('\t')
+                        .append(pair.substring(eq + 1)).append('\n')
+                }
+            }
+        }
+        return sb.toString()
     }
 
     /** Apply parsed cookies to the WebView; returns how many were set. */

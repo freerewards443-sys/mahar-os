@@ -37,7 +37,15 @@ class CookiesActivity : AppCompatActivity() {
                     Toast.makeText(this, "No cookies found in this file", Toast.LENGTH_LONG).show()
                     return@registerForActivityResult
                 }
-                val n = ProfileManager.applyCookies(this, profile.id, cookies)
+                // Live cookies belong to the FRONT profile only. Uploading to
+                // a background profile must go to its snapshot file, or the
+                // accounts mix immediately.
+                val n = if (profile.id == ProfileManager.current(this).id) {
+                    ProfileManager.applyCookies(this, profile.id, cookies)
+                } else {
+                    ProfileManager.saveCookiesToFile(this, profile.id, cookies)
+                    cookies.size
+                }
                 markChanged()
                 Toast.makeText(this, "$n cookies uploaded to ${profile.name}", Toast.LENGTH_SHORT).show()
                 refresh()
@@ -111,8 +119,13 @@ class CookiesActivity : AppCompatActivity() {
             uploadNewLauncher.launch("*/*")
         }
         findViewById<Button>(R.id.cookies_export).setOnClickListener {
-            val domains = ProfileManager.domains(this, profile.id)
-            val text = ProfileManager.exportNetscapeText(domains)
+            // Export THIS profile's cookies: live ones only if it is the
+            // front profile, otherwise its saved snapshot.
+            val text = if (profile.id == ProfileManager.current(this).id) {
+                ProfileManager.exportNetscapeText(ProfileManager.domains(this, profile.id))
+            } else {
+                ProfileManager.exportSnapshotText(this, profile.id)
+            }
             val where = ProfileManager.exportToDownloads(this, profile.id, profile.name, text)
             Toast.makeText(this, "Saved to $where", Toast.LENGTH_LONG).show()
         }
@@ -121,12 +134,22 @@ class CookiesActivity : AppCompatActivity() {
                 .setTitle("Clear Cookies?")
                 .setMessage("You will need to log in again on all sites in this profile.")
                 .setPositiveButton("Clear") { _, _ ->
-                    ProfileManager.clearCookies {
-                        runOnUiThread {
-                            markChanged()
-                            Toast.makeText(this, "Cookies cleared", Toast.LENGTH_SHORT).show()
-                            refresh()
+                    if (profile.id == ProfileManager.current(this).id) {
+                        ProfileManager.clearCookies {
+                            runOnUiThread {
+                                ProfileManager.deleteSnapshot(this, profile.id)
+                                markChanged()
+                                Toast.makeText(this, "Cookies cleared", Toast.LENGTH_SHORT).show()
+                                refresh()
+                            }
                         }
+                    } else {
+                        // Background profile: delete only its snapshot, never
+                        // the front profile's live cookies.
+                        ProfileManager.deleteSnapshot(this, profile.id)
+                        markChanged()
+                        Toast.makeText(this, "Cookies cleared", Toast.LENGTH_SHORT).show()
+                        refresh()
                     }
                 }
                 .setNegativeButton(android.R.string.cancel, null)
@@ -145,7 +168,9 @@ class CookiesActivity : AppCompatActivity() {
     private fun refresh() {
         container.removeAllViews()
         val cm = CookieManager.getInstance()
-        val domains = ProfileManager.domains(this, profile.id).sorted()
+        val isCurrent = profile.id == ProfileManager.current(this).id
+        val snapshot = if (isCurrent) emptyMap() else ProfileManager.snapshotMap(this, profile.id)
+        val domains = (ProfileManager.domains(this, profile.id) + snapshot.keys).sorted()
         if (domains.isEmpty()) {
             container.addView(TextView(this).apply {
                 text = "No cookies for this profile yet.\n\nTap UPLOAD COOKIES above, or browse and log in — cookies are saved automatically."
@@ -155,7 +180,9 @@ class CookiesActivity : AppCompatActivity() {
             return
         }
         for (domain in domains) {
-            val raw = try { cm.getCookie("https://$domain") } catch (_: Exception) { null }
+            val raw = if (isCurrent) {
+                try { cm.getCookie("https://$domain") } catch (_: Exception) { null }
+            } else snapshot[domain]
             val count = if (raw.isNullOrBlank()) 0 else raw.split("; ").size
             val row = TextView(this).apply {
                 text = "$domain  •  $count cookie" + (if (count == 1) "" else "s")

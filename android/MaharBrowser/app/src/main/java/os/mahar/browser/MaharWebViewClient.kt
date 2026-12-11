@@ -47,8 +47,18 @@ class MaharWebViewClient(private val activity: MainActivity) : WebViewClient() {
 
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
         val url = request.url.toString()
+        if (url.startsWith("intent://")) {
+            // Sites (YouTube etc.) try to bounce the user into their app.
+            // Stay in the browser: load the web fallback if the link has one.
+            val fallback = try {
+                val intent = Intent.parseUri(url, Intent.URI_INTENT_SCHEME)
+                intent.getStringExtra("browser_fallback_url")
+            } catch (_: Exception) { null }
+            if (!fallback.isNullOrBlank()) view.loadUrl(fallback)
+            return true
+        }
         if (!url.startsWith("http://") && !url.startsWith("https://") && url != "about:blank") {
-            // hand non-web schemes (tel:, mailto:, intent:) to the system
+            // hand non-web schemes (tel:, mailto:) to the system
             try {
                 activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
             } catch (_: Exception) { }
@@ -61,8 +71,10 @@ class MaharWebViewClient(private val activity: MainActivity) : WebViewClient() {
         view: WebView, request: WebResourceRequest, error: WebResourceError
     ) {
         super.onReceivedError(view, request, error)
-        // Offline / page failed on the main frame -> Mahar Jump game page
+        // Offline / page failed on the main frame -> Mahar Jump game page.
+        // Remember the real URL so tabs-restore retries the site, not the game.
         if (request.isForMainFrame && !request.url.toString().startsWith("https://mahar.local/")) {
+            activity.onPageError(view, request.url.toString())
             view.loadUrl(MainActivity.GAME)
         }
     }

@@ -39,6 +39,18 @@ object AdBlocker {
     fun shouldBlock(url: String): Boolean {
         if (!enabled) return false
         val lower = url.lowercase()
-        return BLOCKLIST.any { lower.contains(it) }
+        // Domain entries match the HOST only (exact or subdomain), so e.g.
+        // "media.net" does not block "socialmedia.net" or a page whose path
+        // merely contains the text. Path-pattern entries match the URL.
+        val host = try {
+            android.net.Uri.parse(lower).host ?: ""
+        } catch (_: Exception) { "" }
+        return BLOCKLIST.any { entry ->
+            if (entry.contains('/') || entry.contains('_') || entry.contains('-')) {
+                lower.contains(entry)
+            } else {
+                host == entry || host.endsWith(".$entry")
+            }
+        }
     }
 }

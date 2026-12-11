@@ -98,6 +98,8 @@ class MainActivity : AppCompatActivity() {
 
     // v9: background play + tabs restore + per-tab mute + tab previews
     private var backgroundPlay = true
+    private var switchingProfile = false
+    private val errorOriginalUrls = mutableMapOf<WebView, String>()
     private val mutedViews = mutableSetOf<WebView>()
     private val tabThumbs = mutableMapOf<WebView, Bitmap>()
     private val pendingUrls = mutableMapOf<WebView, String>()      // restored, not loaded yet
@@ -321,7 +323,39 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         // Background play may have been stopped from its notification.
         if (::prefs.isInitialized) {
-            backgroundPlay = prefs.getBoolean(BackgroundPlayService.KEY_BG_PLAY, true)
+            val prefOn = prefs.getBoolean(BackgroundPlayService.KEY_BG_PLAY, true)
+            if (backgroundPlay && !prefOn) {
+                backgroundPlay = false
+                val front = currentView()
+                sessions.values.forEach { sess ->
+                    sess.tabs.forEach { wv ->
+                        if (wv != front) try { wv.onPause() } catch (_: Exception) { }
+                    }
+                }
+            } else {
+                backgroundPlay = prefOn
+            }
+        }
+        // A profile deleted on the Profiles page must not leave ghost tabs
+        // playing in the background with no way to reach them.
+        if (::session.isInitialized) {
+            val known = ProfileManager.allProfiles(this).map { it.id }.toSet()
+            val dead = sessions.keys.filter { it !in known && it != currentProfile.id }
+            if (dead.isNotEmpty()) {
+                dead.forEach { id ->
+                    sessions.remove(id)?.tabs?.forEach { wv ->
+                        container.removeView(wv)
+                        viewProfile.remove(wv)
+                        mutedViews.remove(wv)
+                        tabThumbs.remove(wv)
+                        pendingUrls.remove(wv)
+                        restoredTitles.remove(wv)
+                        errorOriginalUrls.remove(wv)
+                        try { wv.destroy() } catch (_: Exception) { }
+                    }
+                }
+                saveSession()
+            }
         }
         // Profile renamed in the Profiles page? Refresh the bar + greeting.
         val fresh = ProfileManager.current(this)
@@ -345,6 +379,7 @@ class MainActivity : AppCompatActivity() {
     private var updateReceiver: android.content.BroadcastReceiver? = null
 
     override fun onDestroy() {
+        saveSession()
         try { updateReceiver?.let { unregisterReceiver(it) } } catch (_: Exception) { }
         sessions.values.forEach { sess -> sess.tabs.forEach { it.destroy() } }
         sessions.clear()
@@ -410,12 +445,16 @@ class MainActivity : AppCompatActivity() {
         tabThumbs.remove(wv)
         pendingUrls.remove(wv)
         restoredTitles.remove(wv)
+        errorOriginalUrls.remove(wv)
         if (index in tabPrivate.indices) tabPrivate.removeAt(index)
         container.removeView(wv)
         wv.destroy()
         if (tabs.isEmpty()) {
             newTab(HOME)
         } else {
+            // Closing a tab before the front one shifts indexes; stay on
+            // the same tab instead of jumping to the next one.
+            if (index < current) current--
             if (current >= tabs.size) current = tabs.size - 1
             showCurrent()
         }
@@ -457,8 +496,13 @@ class MainActivity : AppCompatActivity() {
         }
         front.bringToFront()
         // Restored tab: load its page the first time it is shown.
-        pendingUrls.remove(front)?.let { front.loadUrl(it) }
+        val pending = pendingUrls.remove(front)
+        if (pending != null) {
+            front.loadUrl(pending)
+            if (!addressBar.hasFocus()) addressBar.setText(pending)
+        }
         refreshChrome(front)
+        if (pending != null && !addressBar.hasFocus()) addressBar.setText(pending)
     }
 
     private fun currentView(): WebView? =
@@ -523,6 +567,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    fun onPageError(view: WebView, url: String) {
+        errorOriginalUrls[view] = url
+    }
+
     fun onProgressChanged(view: WebView, progress: Int) {
         if (view == currentView()) {
             progressBar.progress = progress
@@ -531,6 +579,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun onPageFinished(view: WebView, url: String) {
+        if (url != GAME) errorOriginalUrls.remove(view)
         if (backgroundPlay) injectBackgroundPlay(view)
         if (view in mutedViews) applyMute(view, true)
         if (view == currentView()) {
@@ -616,6 +665,7 @@ class MainActivity : AppCompatActivity() {
         }
         try {
             var filename = URLUtil.guessFileName(url, contentDisposition, mimeType)
+                .replace(Regex("[\\\\/:*?\"<>|]"), "_")
             if (filename.isBlank() || filename == "downloadfile" || !filename.contains('.')) {
                 val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType)
                 filename = "download_${System.currentTimeMillis()}" + if (ext != null) ".$ext" else ".bin"
@@ -770,11 +820,15 @@ class MainActivity : AppCompatActivity() {
                 R.id.menu_desktop_site -> {
                     desktopSite = !desktopSite
                     prefs.edit().putBoolean("desktop_site", desktopSite).apply()
-                    tabs.forEach {
-                        it.settings.userAgentString =
-                            if (desktopSite) DESKTOP_UA else mobileUa
-                        it.reload()
+                    // Apply to every tab, but reload only the front one —
+                    // reloading background tabs would restart their videos.
+                    sessions.values.forEach { sess ->
+                        sess.tabs.forEach {
+                            it.settings.userAgentString =
+                                if (desktopSite) DESKTOP_UA else mobileUa
+                        }
                     }
+                    currentView()?.reload()
                     true
                 }
                 R.id.menu_block_ads -> {
@@ -919,6 +973,8 @@ class MainActivity : AppCompatActivity() {
             else if (!openUrl.isNullOrBlank()) currentView()?.loadUrl(openUrl)
             return
         }
+        if (switchingProfile) return
+        switchingProfile = true
         currentView()?.let { captureThumb(it) }
         val oldProfile = currentProfile
         // 1. Old profile's cookies: save a snapshot (its tabs stay alive below)
@@ -929,9 +985,10 @@ class MainActivity : AppCompatActivity() {
             session.tabs.forEach { try { it.onPause() } catch (_: Exception) { } }
         }
         try { db.close() } catch (_: Exception) { }
-        // 3. Clear cookies, then load the new profile's cookies + its tabs
+        // 3. Clear cookies, then load the new profile's cookies + its tabs.
         ProfileManager.clearCookies {
             runOnUiThread {
+                switchingProfile = false
                 ProfileManager.setCurrent(this, target.id)
                 currentProfile = target
                 profileName = target.name
@@ -972,12 +1029,19 @@ class MainActivity : AppCompatActivity() {
                 sess.tabs.forEachIndexed { i, wv ->
                     val priv = i in sess.tabPrivate.indices && sess.tabPrivate[i]
                     if (priv) return@forEachIndexed
-                    val url = pendingUrls[wv] ?: wv.url ?: return@forEachIndexed
+                    // If the tab is showing the offline game because the real
+                    // page failed, save the real page so restore retries it.
+                    val liveUrl = wv.url
+                    val url = pendingUrls[wv]
+                        ?: if (liveUrl == GAME) errorOriginalUrls[wv] ?: liveUrl
+                           else liveUrl
+                        ?: return@forEachIndexed
                     if (url.isBlank() || url == "about:blank") return@forEachIndexed
                     if (i == sess.current) savedCurrent = tabsJson.length()
                     tabsJson.put(JSONObject()
                         .put("url", url)
-                        .put("title", restoredTitles[wv] ?: wv.title ?: ""))
+                        .put("title", restoredTitles[wv] ?: wv.title ?: "")
+                        .put("muted", wv in mutedViews))
                 }
                 if (tabsJson.length() > 0) {
                     profilesJson.put(profileId, JSONObject()
@@ -1020,6 +1084,7 @@ class MainActivity : AppCompatActivity() {
                             viewProfile[wv] = profileId
                             pendingUrls[wv] = url
                             restoredTitles[wv] = t.optString("title")
+                            if (t.optBoolean("muted", false)) mutedViews.add(wv)
                             sess.tabs.add(wv)
                             sess.tabPrivate.add(false)
                         }
@@ -1127,13 +1192,15 @@ class MainActivity : AppCompatActivity() {
     private fun captureThumb(view: WebView) {
         try {
             if (view.width <= 0 || view.height <= 0) return
-            val scale = 360f / view.width
-            val bmp = Bitmap.createBitmap(360, (view.height * scale).toInt().coerceAtLeast(1),
+            // Only the full-size front tab makes a useful preview.
+            if (view != currentView()) return
+            val scale = 240f / view.width
+            val bmp = Bitmap.createBitmap(240, (view.height * scale).toInt().coerceAtLeast(1),
                 Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bmp)
             canvas.scale(scale, scale)
             view.draw(canvas)
-            tabThumbs[view] = bmp
+            tabThumbs.put(view, bmp)?.recycle()
         } catch (_: Exception) { }
     }
 
