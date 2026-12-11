@@ -1,0 +1,106 @@
+name: Build Panic Parcel Godot APK
+
+on:
+  workflow_dispatch:
+
+env:
+  GODOT_VERSION: 4.7.2
+  GODOT_TAG: 4.7.2-stable
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Download Godot editor + export templates
+        run: |
+          set -e
+          mkdir -p ~/godot-dl && cd ~/godot-dl
+          curl -sL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_TAG}/Godot_v${GODOT_TAG}_linux.x86_64.zip"
+          unzip -q godot.zip
+          mv "Godot_v${GODOT_TAG}_linux.x86_64" ~/godot
+          chmod +x ~/godot
+          ~/godot --version
+          curl -sL -o templates.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_TAG}/Godot_v${GODOT_TAG}_export_templates.tpz"
+          mkdir -p ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          unzip -q templates.tpz -d templates-unzipped
+          cp templates-unzipped/templates/* ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable/
+          ls ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable/ | head
+
+      - name: Configure Godot editor settings (Android SDK + debug keystore)
+        run: |
+          set -e
+          echo "ANDROID_HOME=$ANDROID_HOME JAVA_HOME=$JAVA_HOME"
+          keytool -genkeypair -v -keystore ~/debug.keystore -alias androiddebugkey \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass android -keypass android \
+            -dname "CN=Android Debug,O=Android,C=US"
+          mkdir -p ~/.config/godot
+          cat > ~/.config/godot/editor_settings-4.7.tres << EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/debug_keystore = "$HOME/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          export/android/shutdown_adb_on_exit = true
+          EOF
+          cat ~/.config/godot/editor_settings-4.7.tres
+
+      - name: Import project
+        run: |
+          ~/godot --headless --path godot/PanicParcel --import 2>&1 | tail -30
+
+      - name: Run headless self-test
+        run: |
+          set -o pipefail
+          ~/godot --headless --path godot/PanicParcel -- --selftest 2>&1 | tee selftest.log | grep -E "SELFTEST|ERROR|SCRIPT" || true
+          grep -q "SELFTEST RESULT: .* ALL PASS" selftest.log
+
+      - name: Export Android APK (Godot)
+        run: |
+          set -e
+          ~/godot --headless --path godot/PanicParcel --export-release "Android" "$GITHUB_WORKSPACE/PanicParcel-godot.apk" 2>&1 | tail -40
+          ls -lh PanicParcel-godot.apk
+
+      - name: Re-sign APK with Mahar release key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -e
+          echo "$KEYSTORE_BASE64" | base64 -d > mahar-release.p12
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)
+          echo "build-tools: $BT"
+          "$BT/zipalign" -f 4 PanicParcel-godot.apk PanicParcel-aligned.apk
+          "$BT/apksigner" sign --ks mahar-release.p12 --ks-type PKCS12 \
+            --ks-pass "pass:$KEYSTORE_PASSWORD" --key-pass "pass:$KEY_PASSWORD" \
+            --ks-key-alias "$KEY_ALIAS" --out PanicParcel.apk PanicParcel-aligned.apk
+          "$BT/apksigner" verify --print-certs PanicParcel.apk
+          "$BT/aapt" dump badging PanicParcel.apk | head -5
+          rm -f mahar-release.p12 PanicParcel-aligned.apk PanicParcel-godot.apk
+          ls -lh PanicParcel.apk
+
+      - name: Upload APK to release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: panic-parcel-android-3
+          name: "Panic Parcel Android 3.0 (Godot)"
+          body: |
+            versionCode: 3
+            Panic Parcel v3.0 — rebuilt in Godot 4 like a real 3D game: rigged animated courier character (idle/walk/run/jump), single city.glb model with 64 houses in areas 32-A/B/C/D, depot pickup, receipt, doorbell + customer NPC, 3-minute timer, banana slips, city blast, delivery earnings (Rs wallet), SHOP with rideable scooter/bicycle/shoes/backpack/GPS/energy drink/caps, voice lines, living city traffic + pedestrians. Fully offline. Installs over v2.0.
+          files: PanicParcel.apk
