@@ -171,11 +171,11 @@ class OnboardingActivity : Activity() {
                     Toast.makeText(this, "Key theek hai! ✅", Toast.LENGTH_SHORT).show()
                     showStep2()
                 }
-            } catch (e: AiEngine.AiError) {
+            } catch (e: Exception) {
                 runOnUiThread {
                     testBtn.isEnabled = true
                     testBtn.text = "Key test karo aur shuru karo  →"
-                    statusText.text = e.urdu
+                    statusText.text = (e as? AiEngine.AiError)?.urdu ?: "Test fail ho gaya. Internet check kar ke dobara try karo."
                     statusText.setTextColor(p.danger)
                 }
             }

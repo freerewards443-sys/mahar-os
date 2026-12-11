@@ -41,9 +41,15 @@ class SplashActivity : Activity() {
         sub.animate().alpha(1f).setStartDelay(450).setDuration(450).start()
 
         Handler(Looper.getMainLooper()).postDelayed({
-            val next = if (!Prefs.onboarded(this) || !Prefs.hasAnyKey(this))
-                OnboardingActivity::class.java else MainActivity::class.java
-            startActivity(Intent(this, next))
+            // Kuch bhi fail ho, API-key screen par lazmi pohncho
+            val next = try {
+                if (!Prefs.onboarded(this) || !Prefs.hasAnyKey(this))
+                    OnboardingActivity::class.java else MainActivity::class.java
+            } catch (e: Exception) { OnboardingActivity::class.java }
+            try { startActivity(Intent(this, next)) } catch (e: Exception) {
+                try { startActivity(Intent(this, OnboardingActivity::class.java)) }
+                catch (e2: Exception) { }
+            }
             finish()
         }, 1600)
     }

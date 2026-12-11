@@ -34,11 +34,12 @@ object Ui {
     )
 
     fun palette(ctx: Context): Palette {
-        val mode = Prefs.themeMode(ctx) // light / dark / system
+        // Prefs kisi wajah se fail ho to default light theme — app khulna lazmi hai
+        val mode = try { Prefs.themeMode(ctx) } catch (e: Exception) { "light" }
         val systemDark = (ctx.resources.configuration.uiMode and
             Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         val dark = when (mode) { "dark" -> true; "light" -> false; else -> systemDark }
-        val accent = Prefs.accent(ctx)
+        val accent = try { Prefs.accent(ctx) } catch (e: Exception) { ACCENTS[0].second }
         return if (dark) Palette(
             dark = true,
             bg = 0xFF141210.toInt(), surface = 0xFF1E1B18.toInt(),
@@ -59,6 +60,7 @@ object Ui {
     }
 
     fun applyWindow(act: Activity, p: Palette) {
+      try {
         act.window.statusBarColor = p.bg
         act.window.navigationBarColor = p.bg
         if (Build.VERSION.SDK_INT >= 30) {
@@ -69,6 +71,7 @@ object Ui {
                 c.setSystemBarsAppearance(if (p.dark) 0 else mask, mask)
             }
         }
+      } catch (e: Exception) { /* window sajawat optional hai */ }
     }
 
     fun dp(ctx: Context, v: Int): Int =

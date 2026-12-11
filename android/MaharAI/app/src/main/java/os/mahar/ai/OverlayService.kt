@@ -52,6 +52,7 @@ class OverlayService : Service() {
     private var silentStreak = 0
     private var mascotView: MascotView? = null
     private var ring: View? = null
+    @Volatile private var confirmRoot: View? = null
     private var pulse: ObjectAnimator? = null
     private val main = Handler(Looper.getMainLooper())
 
@@ -62,8 +63,8 @@ class OverlayService : Service() {
         instance = this
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         startAsForeground()
-        Voice.initTts(this)
-        showBar()
+        try { Voice.initTts(this) } catch (e: Exception) { }
+        try { showBar() } catch (e: Exception) { }
         // Mic toggle ON chhoda tha to bubble ate hi sunna shuru
         if (Prefs.micEnabled(this) && Perms.micOn(this)) {
             main.postDelayed({ startListeningLoop() }, 700)
@@ -93,16 +94,26 @@ class OverlayService : Service() {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 PendingIntent.FLAG_IMMUTABLE)
             val notif: Notification = NotificationCompat.Builder(this, "mahar_ai_bar")
-                .setSmallIcon(R.drawable.mascot_round)
+                .setSmallIcon(R.drawable.ic_stat_mascot)
                 .setContentTitle("Mahar AI saath hai")
                 .setContentText("Bubble dabao aur bol kar hukum do")
                 .setContentIntent(openIntent)
                 .setOngoing(true)
                 .build()
-            if (Build.VERSION.SDK_INT >= 30 && Perms.micOn(this)) {
-                startForeground(7, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
-            } else {
-                startForeground(7, notif)
+            // Android 14: manifest me declared type ki permission na ho to
+            // startForeground SecurityException deta hai. Mic permission ho
+            // to microphone type, warna specialUse type istemal karo.
+            when {
+                Build.VERSION.SDK_INT >= 34 && Perms.micOn(this) ->
+                    startForeground(7, notif,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+                Build.VERSION.SDK_INT >= 34 ->
+                    startForeground(7, notif,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+                Build.VERSION.SDK_INT >= 30 && Perms.micOn(this) ->
+                    startForeground(7, notif,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+                else -> startForeground(7, notif)
             }
         } catch (e: Exception) {
             // FGS na chale to bhi bar dikhao — kaam rukna nahi chahiye
@@ -277,6 +288,7 @@ class OverlayService : Service() {
                 return
             }
             Voice.stopSpeaking()
+            promoteMicForeground()
             setStatus("Sun raha hoon 🎙️")
             startListeningLoop()
         } else {
@@ -302,9 +314,26 @@ class OverlayService : Service() {
     }
 
     /** Mic ON ho to hukum suno, jawab ke baad phir suno — app kholna nahi parta. */
+    /** Android 14: background mic ke liye microphone-type FGS lazmi hai. */
+    private fun promoteMicForeground() {
+        if (Build.VERSION.SDK_INT < 30 || !Perms.micOn(this)) return
+        try {
+            val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+            val notif: Notification = NotificationCompat.Builder(this, "mahar_ai_bar")
+                .setSmallIcon(R.drawable.ic_stat_mascot)
+                .setContentTitle("Mahar AI sun raha hai 🎙️")
+                .setContentText("Mic band karne ke liye bubble par 🎙️ badge dabao")
+                .setOngoing(true)
+                .build()
+            startForeground(7, notif,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        } catch (e: Exception) { }
+    }
+
     private fun startListeningLoop() {
         if (!Prefs.micEnabled(this) || listening) return
         if (!Perms.micOn(this)) return
+        promoteMicForeground()
         listening = true
         setStatus("Sun raha hoon 🎙️ bolo…")
         startPulse()
@@ -510,6 +539,7 @@ class OverlayService : Service() {
             yes.setOnClickListener { decide(true, root) }
             no.setOnClickListener { decide(false, root) }
             try {
+                confirmRoot = root
                 wm?.addView(root, params)
                 // Sawal bol kar bhi sunao, phir voice jawab suno
                 Voice.speak(ctx, question)
@@ -528,7 +558,14 @@ class OverlayService : Service() {
                 }
             } catch (e: Exception) { decide(false, null) }
         }
-        latch.await(90, TimeUnit.SECONDS)
+        val decidedInTime = latch.await(90, TimeUnit.SECONDS)
+        if (!decidedInTime) {
+            // Timeout: card hatao, jawab "nahi" samjho
+            main.post {
+                removeView(confirmRoot); confirmRoot = null
+                setStatus("Jawab nahi mila — kaam rok diya.")
+            }
+        }
         return answer
     }
 
@@ -545,8 +582,11 @@ class OverlayService : Service() {
 
         fun show(ctx: Context) {
             if (!canShow(ctx) || instance != null) return
-            try { ctx.startService(Intent(ctx, OverlayService::class.java)) }
-            catch (e: Exception) { }
+            try {
+                val i = Intent(ctx, OverlayService::class.java)
+                if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i)
+                else ctx.startService(i)
+            } catch (e: Exception) { }
         }
 
         fun hide(ctx: Context) {

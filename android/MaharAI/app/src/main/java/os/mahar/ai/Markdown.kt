@@ -6,6 +6,7 @@ import android.text.Spanned
 import android.text.style.BackgroundColorSpan
 import android.text.style.StyleSpan
 import android.text.style.TypefaceSpan
+import android.text.style.URLSpan
 
 /** Halki markdown rendering: **bold**, `code`, ```blocks```, - lists, # headings. */
 object Markdown {
@@ -54,6 +55,17 @@ object Markdown {
                             Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                         i = end + 2
                     } else { out.append(line[i]); i++ }
+                }
+                line.startsWith("http://", i) || line.startsWith("https://", i) -> {
+                    var end = i
+                    while (end < line.length && !line[end].isWhitespace() &&
+                        line[end] != ')' && line[end] != ']') end++
+                    val url = line.substring(i, end).trimEnd('.', ',', ';')
+                    val start = out.length
+                    out.append(url)
+                    out.setSpan(URLSpan(url), start, out.length,
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    i += url.length
                 }
                 line[i] == '`' -> {
                     val end = line.indexOf('`', i + 1)

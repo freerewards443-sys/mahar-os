@@ -46,6 +46,10 @@ class KeyWebActivity : Activity() {
         web = WebView(this)
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
+        web.settings.allowFileAccess = false
+        web.settings.allowContentAccess = false
+        if (android.os.Build.VERSION.SDK_INT >= 26)
+            web.settings.safeBrowsingEnabled = true
         web.settings.loadWithOverviewMode = true
         web.settings.useWideViewPort = true
         web.webViewClient = WebViewClient()
@@ -59,6 +63,13 @@ class KeyWebActivity : Activity() {
         root.addView(web, Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
         web.loadUrl(url)
+    }
+
+    override fun onDestroy() {
+        if (::web.isInitialized) {
+            try { web.stopLoading(); web.destroy() } catch (e: Exception) { }
+        }
+        super.onDestroy()
     }
 
     @Deprecated("Deprecated in Java")

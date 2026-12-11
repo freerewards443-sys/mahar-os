@@ -11,8 +11,8 @@ android {
         applicationId = "os.mahar.ai"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
     }
 
     buildFeatures {
@@ -41,4 +41,6 @@ dependencies {
     // Sirf AndroidX core (notifications/permission helpers). Baaki sab
     // framework APIs hain taake APK halka aur build reliable rahe.
     implementation("androidx.core:core-ktx:1.13.1")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

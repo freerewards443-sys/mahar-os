@@ -165,11 +165,11 @@ class SettingsActivity : Activity() {
                             " key theek hai ✅", Toast.LENGTH_LONG).show()
                         recreate()
                     }
-                } catch (e: AiEngine.AiError) {
+                } catch (e: Exception) {
                     runOnUiThread {
                         saveTest.isEnabled = true
                         saveTest.text = "Save + Test"
-                        Toast.makeText(this, e.urdu, Toast.LENGTH_LONG).show()
+                        Toast.makeText(this, (e as? AiEngine.AiError)?.urdu ?: "Test fail ho gaya. Dobara try karo.", Toast.LENGTH_LONG).show()
                     }
                 }
             }.start()
@@ -446,7 +446,7 @@ class SettingsActivity : Activity() {
         head.addView(MascotView(this),
             LinearLayout.LayoutParams(Ui.dp(this, 56), Ui.dp(this, 56)))
         val texts = Ui.col(this)
-        texts.addView(Ui.text(this, "Mahar AI 1.0", 17f, p.text, bold = true))
+        texts.addView(Ui.text(this, "Mahar AI " + BuildConfig.VERSION_NAME, 17f, p.text, bold = true))
         texts.addView(Ui.text(this,
             "Tumhara apna Android assistant — Mahar Browser + app control + voice.",
             13f, p.muted))

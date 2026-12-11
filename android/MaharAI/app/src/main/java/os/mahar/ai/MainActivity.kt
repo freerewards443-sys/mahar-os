@@ -64,10 +64,10 @@ class MainActivity : Activity() {
         p = Ui.palette(this)
         Ui.applyWindow(this, p)
         themeSnapshot = Prefs.themeMode(this) + Prefs.accent(this)
-        researchOn = Prefs.researchDefault(this)
-        Voice.initTts(this)
+        researchOn = try { Prefs.researchDefault(this) } catch (e: Exception) { false }
+        try { Voice.initTts(this) } catch (e: Exception) { }
         buildUi()
-        loadChatsWithSkeleton()
+        try { loadChatsWithSkeleton() } catch (e: Exception) { }
         registerHandlers()
         intent?.getStringExtra("voice_cmd")?.let { cmd ->
             main.postDelayed({ sendMessage(cmd) }, 700)
@@ -95,6 +95,10 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        try { cancelChatListen?.invoke() } catch (e: Exception) { }
+        if (::web.isInitialized) {
+            try { web.stopLoading(); web.destroy() } catch (e: Exception) { }
+        }
         if (AgentState.voiceCommandHandler != null) AgentState.voiceCommandHandler = null
         AgentState.confirmHandler = null
         AgentState.statusListener = null
@@ -205,7 +209,7 @@ class MainActivity : Activity() {
             InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
         composer.addView(input, Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
-        sendBtn = Ui.text(this, "↑", 22f, p.onAccent, bold = true)
+        sendBtn = Ui.text(this, "➤", 20f, p.onAccent, bold = true)
         sendBtn.gravity = Gravity.CENTER
         sendBtn.background = Ui.gradientCircle()
         sendBtn.layoutParams = LinearLayout.LayoutParams(Ui.dp(this, 46), Ui.dp(this, 46))
@@ -262,9 +266,9 @@ class MainActivity : Activity() {
         // Address bar
         val bar = Ui.row(this)
         bar.setPadding(Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 8), Ui.dp(this, 6))
-        bar.addView(smallBtn("←") { if (web.canGoBack()) web.goBack() })
-        bar.addView(smallBtn("→") { if (web.canGoForward()) web.goForward() })
-        bar.addView(smallBtn("⟳") { web.reload() })
+        bar.addView(smallBtn("←") { if (::web.isInitialized && web.canGoBack()) web.goBack() })
+        bar.addView(smallBtn("→") { if (::web.isInitialized && web.canGoForward()) web.goForward() })
+        bar.addView(smallBtn("⟳") { if (::web.isInitialized) web.reload() })
         addrInput = EditText(this)
         addrInput.hint = "Mahar Browser — website ya search likho"
         addrInput.setHintTextColor(p.muted)
@@ -275,7 +279,7 @@ class MainActivity : Activity() {
         addrInput.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 8))
         addrInput.setOnEditorActionListener { _, _, _ ->
             val q = addrInput.text.toString().trim()
-            if (q.isNotEmpty()) web.loadUrl(normalizeUrl(q))
+            if (q.isNotEmpty() && ::web.isInitialized) web.loadUrl(normalizeUrl(q))
             true
         }
         val alp = Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -288,9 +292,26 @@ class MainActivity : Activity() {
         browserProgress.max = 100
         panel.addView(browserProgress, Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 3)))
 
-        web = WebView(this)
+        try {
+            web = WebView(this)
+        } catch (t: Throwable) {
+            // Is phone par WebView provider kharab/missing hai — chat phir bhi chale
+            panel.addView(Ui.text(this,
+                "⚠️ Is phone par browser engine (WebView) available nahi hai. " +
+                "Play Store se Android System WebView update karo.",
+                14f, p.danger))
+            return panel
+        }
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
+        web.settings.allowFileAccess = false
+        web.settings.allowContentAccess = false
+        @Suppress("DEPRECATION")
+        web.settings.allowFileAccessFromFileURLs = false
+        @Suppress("DEPRECATION")
+        web.settings.allowUniversalAccessFromFileURLs = false
+        if (android.os.Build.VERSION.SDK_INT >= 26)
+            web.settings.safeBrowsingEnabled = true
         web.settings.loadWithOverviewMode = true
         web.settings.useWideViewPort = true
         web.webViewClient = object : WebViewClient() {
@@ -356,7 +377,7 @@ class MainActivity : Activity() {
             browserPanel.visibility = View.GONE
         } else {
             browserPanel.visibility = View.VISIBLE
-            if (web.url.isNullOrBlank()) {
+            if (::web.isInitialized && web.url.isNullOrBlank()) {
                 web.loadUrl("https://duckduckgo.com/")
             }
         }
@@ -539,6 +560,7 @@ class MainActivity : Activity() {
             bubble.setTextColor(p.text)
             bubble.background = Ui.rounded(p.aiBubble, 22f, this, p.border, 1)
             bubble.text = Markdown.render(text, p.surface2)
+            bubble.movementMethod = android.text.method.LinkMovementMethod.getInstance()
         }
         bubbleCol.addView(bubble)
         if (role == "ai") {
@@ -779,7 +801,7 @@ class MainActivity : Activity() {
                     finalText = "Kaam rok diya gaya hai."
                     break
                 }
-                history.add(AiEngine.Turn("user", "TOOL RESULT: $result"))
+                history.add(AiEngine.Turn("user", "TOOL RESULT: " + result.take(5000)))
             }
             if (finalText == null) {
                 // Steps khatam — jo mila us se jawab maango
@@ -842,18 +864,7 @@ class MainActivity : Activity() {
         main.post(runnable)
     }
 
-    private fun parseTool(reply: String): JSONObject? {
-        var t = reply.trim()
-        if (t.startsWith("```")) {
-            t = t.removePrefix("```json").removePrefix("```").trim()
-            if (t.endsWith("```")) t = t.dropLast(3).trim()
-        }
-        if (!t.startsWith("{")) return null
-        return try {
-            val obj = JSONObject(t)
-            if (obj.optString("tool").isBlank()) null else obj
-        } catch (e: Exception) { null }
-    }
+    private fun parseTool(reply: String): JSONObject? = ToolProtocol.parse(reply)
 
     // ================= Tools =================
     private fun executeTool(tool: JSONObject): String {
@@ -882,6 +893,9 @@ class MainActivity : Activity() {
                     val svc = MaharAccessibilityService.instance
                         ?: return "App Control (Accessibility) ON nahi hai. User ko Settings " +
                             "se on karne ko kaho — khud on nahi kar sakte."
+                    if (!ensureCurrentAppAllowed(svc)) {
+                        return "User ne is app ko parhne ki ijazat nahi di. Ruk jao."
+                    }
                     addStep("👀 Screen parh raha hoon…")
                     val pkg = svc.currentPackage()
                     "Current app: $pkg\nScreen text:\n" + svc.screenText()
@@ -891,6 +905,8 @@ class MainActivity : Activity() {
                 "scroll" -> {
                     val svc = MaharAccessibilityService.instance
                         ?: return "App Control ON nahi hai."
+                    if (!ensureCurrentAppAllowed(svc))
+                        return "User ne is app ko chalane ki ijazat nahi di."
                     val down = tool.optString("direction", "down") != "up"
                     addStep(if (down) "⬇ Scroll kar raha hoon…" else "⬆ Scroll kar raha hoon…")
                     if (svc.scroll(down)) {
@@ -901,6 +917,9 @@ class MainActivity : Activity() {
                 "press" -> {
                     val svc = MaharAccessibilityService.instance
                         ?: return "App Control ON nahi hai."
+                    if (tool.optString("key", "back") == "back" &&
+                        !ensureCurrentAppAllowed(svc))
+                        return "User ne is app ko chalane ki ijazat nahi di."
                     val key = tool.optString("key", "back")
                     addStep("🔘 $key dab raha hoon…")
                     if (svc.press(key)) {
@@ -923,10 +942,6 @@ class MainActivity : Activity() {
         }
     }
 
-    private val DANGER_WORDS = listOf("send", "bhejo", "bhej", "pay", "payment", "delete",
-        "buy", "khareed", "order", "confirm", "transfer", "remove", "uninstall",
-        "place order", "checkout", "submit")
-
     private fun tapText(target: String): String {
         val svc = MaharAccessibilityService.instance
             ?: return "App Control (Accessibility) ON nahi hai. User ko Settings se on karne ko kaho."
@@ -934,8 +949,7 @@ class MainActivity : Activity() {
         if (!ensureCurrentAppAllowed(svc)) {
             return "User ne is app ko chalane ki ijazat nahi di. Ruk jao aur user ko batao."
         }
-        val lower = target.lowercase()
-        if (DANGER_WORDS.any { lower.contains(it) }) {
+        if (ToolProtocol.isDangerousTap(target)) {
             val ok = AgentState.confirm(
                 "\"$target\" dabaoon? Ye bhejne/payment/delete jaisa kaam lagta hai.")
             if (!ok) return "User ne ijazat nahi di. \"$target\" nahi dabaya. User ko batao ke ruk gaya hoon."
@@ -1039,6 +1053,7 @@ class MainActivity : Activity() {
         val latch = CountDownLatch(1)
         var answer = false
         runOnUiThread {
+          try {
             AlertDialog.Builder(this)
                 .setTitle("Mahar AI pooch raha hai")
                 .setMessage(question)
@@ -1046,6 +1061,7 @@ class MainActivity : Activity() {
                 .setNegativeButton("Nahi") { _, _ -> answer = false; latch.countDown() }
                 .setOnCancelListener { answer = false; latch.countDown() }
                 .show()
+          } catch (e: Exception) { latch.countDown() }
         }
         latch.await(90, TimeUnit.SECONDS)
         return answer
@@ -1061,6 +1077,8 @@ class MainActivity : Activity() {
     }
 
     private fun loadAndRead(url: String): String {
+        if (!::web.isInitialized)
+            return "Browser engine (WebView) is phone par available nahi hai."
         val latch = CountDownLatch(1)
         pageLatch = latch
         runOnUiThread { web.loadUrl(url) }
@@ -1070,6 +1088,8 @@ class MainActivity : Activity() {
     }
 
     private fun readPage(): String {
+        if (!::web.isInitialized)
+            return "Browser engine (WebView) is phone par available nahi hai."
         val latch = CountDownLatch(1)
         var result = ""
         val script = """
@@ -1116,7 +1136,8 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (browserPanel.visibility == View.VISIBLE && web.canGoBack()) {
+        if (browserPanel.visibility == View.VISIBLE &&
+            ::web.isInitialized && web.canGoBack()) {
             web.goBack()
         } else {
             super.onBackPressed()

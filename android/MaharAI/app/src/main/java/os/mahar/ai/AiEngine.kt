@@ -41,49 +41,76 @@ object AiEngine {
     /** Key test — onboarding/settings ke liye chhoti si live call. */
     fun testKey(provider: String, key: String, model: String): String {
         val ctxlessHistory = listOf(Turn("user", "Sirf 'OK' likho."))
-        // context ke baghair direct call
+        // Chhota maxTokens — free quota test par zaya na ho
         return when (provider) {
-            "gemini" -> gemini(key, model, "Tum test assistant ho.", ctxlessHistory)
+            "gemini" -> gemini(key, model, "Tum test assistant ho.", ctxlessHistory, 32)
             "groq" -> openAiCompat("https://api.groq.com/openai/v1/chat/completions",
-                key, model, "Tum test assistant ho.", ctxlessHistory, null)
+                key, model, "Tum test assistant ho.", ctxlessHistory, null, 32)
             else -> openAiCompat("https://openrouter.ai/api/v1/chat/completions",
                 key, model, "Tum test assistant ho.", ctxlessHistory,
                 mapOf("HTTP-Referer" to "https://github.com/freerewards443-sys/mahar-os",
-                      "X-Title" to "Mahar AI"))
+                      "X-Title" to "Mahar AI"), 32)
         }
     }
 
-    private fun callProvider(ctx: Context, provider: String, key: String, model: String,
-                             system: String, history: List<Turn>): String {
-        return when (provider) {
-            "gemini" -> gemini(key, model, system, history)
-            "groq" -> openAiCompat("https://api.groq.com/openai/v1/chat/completions",
-                key, model, system, history, null)
-            else -> openAiCompat("https://openrouter.ai/api/v1/chat/completions",
-                key, model, system, history,
-                mapOf("HTTP-Referer" to "https://github.com/freerewards443-sys/mahar-os",
-                      "X-Title" to "Mahar AI"))
+    /** Gemini ke usool: turns alternate hon, aakhri turn user ho. */
+    internal fun normalizeHistory(history: List<Turn>): List<Turn> {
+        val out = mutableListOf<Turn>()
+        for (t in history.takeLast(30)) {
+            val role = if (t.role == "assistant") "assistant" else "user"
+            if (out.isEmpty() && role == "assistant") continue
+            if (out.isNotEmpty() && out.last().role == role) {
+                val prev = out.removeAt(out.lastIndex)
+                out.add(Turn(role, prev.text + "\n" + t.text))
+            } else out.add(Turn(role, t.text))
         }
+        if (out.isEmpty() || out.last().role != "user")
+            out.add(Turn("user", "Jawab do."))
+        return out
     }
 
-    // ---------- Gemini ----------
-    private fun gemini(key: String, model: String, system: String, history: List<Turn>): String {
-        val url = "https://generativelanguage.googleapis.com/v1beta/models/" +
-            model + ":generateContent"
+    internal fun buildGeminiBody(system: String, history: List<Turn>,
+                                 maxTokens: Int): JSONObject {
         val body = JSONObject()
         body.put("systemInstruction", JSONObject().put("parts",
             JSONArray().put(JSONObject().put("text", system))))
         val contents = JSONArray()
-        for (t in history.takeLast(30)) {
+        for (t in normalizeHistory(history)) {
             val role = if (t.role == "assistant") "model" else "user"
             contents.put(JSONObject().put("role", role).put("parts",
                 JSONArray().put(JSONObject().put("text", t.text))))
         }
         body.put("contents", contents)
         body.put("generationConfig", JSONObject()
-            .put("temperature", 0.7).put("maxOutputTokens", 4096))
+            .put("temperature", 0.7).put("maxOutputTokens", maxTokens))
+        return body
+    }
+
+    private fun callProvider(ctx: Context, provider: String, key: String, model: String,
+                             system: String, history: List<Turn>): String {
+        return when (provider) {
+            "gemini" -> gemini(key, model, system, history, 3072)
+            // Groq free TPM sirf 8K hai — output chhota rakho warna 429
+            "groq" -> openAiCompat("https://api.groq.com/openai/v1/chat/completions",
+                key, model, system, history, null, 1536)
+            else -> openAiCompat("https://openrouter.ai/api/v1/chat/completions",
+                key, model, system, history,
+                mapOf("HTTP-Referer" to "https://github.com/freerewards443-sys/mahar-os",
+                      "X-Title" to "Mahar AI"), 3072)
+        }
+    }
+
+    // ---------- Gemini ----------
+    private fun gemini(key: String, model: String, system: String,
+                       history: List<Turn>, maxTokens: Int): String {
+        val safeModel = model.trim().replace(Regex("[^A-Za-z0-9._-]"), "")
+        val url = "https://generativelanguage.googleapis.com/v1beta/models/" +
+            safeModel + ":generateContent"
+        val body = buildGeminiBody(system, history, maxTokens)
         val resp = post(url, body.toString(), mapOf("x-goog-api-key" to key))
-        val json = JSONObject(resp)
+        val json = try { JSONObject(resp) } catch (e: Exception) {
+            throw AiError("Gemini ka jawab samajh nahi aya. Dobara try karo.")
+        }
         val candidates = json.optJSONArray("candidates")
         if (candidates == null || candidates.length() == 0) {
             val block = json.optJSONObject("promptFeedback")?.optString("blockReason")
@@ -102,22 +129,25 @@ object AiEngine {
 
     // ---------- Groq / OpenRouter ----------
     private fun openAiCompat(url: String, key: String, model: String, system: String,
-                             history: List<Turn>, extraHeaders: Map<String, String>?): String {
+                             history: List<Turn>, extraHeaders: Map<String, String>?,
+                             maxTokens: Int): String {
         val msgs = JSONArray()
         msgs.put(JSONObject().put("role", "system").put("content", system))
-        for (t in history.takeLast(30)) {
+        for (t in normalizeHistory(history)) {
             msgs.put(JSONObject().put("role", t.role).put("content", t.text))
         }
         val body = JSONObject()
             .put("model", model)
             .put("messages", msgs)
             .put("temperature", 0.7)
-            .put("max_tokens", 4096)
+            .put("max_tokens", maxTokens)
         val headers = HashMap<String, String>()
         headers["Authorization"] = "Bearer $key"
         if (extraHeaders != null) headers.putAll(extraHeaders)
         val resp = post(url, body.toString(), headers)
-        val json = JSONObject(resp)
+        val json = try { JSONObject(resp) } catch (e: Exception) {
+            throw AiError("Model ka jawab samajh nahi aya. Dobara try karo.")
+        }
         val choices = json.optJSONArray("choices")
         if (choices == null || choices.length() == 0)
             throw AiError("Model se khaali jawab aya. Dobara try karo.")

@@ -40,7 +40,8 @@ class MaharAccessibilityService : AccessibilityService() {
 
     private fun collectText(node: AccessibilityNodeInfo?, out: LinkedHashSet<String>, depth: Int) {
         if (node == null || depth > 40 || out.size > 220) return
-        val t = node.text?.toString()?.trim()
+        if (node.isPassword) return // password kabhi mat parho
+        val t = if (node.isVisibleToUser) node.text?.toString()?.trim() else null
         if (!t.isNullOrEmpty()) out.add(t)
         val d = node.contentDescription?.toString()?.trim()
         if (!d.isNullOrEmpty() && d.length <= 80) out.add(d)
@@ -55,6 +56,7 @@ class MaharAccessibilityService : AccessibilityService() {
         val needle = target.trim().lowercase()
         var contains: AccessibilityNodeInfo? = null
         for (n in all) {
+            if (!n.isVisibleToUser || n.isPassword) continue
             val label = (n.text?.toString() ?: n.contentDescription?.toString() ?: "")
                 .trim().lowercase()
             if (label.isEmpty()) continue

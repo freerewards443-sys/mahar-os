@@ -21,6 +21,7 @@ object Voice {
 
     fun initTts(ctx: Context) {
         if (tts != null) return
+        try {
         tts = TextToSpeech(ctx.applicationContext) { status ->
             ttsReady = status == TextToSpeech.SUCCESS
             if (ttsReady) {
@@ -33,6 +34,7 @@ object Voice {
                 tts?.setSpeechRate(1.0f)
             }
         }
+        } catch (e: Exception) { tts = null /* TTS na ho to app phir bhi chale */ }
     }
 
     fun speak(ctx: Context, text: String) {
@@ -80,7 +82,11 @@ object Voice {
             onState("error: Is phone par voice recognition available nahi hai.")
             return {}
         }
-        val recognizer = SpeechRecognizer.createSpeechRecognizer(ctx)
+        val recognizer = try { SpeechRecognizer.createSpeechRecognizer(ctx) }
+            catch (e: Exception) {
+                onState("error: Voice is phone par shuru nahi ho rahi.")
+                return {}
+            }
         var finished = false
         fun finish(state: String, result: String?) {
             if (finished) return

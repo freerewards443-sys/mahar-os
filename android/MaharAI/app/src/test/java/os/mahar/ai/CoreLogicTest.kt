@@ -1,0 +1,61 @@
+package os.mahar.ai
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CoreLogicTest {
+
+    @Test fun toolJson_plain() {
+        val t = ToolProtocol.parse("""{"tool":"browser_search","query":"aaj ki khabar"}""")
+        assertNotNull(t); assertEquals("browser_search", t!!.optString("tool"))
+    }
+
+    @Test fun toolJson_fencedAndPrefixed() {
+        assertNotNull(ToolProtocol.parse("```json\n{\"tool\":\"screen_read\"}\n```"))
+        assertNotNull(ToolProtocol.parse("Theek hai, ye lo: {\"tool\":\"tap_text\",\"text\":\"Send\"} bas"))
+    }
+
+    @Test fun toolJson_rejectsUnknownAndPlainText() {
+        assertNull(ToolProtocol.parse("""{"tool":"delete_everything"}"""))
+        assertNull(ToolProtocol.parse("Assalam-o-Alaikum, kya haal hai?"))
+        assertNull(ToolProtocol.parse("""{"tool":"browser_search","query":"""))
+    }
+
+    @Test fun dangerTap() {
+        assertTrue(ToolProtocol.isDangerousTap("Send"))
+        assertTrue(ToolProtocol.isDangerousTap("Place order"))
+        assertFalse(ToolProtocol.isDangerousTap("Chats"))
+        assertFalse(ToolProtocol.isDangerousTap("Search"))
+    }
+
+    @Test fun historyAlternatesAndEndsWithUser() {
+        val h = AiEngine.normalizeHistory(listOf(
+            AiEngine.Turn("assistant", "salam"),
+            AiEngine.Turn("user", "a"), AiEngine.Turn("user", "b"),
+            AiEngine.Turn("assistant", "jawab")))
+        assertEquals("user", h.first().role)
+        assertEquals("user", h.last().role)
+        for (i in 1 until h.size) assertTrue(h[i].role != h[i - 1].role)
+    }
+
+    @Test fun geminiBodyShape() {
+        val body = AiEngine.buildGeminiBody("system",
+            listOf(AiEngine.Turn("user", "hi")), 32)
+        assertEquals("user", body.getJSONArray("contents")
+            .getJSONObject(0).getString("role"))
+        assertEquals(32, body.getJSONObject("generationConfig")
+            .getInt("maxOutputTokens"))
+    }
+
+    @Test fun voiceYesNoAndMicOff() {
+        assertEquals(true, Voice.parseYesNo("haan bhejo"))
+        assertEquals(false, Voice.parseYesNo("nahi roko"))
+        assertNull(Voice.parseYesNo("shayad"))
+        assertTrue(Voice.isMicOffCommand("khamosh ho jao"))
+        assertFalse(Voice.isMicOffCommand("WhatsApp kholo"))
+    }
+}
