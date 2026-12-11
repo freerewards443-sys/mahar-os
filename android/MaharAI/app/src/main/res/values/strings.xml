@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Mahar AI</string>
+    <string name="accessibility_label">Mahar AI — App Control</string>
+    <string name="accessibility_description">Mahar AI ko aap ki ijazat se phone ki apps chalane deta hai: screen parhna, button dabana, type karna aur scroll karna. AI sirf wohi apps chalata hai jo aap allowlist mein rakhein, aur bhejne/payment/delete se pehle aap se poochta hai.</string>
+</resources>

@@ -1,0 +1,441 @@
+package os.mahar.ai
+
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.text.InputType
+import android.view.Gravity
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.ScrollView
+import android.widget.Switch
+import android.widget.TextView
+import android.widget.Toast
+
+/**
+ * Settings: API keys/models, theme/accent, voice, memory, allowlist,
+ * permissions ki khamosh status card (baar baar nag nahi), about/update.
+ */
+class SettingsActivity : Activity() {
+    private lateinit var p: Ui.Palette
+    private lateinit var root: LinearLayout
+    private val permStatus = HashMap<String, TextView>()
+    private var allowBox: LinearLayout? = null
+    private var allowSearch: EditText? = null
+    private var allApps: List<Pair<String, String>> = emptyList() // label to pkg
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        p = Ui.palette(this)
+        Ui.applyWindow(this, p)
+        build()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshPerms()
+    }
+
+    private fun build() {
+        val scroll = ScrollView(this)
+        scroll.setBackgroundColor(p.bg)
+        root = Ui.col(this)
+        root.setPadding(Ui.dp(this, 20), Ui.dp(this, 20), Ui.dp(this, 20), Ui.dp(this, 32))
+        scroll.addView(root)
+
+        val head = Ui.row(this)
+        val back = Ui.text(this, "←", 24f, p.text, bold = true)
+        back.setPadding(Ui.dp(this, 8), Ui.dp(this, 4), Ui.dp(this, 12), Ui.dp(this, 4))
+        back.setOnClickListener { finish() }
+        head.addView(back)
+        head.addView(Ui.text(this, "Settings", 24f, p.text, bold = true))
+        root.addView(head)
+        root.addView(Ui.space(this, 18))
+
+        providersSection()
+        themeSection()
+        voiceSection()
+        memorySection()
+        permissionsSection()
+        allowlistSection()
+        aboutSection()
+        setContentView(scroll)
+        refreshPerms()
+    }
+
+    private fun sectionTitle(title: String) {
+        root.addView(Ui.space(this, 20))
+        root.addView(Ui.text(this, title, 18f, p.text, bold = true))
+        root.addView(Ui.space(this, 10))
+    }
+
+    // ---------- Providers ----------
+    private fun providersSection() {
+        root.addView(Ui.text(this, "🔑 AI Brain — tumhari free API keys", 18f, p.text, bold = true))
+        root.addView(Ui.space(this, 6))
+        root.addView(Ui.text(this,
+            "Aik se zyada key lagao ge to limit khatam hone par dusri khud chal jayegi. " +
+            "Keys encrypted mehfooz hain, kahin bheji nahi jati.", 13f, p.muted))
+        root.addView(Ui.space(this, 12))
+        for (provider in Prefs.PROVIDERS) {
+            root.addView(providerCard(provider))
+            root.addView(Ui.space(this, 12))
+        }
+    }
+
+    private fun providerCard(provider: String): LinearLayout {
+        val card = Ui.card(this, p)
+        val head = Ui.row(this)
+        head.addView(Ui.text(this, Prefs.providerName(provider), 17f, p.text, bold = true),
+            Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val primary = RadioButton(this)
+        primary.text = "Pehle ye"
+        primary.setTextColor(p.muted)
+        primary.isChecked = Prefs.primaryProvider(this) == provider
+        primary.setOnClickListener {
+            Prefs.setPrimaryProvider(this, provider)
+            Toast.makeText(this, Prefs.providerName(provider) +
+                " pehla provider ban gaya.", Toast.LENGTH_SHORT).show()
+            recreate()
+        }
+        head.addView(primary)
+        card.addView(head)
+        card.addView(Ui.space(this, 6))
+        val masked = Prefs.maskedKey(this, provider)
+        card.addView(Ui.text(this,
+            if (masked.isNotEmpty()) "Key lagi hai: $masked" else "Key nahi lagi",
+            13f, if (masked.isNotEmpty()) p.ok else p.muted))
+        card.addView(Ui.space(this, 10))
+
+        val keyInput = EditText(this)
+        keyInput.hint = "Nayi key paste karo"
+        keyInput.setHintTextColor(p.muted)
+        keyInput.setTextColor(p.text)
+        keyInput.textSize = 14f
+        keyInput.inputType = InputType.TYPE_CLASS_TEXT or
+            InputType.TYPE_TEXT_VARIATION_PASSWORD
+        keyInput.background = Ui.rounded(p.surface2, 14f, this, p.border, 1)
+        keyInput.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 10))
+        card.addView(keyInput, Ui.lp())
+        card.addView(Ui.space(this, 8))
+
+        val modelInput = EditText(this)
+        modelInput.hint = "Model ka naam"
+        modelInput.setHintTextColor(p.muted)
+        modelInput.setTextColor(p.text)
+        modelInput.textSize = 14f
+        modelInput.setText(Prefs.model(this, provider))
+        modelInput.background = Ui.rounded(p.surface2, 14f, this, p.border, 1)
+        modelInput.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 10))
+        card.addView(modelInput, Ui.lp())
+        card.addView(Ui.space(this, 10))
+
+        val btnRow = Ui.row(this)
+        val getKey = Ui.ghostButton(this, p, "Free key lo")
+        getKey.setOnClickListener {
+            startActivity(Intent(this, KeyWebActivity::class.java)
+                .putExtra("provider", provider))
+        }
+        btnRow.addView(getKey, Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val saveTest = Ui.primaryButton(this, p, "Save + Test")
+        val slp = Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        slp.leftMargin = Ui.dp(this, 10)
+        saveTest.setOnClickListener {
+            val newKey = keyInput.text.toString().trim()
+            val model = modelInput.text.toString().trim()
+                .ifEmpty { Prefs.defaultModel(provider) }
+            Prefs.setModel(this, provider, model)
+            val useKey = newKey.ifEmpty { Prefs.apiKey(this, provider) }
+            if (useKey.isEmpty()) {
+                Toast.makeText(this, "Pehle key paste karo.", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            saveTest.isEnabled = false
+            saveTest.text = "Test ho raha hai…"
+            Thread {
+                try {
+                    AiEngine.testKey(provider, useKey, model)
+                    runOnUiThread {
+                        if (newKey.isNotEmpty()) Prefs.setApiKey(this, provider, newKey)
+                        Toast.makeText(this, Prefs.providerName(provider) +
+                            " key theek hai ✅", Toast.LENGTH_LONG).show()
+                        recreate()
+                    }
+                } catch (e: AiEngine.AiError) {
+                    runOnUiThread {
+                        saveTest.isEnabled = true
+                        saveTest.text = "Save + Test"
+                        Toast.makeText(this, e.urdu, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }.start()
+        }
+        btnRow.addView(saveTest, slp)
+        card.addView(btnRow)
+        if (masked.isNotEmpty()) {
+            card.addView(Ui.space(this, 8))
+            val remove = Ui.text(this, "Key hatao", 13f, p.danger)
+            remove.setOnClickListener {
+                Prefs.setApiKey(this, provider, "")
+                recreate()
+            }
+            card.addView(remove)
+        }
+        return card
+    }
+
+    // ---------- Theme ----------
+    private fun themeSection() {
+        sectionTitle("🎨 Theme")
+        val card = Ui.card(this, p)
+        val modes = listOf("light" to "☀️ Light", "dark" to "🌙 Dark", "system" to "📱 System")
+        val row = Ui.row(this)
+        for ((mode, label) in modes) {
+            val chip = Ui.chip(this, p, label)
+            chip.gravity = Gravity.CENTER
+            if (Prefs.themeMode(this) == mode) {
+                chip.background = Ui.rounded(p.accent, 20f, this)
+                chip.setTextColor(p.onAccent)
+            }
+            chip.setOnClickListener {
+                Prefs.setThemeMode(this, mode)
+                recreate()
+            }
+            val lp = Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            lp.rightMargin = Ui.dp(this, 8)
+            row.addView(chip, lp)
+        }
+        card.addView(row)
+        card.addView(Ui.space(this, 16))
+        card.addView(Ui.text(this, "Accent rang", 14f, p.muted, bold = true))
+        card.addView(Ui.space(this, 10))
+        val swatches = Ui.row(this)
+        for ((name, color) in Ui.ACCENTS) {
+            val dot = TextView(this)
+            dot.text = if (Prefs.accent(this) == color) "✓" else ""
+            dot.setTextColor(android.graphics.Color.WHITE)
+            dot.gravity = Gravity.CENTER
+            dot.textSize = 16f
+            dot.background = Ui.circle(color)
+            val lp = LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44))
+            lp.rightMargin = Ui.dp(this, 10)
+            dot.layoutParams = lp
+            dot.setOnClickListener {
+                Prefs.setAccent(this, color)
+                Toast.makeText(this, name + " rang lag gaya.", Toast.LENGTH_SHORT).show()
+                recreate()
+            }
+            swatches.addView(dot)
+        }
+        card.addView(swatches)
+        root.addView(card)
+    }
+
+    // ---------- Voice ----------
+    private fun voiceSection() {
+        sectionTitle("🎙️ Voice")
+        val card = Ui.card(this, p)
+        card.addView(switchRow("Jawab bol kar sunao (TTS)",
+            "Chat me bhi jawab awaz me ayega. Bubble mode me hamesha bolta hai.",
+            Prefs.ttsOn(this)) { Prefs.setTtsOn(this, it) })
+        card.addView(Ui.space(this, 14))
+        card.addView(switchRow("Research mode default ON",
+            "Har sawal se pehle online search + sources parh kar jawab.",
+            Prefs.researchDefault(this)) { Prefs.setResearchDefault(this, it) })
+        card.addView(Ui.space(this, 14))
+        val micState = if (Prefs.micEnabled(this)) "ON 🎙️" else "OFF 🔇"
+        card.addView(Ui.text(this, "Bubble mic toggle: $micState", 15f, p.text, bold = true))
+        card.addView(Ui.space(this, 4))
+        card.addView(Ui.text(this,
+            "Floating bubble ke corner par 🎙️ badge dabao to mic ON hota hai " +
+            "(sun raha hoon), phir dabao to OFF — phir main bilkul nahi sunta. " +
+            "\"Khamosh ho jao\" kehne se bhi band ho jata hai. " +
+            "Wake word (bina dabaye jagna) abhi nahi hai — battery aur privacy ki " +
+            "wajah se baad me ayega, abhi badge dabana hai.", 13f, p.muted))
+        root.addView(card)
+    }
+
+    private fun switchRow(title: String, desc: String, initial: Boolean,
+                          onChange: (Boolean) -> Unit): LinearLayout {
+        val row = Ui.row(this)
+        val texts = Ui.col(this)
+        texts.addView(Ui.text(this, title, 15f, p.text, bold = true))
+        texts.addView(Ui.text(this, desc, 13f, p.muted))
+        row.addView(texts, Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val sw = Switch(this)
+        sw.isChecked = initial
+        sw.setOnCheckedChangeListener { _, checked -> onChange(checked) }
+        row.addView(sw)
+        return row
+    }
+
+    // ---------- Memory ----------
+    private fun memorySection() {
+        sectionTitle("🧠 Yaad (Memory)")
+        val card = Ui.card(this, p)
+        val count = Prefs.memories(this).size
+        card.addView(Ui.text(this,
+            if (count == 0) "Abhi kuch yaad nahi hai."
+            else "$count baatein yaad hain.", 15f, p.text))
+        card.addView(Ui.space(this, 10))
+        val btn = Ui.ghostButton(this, p, "Yaad dekho / badlo")
+        btn.setOnClickListener {
+            startActivity(Intent(this, MemoryActivity::class.java))
+        }
+        card.addView(btn, Ui.lp())
+        root.addView(card)
+    }
+
+    // ---------- Permissions (khamosh status card — nag nahi) ----------
+    private fun permissionsSection() {
+        sectionTitle("🛡️ Permissions")
+        val card = Ui.card(this, p)
+        card.addView(Ui.text(this,
+            "Ye sirf pehli dafa mangi jati hain. Koi band ho jaye to yahan se on kar lo.",
+            13f, p.muted))
+        card.addView(Ui.space(this, 12))
+        card.addView(permRow("accessibility", "📱 App Control (Accessibility)") {
+            Perms.openAccessibilitySettings(this)
+        })
+        card.addView(permRow("overlay", "🫧 Floating Bar (Overlay)") {
+            Perms.openOverlaySettings(this)
+        })
+        card.addView(permRow("mic", "🎤 Microphone") { Perms.requestMic(this) })
+        card.addView(permRow("notif", "🔔 Notifications") { Perms.requestNotif(this) })
+        root.addView(card)
+    }
+
+    private fun permRow(id: String, title: String, action: () -> Unit): LinearLayout {
+        val row = Ui.row(this)
+        row.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8))
+        row.addView(Ui.text(this, title, 15f, p.text),
+            Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val status = Ui.text(this, "…", 13f, p.muted, bold = true)
+        permStatus[id] = status
+        row.addView(status)
+        row.setOnClickListener { action() }
+        return row
+    }
+
+    private fun refreshPerms() {
+        fun set(id: String, on: Boolean) {
+            permStatus[id]?.let {
+                it.text = if (on) "ON ✅" else "OFF ›"
+                it.setTextColor(if (on) p.ok else p.muted)
+            }
+        }
+        set("accessibility", Perms.accessibilityOn())
+        set("overlay", Perms.overlayOn(this))
+        set("mic", Perms.micOn(this))
+        set("notif", Perms.notifOn(this))
+    }
+
+    // ---------- Allowlist ----------
+    private fun allowlistSection() {
+        sectionTitle("✅ Allowlist — konsi apps chala sakta hoon")
+        val card = Ui.card(this, p)
+        card.addView(Ui.text(this,
+            "Sirf tick wali apps chala sakta hoon. Nayi app kholne se pehle " +
+            "tum se poochhoon ga.", 13f, p.muted))
+        card.addView(Ui.space(this, 12))
+        allowSearch = EditText(this)
+        allowSearch!!.hint = "App dhoondo…"
+        allowSearch!!.setHintTextColor(p.muted)
+        allowSearch!!.setTextColor(p.text)
+        allowSearch!!.textSize = 15f
+        allowSearch!!.background = Ui.rounded(p.surface2, 14f, this, p.border, 1)
+        allowSearch!!.setPadding(Ui.dp(this, 14), Ui.dp(this, 10),
+            Ui.dp(this, 14), Ui.dp(this, 10))
+        allowSearch!!.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { }
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {
+                renderAllowlist(s?.toString().orEmpty())
+            }
+            override fun afterTextChanged(s: android.text.Editable?) { }
+        })
+        card.addView(allowSearch, Ui.lp())
+        card.addView(Ui.space(this, 10))
+        allowBox = Ui.col(this)
+        val skeleton = SkeletonView(this, p.surface2, p.surface)
+        allowBox!!.addView(skeleton,
+            Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 120)))
+        card.addView(allowBox)
+        root.addView(card)
+        Thread {
+            val pm = packageManager
+            val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            val apps = pm.queryIntentActivities(intent, 0)
+                .map { it.loadLabel(pm).toString() to it.activityInfo.packageName }
+                .filter { it.second != packageName }
+                .distinctBy { it.second }
+                .sortedWith(compareByDescending<Pair<String, String>> {
+                    Prefs.isAllowed(this, it.second)
+                }.thenBy { it.first.lowercase() })
+            allApps = apps
+            runOnUiThread { renderAllowlist("") }
+        }.start()
+    }
+
+    private fun renderAllowlist(query: String) {
+        val box = allowBox ?: return
+        box.removeAllViews()
+        val q = query.lowercase().trim()
+        val filtered = allApps.filter { q.isEmpty() || it.first.lowercase().contains(q) }
+            .take(80)
+        if (filtered.isEmpty()) {
+            box.addView(Ui.text(this, "Koi app nahi mili.", 14f, p.muted))
+            return
+        }
+        for ((label, pkg) in filtered) {
+            val row = Ui.row(this)
+            row.setPadding(0, Ui.dp(this, 5), 0, Ui.dp(this, 5))
+            row.addView(Ui.text(this, label, 15f, p.text),
+                Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            val check = CheckBox(this)
+            check.isChecked = Prefs.isAllowed(this, pkg)
+            check.setOnCheckedChangeListener { _, checked ->
+                Prefs.setAllowed(this, pkg, checked)
+            }
+            row.addView(check)
+            box.addView(row)
+        }
+        if (allApps.size > filtered.size && q.isEmpty()) {
+            box.addView(Ui.text(this,
+                "…aur apps ke liye upar search karo (${allApps.size} apps mili).",
+                12f, p.muted))
+        }
+    }
+
+    // ---------- About ----------
+    private fun aboutSection() {
+        sectionTitle("ℹ️ About")
+        val card = Ui.card(this, p)
+        val head = Ui.row(this)
+        head.addView(MascotView(this),
+            LinearLayout.LayoutParams(Ui.dp(this, 56), Ui.dp(this, 56)))
+        val texts = Ui.col(this)
+        texts.addView(Ui.text(this, "Mahar AI 1.0", 17f, p.text, bold = true))
+        texts.addView(Ui.text(this,
+            "Tumhara apna Android assistant — Mahar Browser + app control + voice.",
+            13f, p.muted))
+        val tlp = Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        tlp.leftMargin = Ui.dp(this, 12)
+        head.addView(texts, tlp)
+        card.addView(head)
+        card.addView(Ui.space(this, 14))
+        val update = Ui.ghostButton(this, p, "Update check karo (GitHub)")
+        update.setOnClickListener {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW,
+                    Uri.parse("https://github.com/freerewards443-sys/mahar-os/releases")))
+            } catch (e: Exception) {
+                Toast.makeText(this, "Browser nahi khula.", Toast.LENGTH_SHORT).show()
+            }
+        }
+        card.addView(update, Ui.lp())
+        root.addView(card)
+    }
+}

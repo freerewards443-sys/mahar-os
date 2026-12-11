@@ -1,0 +1,1109 @@
+package os.mahar.ai
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.Typeface
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.InputType
+import android.view.Gravity
+import android.view.View
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URLEncoder
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/**
+ * Mahar AI ki main screen: Muse jaisi chat + Mahar Browser live preview
+ * (upar browser, neeche chat/steps) + agent tool loop + voice.
+ */
+class MainActivity : Activity() {
+    private lateinit var p: Ui.Palette
+    private val main = Handler(Looper.getMainLooper())
+    private var chats = mutableListOf<Prefs.Chat>()
+    private var current: Prefs.Chat? = null
+    private lateinit var chatBox: LinearLayout
+    private lateinit var chatScroll: ScrollView
+    private lateinit var input: EditText
+    private lateinit var sendBtn: TextView
+    private lateinit var micBtn: TextView
+    private lateinit var researchChip: TextView
+    private var researchOn = false
+    @Volatile private var busy = false
+    private var typingRow: View? = null
+    private var lastUserText = ""
+    private var themeSnapshot = ""
+
+    // Browser panel
+    private lateinit var browserPanel: LinearLayout
+    private lateinit var web: WebView
+    private lateinit var addrInput: EditText
+    private lateinit var stepText: TextView
+    private lateinit var browserProgress: ProgressBar
+    @Volatile private var pageLatch: CountDownLatch? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        p = Ui.palette(this)
+        Ui.applyWindow(this, p)
+        themeSnapshot = Prefs.themeMode(this) + Prefs.accent(this)
+        researchOn = Prefs.researchDefault(this)
+        Voice.initTts(this)
+        buildUi()
+        loadChatsWithSkeleton()
+        registerHandlers()
+        intent?.getStringExtra("voice_cmd")?.let { cmd ->
+            main.postDelayed({ sendMessage(cmd) }, 700)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        intent?.getStringExtra("voice_cmd")?.let { sendMessage(it) }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::micBtn.isInitialized) updateMicIcon()
+        // Mic ON chhoda tha aur bubble nahi hai to chat me hi sunna jaari rakho
+        if (Prefs.micEnabled(this) && Perms.micOn(this) && !busy &&
+            !OverlayService.isShowing()) {
+            main.postDelayed({ if (!busy) listenChat() }, 600)
+        }
+        val now = Prefs.themeMode(this) + Prefs.accent(this)
+        if (themeSnapshot.isNotEmpty() && now != themeSnapshot) {
+            themeSnapshot = now
+            recreate()
+        }
+    }
+
+    override fun onDestroy() {
+        if (AgentState.voiceCommandHandler != null) AgentState.voiceCommandHandler = null
+        AgentState.confirmHandler = null
+        AgentState.statusListener = null
+        super.onDestroy()
+    }
+
+    private fun registerHandlers() {
+        AgentState.voiceCommandHandler = { text ->
+            runOnUiThread { sendMessage(text) }
+        }
+        AgentState.confirmHandler = { question -> confirmBlocking(question) }
+        AgentState.statusListener = { s ->
+            runOnUiThread { if (::stepText.isInitialized) stepText.text = s }
+        }
+    }
+
+    // ================= UI =================
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun buildUi() {
+        val root = Ui.col(this)
+        root.setBackgroundColor(p.bg)
+
+        // Header
+        val header = Ui.row(this)
+        header.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 8))
+        val avatar = MascotView(this)
+        header.addView(avatar, LinearLayout.LayoutParams(Ui.dp(this, 42), Ui.dp(this, 42)))
+        val titleCol = Ui.col(this)
+        titleCol.addView(Ui.text(this, "Mahar AI", 19f, p.text, bold = true))
+        titleCol.addView(Ui.text(this, "Tumhara mobile assistant", 12f, p.muted))
+        val tlp = Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        tlp.leftMargin = Ui.dp(this, 10)
+        header.addView(titleCol, tlp)
+        header.addView(headerBtn("🌐") { toggleBrowser() })
+        header.addView(headerBtn("☰") { showChatsDialog() })
+        header.addView(headerBtn("＋") { newChat() })
+        header.addView(headerBtn("⚙") {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        })
+        root.addView(header)
+
+        // Browser live preview panel (chhupa hua shuru me)
+        browserPanel = buildBrowserPanel()
+        browserPanel.visibility = View.GONE
+        root.addView(browserPanel, Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 330)))
+
+        // Chat
+        chatScroll = ScrollView(this)
+        chatBox = Ui.col(this)
+        chatBox.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 10))
+        chatScroll.addView(chatBox)
+        root.addView(chatScroll, Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        // Research chip + key banner
+        val chipRow = Ui.row(this)
+        chipRow.setPadding(Ui.dp(this, 14), Ui.dp(this, 4), Ui.dp(this, 14), Ui.dp(this, 4))
+        researchChip = Ui.chip(this, p, "")
+        researchChip.setOnClickListener {
+            researchOn = !researchOn
+            updateResearchChip()
+            Toast.makeText(this,
+                if (researchOn) "Research mode ON — pehle search, phir jawab links ke saath"
+                else "Research mode OFF", Toast.LENGTH_SHORT).show()
+        }
+        chipRow.addView(researchChip)
+        if (!Prefs.hasAnyKey(this)) {
+            val banner = Ui.chip(this, p, "🔑 API key lagao")
+            val blp = Ui.lp(LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT)
+            blp.leftMargin = Ui.dp(this, 8)
+            banner.setOnClickListener {
+                startActivity(Intent(this, OnboardingActivity::class.java))
+            }
+            chipRow.addView(banner, blp)
+        }
+        root.addView(chipRow)
+        updateResearchChip()
+
+        // Composer — gol, Muse jaisa
+        val composerWrap = FrameLayout(this)
+        composerWrap.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 12))
+        val composer = Ui.row(this)
+        composer.background = Ui.rounded(p.surface, 28f, this, p.border, 1)
+        composer.setPadding(Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6))
+        composer.elevation = Ui.dp(this, 3).toFloat()
+
+        micBtn = Ui.text(this, "🔇", 20f, p.text)
+        micBtn.gravity = Gravity.CENTER
+        micBtn.layoutParams = LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44))
+        micBtn.setOnClickListener { voiceInput() }
+        composer.addView(micBtn)
+
+        input = EditText(this)
+        input.hint = "Mahar AI ko hukum do…"
+        input.setHintTextColor(p.muted)
+        input.setTextColor(p.text)
+        input.textSize = 16f
+        input.background = null
+        input.maxLines = 5
+        input.inputType = InputType.TYPE_CLASS_TEXT or
+            InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+            InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        composer.addView(input, Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+        sendBtn = Ui.text(this, "↑", 22f, p.onAccent, bold = true)
+        sendBtn.gravity = Gravity.CENTER
+        sendBtn.background = Ui.circle(p.accent)
+        sendBtn.layoutParams = LinearLayout.LayoutParams(Ui.dp(this, 46), Ui.dp(this, 46))
+        sendBtn.setOnClickListener {
+            if (busy) {
+                AgentState.stopped = true
+                AgentState.paused = false
+                addStep("⏹ Tum ne kaam rok diya.")
+            } else {
+                val text = input.text.toString().trim()
+                if (text.isNotEmpty()) {
+                    input.setText("")
+                    popAnimate(sendBtn)
+                    sendMessage(text)
+                }
+            }
+        }
+        composer.addView(sendBtn)
+        composerWrap.addView(composer)
+        root.addView(composerWrap)
+        setContentView(root)
+    }
+
+    private fun headerBtn(label: String, onClick: () -> Unit): TextView {
+        val b = Ui.text(this, label, 19f, p.text)
+        b.gravity = Gravity.CENTER
+        b.background = Ui.circle(p.surface2)
+        val lp = LinearLayout.LayoutParams(Ui.dp(this, 42), Ui.dp(this, 42))
+        lp.leftMargin = Ui.dp(this, 6)
+        b.layoutParams = lp
+        b.setOnClickListener { popAnimate(b); onClick() }
+        return b
+    }
+
+    private fun popAnimate(v: View) {
+        v.animate().scaleX(0.82f).scaleY(0.82f).setDuration(90)
+            .withEndAction {
+                v.animate().scaleX(1f).scaleY(1f).setDuration(160)
+                    .setInterpolator(android.view.animation.OvershootInterpolator(2f)).start()
+            }.start()
+    }
+
+    private fun updateResearchChip() {
+        researchChip.text = if (researchOn) "🔎 Research: ON" else "🔎 Research: OFF"
+        researchChip.background = if (researchOn) Ui.rounded(p.accent, 20f, this)
+            else Ui.rounded(p.surface, 20f, this, p.border, 1)
+        researchChip.setTextColor(if (researchOn) p.onAccent else p.text)
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun buildBrowserPanel(): LinearLayout {
+        val panel = Ui.col(this)
+        panel.background = Ui.rounded(p.surface, 0f, this, p.border, 1)
+        // Address bar
+        val bar = Ui.row(this)
+        bar.setPadding(Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 8), Ui.dp(this, 6))
+        bar.addView(smallBtn("←") { if (web.canGoBack()) web.goBack() })
+        bar.addView(smallBtn("→") { if (web.canGoForward()) web.goForward() })
+        bar.addView(smallBtn("⟳") { web.reload() })
+        addrInput = EditText(this)
+        addrInput.hint = "Mahar Browser — website ya search likho"
+        addrInput.setHintTextColor(p.muted)
+        addrInput.setTextColor(p.text)
+        addrInput.textSize = 14f
+        addrInput.maxLines = 1
+        addrInput.background = Ui.rounded(p.surface2, 18f, this)
+        addrInput.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 8))
+        addrInput.setOnEditorActionListener { _, _, _ ->
+            val q = addrInput.text.toString().trim()
+            if (q.isNotEmpty()) web.loadUrl(normalizeUrl(q))
+            true
+        }
+        val alp = Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        alp.leftMargin = Ui.dp(this, 6); alp.rightMargin = Ui.dp(this, 6)
+        bar.addView(addrInput, alp)
+        bar.addView(smallBtn("✕") { browserPanel.visibility = View.GONE })
+        panel.addView(bar)
+
+        browserProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
+        browserProgress.max = 100
+        panel.addView(browserProgress, Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 3)))
+
+        web = WebView(this)
+        web.settings.javaScriptEnabled = true
+        web.settings.domStorageEnabled = true
+        web.settings.loadWithOverviewMode = true
+        web.settings.useWideViewPort = true
+        web.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, url: String?) {
+                if (url != null) addrInput.setText(url)
+                pageLatch?.countDown()
+            }
+        }
+        web.webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                browserProgress.progress = newProgress
+                browserProgress.visibility =
+                    if (newProgress >= 100) View.GONE else View.VISIBLE
+            }
+        }
+        panel.addView(web, Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        // Agent controls: Pause / Stop / Takeover + live step
+        val controls = Ui.row(this)
+        controls.setPadding(Ui.dp(this, 10), Ui.dp(this, 6), Ui.dp(this, 10), Ui.dp(this, 8))
+        stepText = Ui.text(this, "Browser tayyar hai", 13f, p.muted)
+        stepText.maxLines = 2
+        controls.addView(stepText, Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val pause = Ui.chip(this, p, "⏸ Pause")
+        pause.setOnClickListener {
+            AgentState.paused = !AgentState.paused
+            pause.text = if (AgentState.paused) "▶ Chalao" else "⏸ Pause"
+        }
+        controls.addView(pause)
+        val stop = Ui.chip(this, p, "⏹ Stop")
+        val slp2 = Ui.lp(LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT)
+        slp2.leftMargin = Ui.dp(this, 6)
+        stop.setOnClickListener {
+            AgentState.stopped = true; AgentState.paused = false
+        }
+        controls.addView(stop, slp2)
+        val takeover = Ui.chip(this, p, "🖐 Main khud")
+        val tlp2 = Ui.lp(LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT)
+        tlp2.leftMargin = Ui.dp(this, 6)
+        takeover.setOnClickListener {
+            AgentState.paused = true
+            pause.text = "▶ Chalao"
+            Toast.makeText(this, "Browser tumhare haath mein hai. Login/OTP khud karo, " +
+                "phir ▶ Chalao dabao.", Toast.LENGTH_LONG).show()
+        }
+        controls.addView(takeover, tlp2)
+        panel.addView(controls)
+        return panel
+    }
+
+    private fun smallBtn(label: String, onClick: () -> Unit): TextView {
+        val b = Ui.text(this, label, 17f, p.text)
+        b.gravity = Gravity.CENTER
+        b.layoutParams = LinearLayout.LayoutParams(Ui.dp(this, 38), Ui.dp(this, 38))
+        b.setOnClickListener { onClick() }
+        return b
+    }
+
+    private fun toggleBrowser() {
+        if (browserPanel.visibility == View.VISIBLE) {
+            browserPanel.visibility = View.GONE
+        } else {
+            browserPanel.visibility = View.VISIBLE
+            if (web.url.isNullOrBlank()) {
+                web.loadUrl("https://duckduckgo.com/")
+            }
+        }
+    }
+
+    private fun normalizeUrl(q: String): String {
+        return when {
+            q.startsWith("http://") || q.startsWith("https://") -> q
+            q.contains(".") && !q.contains(" ") -> "https://$q"
+            else -> "https://html.duckduckgo.com/html/?q=" +
+                URLEncoder.encode(q, "UTF-8")
+        }
+    }
+
+    // ================= Chats =================
+    private fun loadChatsWithSkeleton() {
+        // Lazy-loading skeleton shimmer
+        val skeleton = SkeletonView(this, p.surface2, p.surface)
+        chatBox.addView(skeleton, Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 150)))
+        main.postDelayed({
+            chats = Prefs.loadChats(this)
+            current = chats.firstOrNull() ?: newChatInternal()
+            renderChat()
+        }, 550)
+    }
+
+    private fun newChatInternal(): Prefs.Chat {
+        val c = Prefs.Chat(System.currentTimeMillis().toString(), "Nayi chat",
+            mutableListOf(), System.currentTimeMillis())
+        chats.add(0, c)
+        return c
+    }
+
+    private fun newChat() {
+        current = newChatInternal()
+        Prefs.saveChats(this, chats)
+        renderChat()
+    }
+
+    private fun saveCurrent() {
+        current?.updated = System.currentTimeMillis()
+        Prefs.saveChats(this, chats)
+    }
+
+    private fun renderChat() {
+        chatBox.removeAllViews()
+        val c = current ?: return
+        if (c.msgs.isEmpty()) {
+            showEmptyState()
+            return
+        }
+        for (m in c.msgs) {
+            when (m.role) {
+                "user" -> addBubble("user", m.text, animate = false)
+                "ai" -> addBubble("ai", m.text, animate = false)
+                "step" -> addStepView(m.text)
+            }
+        }
+        scrollToBottom()
+    }
+
+    private fun showEmptyState() {
+        val wrap = Ui.col(this)
+        wrap.gravity = Gravity.CENTER_HORIZONTAL
+        wrap.setPadding(Ui.dp(this, 10), Ui.dp(this, 36), Ui.dp(this, 10), Ui.dp(this, 10))
+        val mascot = MascotView(this)
+        val mlp = LinearLayout.LayoutParams(Ui.dp(this, 150), Ui.dp(this, 150))
+        mlp.gravity = Gravity.CENTER_HORIZONTAL
+        wrap.addView(mascot, mlp)
+        wrap.addView(Ui.space(this, 14))
+        val name = Prefs.userName(this)
+        val hello = Ui.text(this,
+            if (name.isNotBlank()) "Assalam-o-Alaikum, $name!" else "Assalam-o-Alaikum!",
+            24f, p.text, bold = true)
+        hello.gravity = Gravity.CENTER
+        wrap.addView(hello)
+        wrap.addView(Ui.space(this, 6))
+        val sub = Ui.text(this,
+            "Main Mahar AI hoon — research, browser aur tumhari apps, sab chala sakta hoon. " +
+            "Bolo ya likho, kya karoon?", 15f, p.muted)
+        sub.gravity = Gravity.CENTER
+        wrap.addView(sub)
+        wrap.addView(Ui.space(this, 22))
+        val suggestions = listOf(
+            "🔎 Aaj ki taaza khabrein research kar ke batao",
+            "📱 WhatsApp kholo",
+            "✍️ Mere liye aik chhota sa business plan banao",
+            "💡 Mujhe English seekhne ka asaan plan do"
+        )
+        for (s in suggestions) {
+            val chip = Ui.chip(this, p, s)
+            chip.gravity = Gravity.CENTER
+            val clp = Ui.lp(LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT)
+            clp.gravity = Gravity.CENTER_HORIZONTAL
+            clp.topMargin = Ui.dp(this, 8)
+            chip.setOnClickListener { sendMessage(s.substringAfter(" ").trim()) }
+            wrap.addView(chip, clp)
+        }
+        chatBox.addView(wrap)
+    }
+
+    private fun showChatsDialog() {
+        if (chats.isEmpty()) { newChat(); return }
+        val titles = chats.map { it.title }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Tumhari chats")
+            .setItems(titles) { _, which ->
+                current = chats[which]
+                renderChat()
+            }
+            .setNeutralButton("Chat manage karo") { _, _ -> showManageChatsDialog() }
+            .setNegativeButton("Band karo", null)
+            .show()
+    }
+
+    private fun showManageChatsDialog() {
+        val titles = chats.map { it.title }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Konsi chat? (naam badlo / delete)")
+            .setItems(titles) { _, which ->
+                val chat = chats[which]
+                AlertDialog.Builder(this)
+                    .setTitle(chat.title)
+                    .setItems(arrayOf("✏️ Naam badlo", "🗑 Delete karo")) { _, action ->
+                        if (action == 0) {
+                            val edit = EditText(this)
+                            edit.setText(chat.title)
+                            AlertDialog.Builder(this)
+                                .setTitle("Naya naam")
+                                .setView(edit)
+                                .setPositiveButton("Save") { _, _ ->
+                                    chat.title = edit.text.toString().ifBlank { chat.title }
+                                    saveCurrent()
+                                }
+                                .setNegativeButton("Cancel", null)
+                                .show()
+                        } else {
+                            chats.remove(chat)
+                            if (current === chat) current = chats.firstOrNull()
+                                ?: newChatInternal()
+                            Prefs.saveChats(this, chats)
+                            renderChat()
+                        }
+                    }
+                    .show()
+            }
+            .show()
+    }
+
+    // ================= Bubbles =================
+    private fun addBubble(role: String, text: String, animate: Boolean): TextView {
+        // Empty state hatao
+        if (current?.msgs?.isEmpty() == true && chatBox.childCount > 0 &&
+            chatBox.getChildAt(0) !is SkeletonView) {
+            // pehla message ate hi empty state saaf (render ke waqt nahi)
+        }
+        val row = Ui.row(this)
+        row.gravity = if (role == "user") Gravity.END else Gravity.START
+        val bubbleCol = Ui.col(this)
+        val bubble = TextView(this)
+        bubble.textSize = 16f
+        bubble.setLineSpacing(0f, 1.2f)
+        bubble.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 12))
+        if (role == "user") {
+            bubble.setTextColor(p.onAccent)
+            bubble.background = Ui.rounded(p.userBubble, 22f, this)
+            bubble.text = text
+        } else {
+            bubble.setTextColor(p.text)
+            bubble.background = Ui.rounded(p.aiBubble, 22f, this, p.border, 1)
+            bubble.text = Markdown.render(text, p.surface2)
+        }
+        bubbleCol.addView(bubble)
+        if (role == "ai") {
+            val actions = Ui.row(this)
+            actions.addView(actionBtn("⧉ Copy") {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("Mahar AI", text))
+                Toast.makeText(this, "Copy ho gaya", Toast.LENGTH_SHORT).show()
+            })
+            actions.addView(actionBtn("🔊 Sunao") { Voice.speak(this, text) })
+            actions.addView(actionBtn("↻ Dobara") {
+                if (lastUserText.isNotBlank() && !busy) sendMessage(lastUserText)
+            })
+            bubbleCol.addView(actions)
+        }
+        val maxW = (resources.displayMetrics.widthPixels * 0.82f).toInt()
+        bubble.maxWidth = maxW
+        if (role == "ai") {
+            val avatar = MascotView(this)
+            val alp = LinearLayout.LayoutParams(Ui.dp(this, 34), Ui.dp(this, 34))
+            alp.rightMargin = Ui.dp(this, 8)
+            alp.gravity = Gravity.TOP
+            row.addView(avatar, alp)
+        }
+        row.addView(bubbleCol)
+        val rlp = Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT)
+        rlp.topMargin = Ui.dp(this, 6)
+        rlp.bottomMargin = Ui.dp(this, 2)
+        chatBox.addView(row, rlp)
+        if (animate) {
+            row.alpha = 0f
+            row.translationY = Ui.dp(this, 14).toFloat()
+            row.animate().alpha(1f).translationY(0f).setDuration(280).start()
+        }
+        scrollToBottom()
+        return bubble
+    }
+
+    private fun actionBtn(label: String, onClick: () -> Unit): TextView {
+        val b = Ui.text(this, label, 12f, p.muted)
+        b.setPadding(Ui.dp(this, 8), Ui.dp(this, 5), Ui.dp(this, 8), Ui.dp(this, 5))
+        b.setOnClickListener { onClick() }
+        return b
+    }
+
+    private fun addStepView(text: String) {
+        val t = Ui.text(this, text, 13f, p.muted)
+        t.gravity = Gravity.CENTER
+        t.background = Ui.rounded(p.surface2, 14f, this)
+        t.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6))
+        val wrap = Ui.row(this)
+        wrap.gravity = Gravity.CENTER
+        wrap.addView(t)
+        val lp = Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT)
+        lp.topMargin = Ui.dp(this, 6)
+        chatBox.addView(wrap, lp)
+        scrollToBottom()
+    }
+
+    private fun addStep(text: String) {
+        runOnUiThread {
+            addStepView(text)
+            current?.msgs?.add(Prefs.Msg("step", text, System.currentTimeMillis()))
+            saveCurrent()
+        }
+        AgentState.setStatus(text)
+    }
+
+    private fun showTyping() {
+        hideTyping()
+        val row = Ui.row(this)
+        val avatar = MascotView(this)
+        val alp = LinearLayout.LayoutParams(Ui.dp(this, 34), Ui.dp(this, 34))
+        alp.rightMargin = Ui.dp(this, 8)
+        row.addView(avatar, alp)
+        val bubble = Ui.row(this)
+        bubble.background = Ui.rounded(p.aiBubble, 22f, this, p.border, 1)
+        bubble.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 8))
+        bubble.addView(TypingDotsView(this, p.accent))
+        row.addView(bubble)
+        val lp = Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT)
+        lp.topMargin = Ui.dp(this, 6)
+        chatBox.addView(row, lp)
+        typingRow = row
+        scrollToBottom()
+    }
+
+    private fun hideTyping() {
+        typingRow?.let { chatBox.removeView(it) }
+        typingRow = null
+    }
+
+    private fun scrollToBottom() {
+        chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    private fun setBusy(value: Boolean) {
+        busy = value
+        runOnUiThread {
+            sendBtn.text = if (value) "■" else "↑"
+            if (value) {
+                sendBtn.animate().rotationBy(360f).setDuration(600).start()
+            } else {
+                sendBtn.rotation = 0f
+            }
+        }
+    }
+
+    // ================= Voice input (composer) =================
+    // Wahi mic toggle jo bubble badge par hai — dono sync rehte hain.
+    private var cancelChatListen: (() -> Unit)? = null
+    private var chatListening = false
+
+    private fun updateMicIcon() {
+        val on = Prefs.micEnabled(this)
+        micBtn.text = if (on) "🎙️" else "🔇"
+        micBtn.alpha = if (on) 1f else 0.55f
+        micBtn.background = if (on) Ui.circle(p.surface2) else null
+    }
+
+    private fun voiceInput() {
+        val nowOn = !Prefs.micEnabled(this)
+        Prefs.setMicEnabled(this, nowOn)
+        micBtn.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+        updateMicIcon()
+        if (!nowOn) {
+            cancelChatListen?.invoke(); cancelChatListen = null
+            chatListening = false
+            input.hint = "Mic band hai — 🎙️ dabao to sunoon ga"
+            Toast.makeText(this, "Mic band hai 🔇", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!Perms.micOn(this)) {
+            Perms.requestMic(this)
+            Toast.makeText(this, "Microphone ki permission do, phir bol sakte ho.",
+                Toast.LENGTH_LONG).show()
+            return
+        }
+        Toast.makeText(this, "Sun raha hoon 🎙️", Toast.LENGTH_SHORT).show()
+        listenChat()
+    }
+
+    private fun listenChat() {
+        if (!Prefs.micEnabled(this) || chatListening || busy) return
+        Voice.stopSpeaking()
+        chatListening = true
+        micBtn.animate().scaleX(1.3f).scaleY(1.3f).setDuration(300).start()
+        input.hint = "Sun raha hoon… bolo"
+        cancelChatListen = Voice.listenOnce(this,
+            onState = { state ->
+                if (state == "listening") return@listenOnce
+                chatListening = false
+                micBtn.animate().scaleX(1f).scaleY(1f).setDuration(300).start()
+                input.hint = if (Prefs.micEnabled(this)) "Mahar AI ko hukum do…"
+                    else "Mic band hai — 🎙️ dabao to sunoon ga"
+                if (state.startsWith("error:") && Prefs.micEnabled(this)) {
+                    val msg = state.removePrefix("error:").trim()
+                    if (!msg.contains("Kuch suna nahi")) {
+                        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                    } else {
+                        // Khamoshi — mic ON hai to thodi dair baad phir suno
+                        main.postDelayed({ listenChat() }, 1500)
+                    }
+                }
+            },
+            onResult = { text ->
+                if (Voice.isMicOffCommand(text)) {
+                    Prefs.setMicEnabled(this, false)
+                    updateMicIcon()
+                    input.hint = "Mic band hai — 🎙️ dabao to sunoon ga"
+                    Toast.makeText(this, "Mic band hai 🔇", Toast.LENGTH_SHORT).show()
+                    return@listenOnce
+                }
+                sendMessage(text)
+                // Jawab ke baad mic ON ho to phir suno
+                main.postDelayed({
+                    fun check() {
+                        if (!Prefs.micEnabled(this)) return
+                        if (busy) main.postDelayed({ check() }, 1200)
+                        else listenChat()
+                    }
+                    check()
+                }, 1500)
+            })
+    }
+
+    // ================= Agent loop =================
+    private fun sendMessage(rawText: String) {
+        val text = rawText.trim()
+        if (text.isEmpty() || busy) return
+        if (current == null) current = newChatInternal()
+        val chat = current!!
+        if (chat.msgs.isEmpty()) {
+            chatBox.removeAllViews()
+            chat.title = text.take(36)
+        }
+        lastUserText = text
+        chat.msgs.add(Prefs.Msg("user", text, System.currentTimeMillis()))
+        saveCurrent()
+        addBubble("user", text, animate = true)
+        showTyping()
+        setBusy(true)
+        AgentState.begin()
+        Thread { agentLoop(chat) }.start()
+    }
+
+    private fun agentLoop(chat: Prefs.Chat) {
+        try {
+            val system = Knowledge.systemPrompt(this, researchOn)
+            val history = mutableListOf<AiEngine.Turn>()
+            for (m in chat.msgs.takeLast(24)) {
+                when (m.role) {
+                    "user" -> history.add(AiEngine.Turn("user", m.text))
+                    "ai" -> history.add(AiEngine.Turn("assistant", m.text))
+                }
+            }
+            var finalText: String? = null
+            var steps = 0
+            while (steps < 8) {
+                if (AgentState.waitIfPaused()) {
+                    finalText = "Kaam rok diya gaya hai. Jab chaho, phir keh do."
+                    break
+                }
+                AgentState.setStatus("Soch raha hoon…")
+                val reply = AiEngine.chat(this, system, history)
+                val tool = parseTool(reply)
+                if (tool == null) {
+                    finalText = reply
+                    break
+                }
+                steps++
+                history.add(AiEngine.Turn("assistant", reply))
+                val result = executeTool(tool)
+                if (AgentState.stopped) {
+                    finalText = "Kaam rok diya gaya hai."
+                    break
+                }
+                history.add(AiEngine.Turn("user", "TOOL RESULT: $result"))
+            }
+            if (finalText == null) {
+                // Steps khatam — jo mila us se jawab maango
+                history.add(AiEngine.Turn("user",
+                    "Ab tool band. Jo maloomat mili hai usi se mukammal jawab do."))
+                finalText = try {
+                    AiEngine.chat(this, system, history)
+                } catch (e: Exception) {
+                    "Kaafi steps ho gaye lekin mukammal jawab nahi ban saka. " +
+                    "Sawal chhota kar ke phir poochho."
+                }
+            }
+            val answer = finalText
+            chat.msgs.add(Prefs.Msg("ai", answer, System.currentTimeMillis()))
+            saveCurrent()
+            runOnUiThread {
+                hideTyping()
+                typewriterBubble(answer)
+            }
+            AgentState.setStatus("Ho gaya ✅ — mic dabao aur agla hukum do")
+            if (OverlayService.isShowing() || Prefs.ttsOn(this)) {
+                Voice.speak(this, answer)
+            }
+        } catch (e: AiEngine.AiError) {
+            runOnUiThread {
+                hideTyping()
+                addBubble("ai", "⚠️ " + e.urdu, animate = true)
+            }
+            AgentState.setStatus("Masla aya — chat mein tafseel hai")
+            if (OverlayService.isShowing()) Voice.speak(this, e.urdu)
+        } catch (e: Exception) {
+            runOnUiThread {
+                hideTyping()
+                addBubble("ai", "⚠️ Kuch ghalat ho gaya (${e.javaClass.simpleName}). " +
+                    "Dobara try karo.", animate = true)
+            }
+        } finally {
+            AgentState.end()
+            setBusy(false)
+        }
+    }
+
+    private fun typewriterBubble(fullText: String) {
+        val bubble = addBubble("ai", "", animate = true)
+        var shown = 0
+        val step = maxOf(4, fullText.length / 60)
+        val runnable = object : Runnable {
+            override fun run() {
+                shown = minOf(fullText.length, shown + step)
+                bubble.text = fullText.substring(0, shown)
+                scrollToBottom()
+                if (shown < fullText.length) {
+                    main.postDelayed(this, 22)
+                } else {
+                    bubble.text = Markdown.render(fullText, p.surface2)
+                    scrollToBottom()
+                }
+            }
+        }
+        main.post(runnable)
+    }
+
+    private fun parseTool(reply: String): JSONObject? {
+        var t = reply.trim()
+        if (t.startsWith("```")) {
+            t = t.removePrefix("```json").removePrefix("```").trim()
+            if (t.endsWith("```")) t = t.dropLast(3).trim()
+        }
+        if (!t.startsWith("{")) return null
+        return try {
+            val obj = JSONObject(t)
+            if (obj.optString("tool").isBlank()) null else obj
+        } catch (e: Exception) { null }
+    }
+
+    // ================= Tools =================
+    private fun executeTool(tool: JSONObject): String {
+        val name = tool.optString("tool")
+        return try {
+            when (name) {
+                "browser_search" -> {
+                    val q = tool.optString("query")
+                    addStep("🔎 Search kar raha hoon: $q")
+                    showBrowser()
+                    loadAndRead(normalizeUrl(q))
+                }
+                "browser_open" -> {
+                    val url = tool.optString("url")
+                    addStep("🌐 Website khol raha hoon: $url")
+                    showBrowser()
+                    loadAndRead(normalizeUrl(url))
+                }
+                "browser_read" -> {
+                    addStep("📖 Page parh raha hoon…")
+                    showBrowser()
+                    readPage()
+                }
+                "open_app" -> openApp(tool.optString("name"))
+                "screen_read" -> {
+                    val svc = MaharAccessibilityService.instance
+                        ?: return "App Control (Accessibility) ON nahi hai. User ko Settings " +
+                            "se on karne ko kaho — khud on nahi kar sakte."
+                    addStep("👀 Screen parh raha hoon…")
+                    val pkg = svc.currentPackage()
+                    "Current app: $pkg\nScreen text:\n" + svc.screenText()
+                }
+                "tap_text" -> tapText(tool.optString("text"))
+                "type_text" -> typeText(tool.optString("text"))
+                "scroll" -> {
+                    val svc = MaharAccessibilityService.instance
+                        ?: return "App Control ON nahi hai."
+                    val down = tool.optString("direction", "down") != "up"
+                    addStep(if (down) "⬇ Scroll kar raha hoon…" else "⬆ Scroll kar raha hoon…")
+                    if (svc.scroll(down)) {
+                        Thread.sleep(700)
+                        "Scroll ho gaya. Nayi screen:\n" + svc.screenText().take(3000)
+                    } else "Scroll nahi hua — shayad screen scroll nahi hoti."
+                }
+                "press" -> {
+                    val svc = MaharAccessibilityService.instance
+                        ?: return "App Control ON nahi hai."
+                    val key = tool.optString("key", "back")
+                    addStep("🔘 $key dab raha hoon…")
+                    if (svc.press(key)) {
+                        Thread.sleep(900)
+                        "Ho gaya. Screen:\n" + svc.screenText().take(3000)
+                    } else "Ye button nahi daba."
+                }
+                "remember" -> {
+                    val fact = tool.optString("fact")
+                    if (fact.isNotBlank()) {
+                        Prefs.addMemory(this, fact)
+                        addStep("🧠 Yaad kar liya: $fact")
+                        "Yaad kar liya."
+                    } else "Kuch yaad karne ko nahi mila."
+                }
+                else -> "Ye tool mojood nahi: $name"
+            }
+        } catch (e: Exception) {
+            "Tool mein masla aya (${e.javaClass.simpleName}: ${e.message}). Dusra tareeqa try karo."
+        }
+    }
+
+    private val DANGER_WORDS = listOf("send", "bhejo", "bhej", "pay", "payment", "delete",
+        "buy", "khareed", "order", "confirm", "transfer", "remove", "uninstall",
+        "place order", "checkout", "submit")
+
+    private fun tapText(target: String): String {
+        val svc = MaharAccessibilityService.instance
+            ?: return "App Control (Accessibility) ON nahi hai. User ko Settings se on karne ko kaho."
+        if (target.isBlank()) return "Kya dabana hai, naam nahi mila."
+        if (!ensureCurrentAppAllowed(svc)) {
+            return "User ne is app ko chalane ki ijazat nahi di. Ruk jao aur user ko batao."
+        }
+        val lower = target.lowercase()
+        if (DANGER_WORDS.any { lower.contains(it) }) {
+            val ok = AgentState.confirm(
+                "\"$target\" dabaoon? Ye bhejne/payment/delete jaisa kaam lagta hai.")
+            if (!ok) return "User ne ijazat nahi di. \"$target\" nahi dabaya. User ko batao ke ruk gaya hoon."
+        }
+        addStep("👆 \"$target\" daba raha hoon…")
+        OverlayService.show(this)
+        val ok = svc.tapText(target)
+        Thread.sleep(1100)
+        return if (ok) {
+            "Daba diya. Nayi screen:\n" + svc.screenText().take(3000)
+        } else {
+            "\"$target\" screen par nahi mila. Screen par ye hai:\n" +
+                svc.screenText().take(3000)
+        }
+    }
+
+    private fun typeText(text: String): String {
+        val svc = MaharAccessibilityService.instance
+            ?: return "App Control (Accessibility) ON nahi hai."
+        if (!ensureCurrentAppAllowed(svc)) {
+            return "User ne is app me likhne ki ijazat nahi di."
+        }
+        addStep("⌨️ Likh raha hoon: ${text.take(60)}")
+        OverlayService.show(this)
+        val ok = svc.typeText(text)
+        Thread.sleep(600)
+        return if (ok) "Likh diya. Screen:\n" + svc.screenText().take(2500)
+        else "Likhne ki jagah nahi mili. Pehle us field par tap_text karo."
+    }
+
+    /** Current app allowlist me hai? Nahi to user se poochho. */
+    private fun ensureCurrentAppAllowed(svc: MaharAccessibilityService): Boolean {
+        val pkg = svc.currentPackage()
+        if (pkg.isBlank() || pkg == packageName) return true
+        if (Prefs.isAllowed(this, pkg)) return true
+        val label = appLabel(pkg)
+        val ok = AgentState.confirm(
+            "\"$label\" app allowlist mein nahi hai. Kya main isay chala sakta hoon? " +
+            "Haan kaho ge to allowlist mein add kar doon ga.")
+        if (ok) Prefs.setAllowed(this, pkg, true)
+        return ok
+    }
+
+    private fun appLabel(pkg: String): String {
+        return try {
+            val info = packageManager.getApplicationInfo(pkg, 0)
+            packageManager.getApplicationLabel(info).toString()
+        } catch (e: Exception) { pkg }
+    }
+
+    private fun openApp(name: String): String {
+        if (name.isBlank()) return "App ka naam nahi mila."
+        val pm = packageManager
+        val mainIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val apps = pm.queryIntentActivities(mainIntent, 0)
+        val needle = name.lowercase().trim()
+        var best: Pair<String, String>? = null // label to package
+        for (ri in apps) {
+            val label = ri.loadLabel(pm).toString()
+            val pkg = ri.activityInfo.packageName
+            if (pkg == packageName) continue
+            val l = label.lowercase()
+            if (l == needle) { best = label to pkg; break }
+            if (best == null && (l.contains(needle) || needle.contains(l))) {
+                best = label to pkg
+            }
+        }
+        val found = best ?: return "\"$name\" naam ki app phone mein nahi mili. " +
+            "User se sahi naam poochho."
+        val (label, pkg) = found
+        if (!Prefs.isAllowed(this, pkg)) {
+            val ok = AgentState.confirm(
+                "\"$label\" kholoon? Haan kaho ge to allowlist mein add ho jayegi " +
+                "aur agli dafa nahi poochhoon ga.")
+            if (!ok) return "User ne \"$label\" kholne ki ijazat nahi di."
+            Prefs.setAllowed(this, pkg, true)
+        }
+        addStep("📱 $label khol raha hoon…")
+        val launch = pm.getLaunchIntentForPackage(pkg)
+            ?: return "\"$label\" khul nahi sakti."
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        OverlayService.show(this) // pehle bar, phir app — warna Android rok sakta hai
+        Thread.sleep(350)
+        startActivity(launch)
+        Thread.sleep(2800)
+        val svc = MaharAccessibilityService.instance
+        return if (svc != null) {
+            "$label khul gayi. Screen:\n" + svc.screenText().take(3000)
+        } else {
+            "$label khul gayi, lekin App Control ON nahi hai is liye screen parh nahi sakta. " +
+            "User ko Settings se Accessibility on karne ko kaho."
+        }
+    }
+
+    // ================= Confirmation =================
+    private fun confirmBlocking(question: String): Boolean {
+        val overlay = OverlayService.instance
+        if (overlay != null && OverlayService.isShowing()) {
+            return overlay.askConfirm(question)
+        }
+        val latch = CountDownLatch(1)
+        var answer = false
+        runOnUiThread {
+            AlertDialog.Builder(this)
+                .setTitle("Mahar AI pooch raha hai")
+                .setMessage(question)
+                .setPositiveButton("Haan, karo") { _, _ -> answer = true; latch.countDown() }
+                .setNegativeButton("Nahi") { _, _ -> answer = false; latch.countDown() }
+                .setOnCancelListener { answer = false; latch.countDown() }
+                .show()
+        }
+        latch.await(90, TimeUnit.SECONDS)
+        return answer
+    }
+
+    // ================= Browser helpers =================
+    private fun showBrowser() {
+        runOnUiThread {
+            if (browserPanel.visibility != View.VISIBLE) {
+                browserPanel.visibility = View.VISIBLE
+            }
+        }
+    }
+
+    private fun loadAndRead(url: String): String {
+        val latch = CountDownLatch(1)
+        pageLatch = latch
+        runOnUiThread { web.loadUrl(url) }
+        latch.await(25, TimeUnit.SECONDS)
+        Thread.sleep(800)
+        return readPage()
+    }
+
+    private fun readPage(): String {
+        val latch = CountDownLatch(1)
+        var result = ""
+        val script = """
+            (function(){
+              var links=[]; var as=document.querySelectorAll('a');
+              for(var i=0;i<as.length && links.length<25;i++){
+                var t=(as[i].innerText||'').trim().substring(0,80);
+                var h=as[i].href||'';
+                if(t && h.indexOf('http')===0) links.push(t+' -> '+h);
+              }
+              return JSON.stringify({title:document.title,url:location.href,
+                text:(document.body?document.body.innerText:'').substring(0,7000),
+                links:links});
+            })()
+        """.trimIndent()
+        runOnUiThread {
+            web.evaluateJavascript(script) { value ->
+                try {
+                    if (value != null && value != "null") {
+                        val decoded = JSONArray("[$value]").getString(0)
+                        val obj = JSONObject(decoded)
+                        val sb = StringBuilder()
+                        sb.append("Title: ").append(obj.optString("title")).append("\n")
+                        sb.append("URL: ").append(obj.optString("url")).append("\n\n")
+                        sb.append(obj.optString("text"))
+                        val links = obj.optJSONArray("links")
+                        if (links != null && links.length() > 0) {
+                            sb.append("\n\nLinks:\n")
+                            for (i in 0 until links.length()) {
+                                sb.append("- ").append(links.getString(i)).append("\n")
+                            }
+                        }
+                        result = sb.toString()
+                    }
+                } catch (e: Exception) {
+                    result = "Page parhne mein masla aya."
+                }
+                latch.countDown()
+            }
+        }
+        latch.await(15, TimeUnit.SECONDS)
+        return result.ifBlank { "Page se kuch parha nahi gaya. Shayad page load nahi hua." }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (browserPanel.visibility == View.VISIBLE && web.canGoBack()) {
+            web.goBack()
+        } else {
+            super.onBackPressed()
+        }
+    }
+}

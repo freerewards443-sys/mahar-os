@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Asli rang app code se lagte hain (light/dark/accent), ye sirf base hai -->
+    <style name="Theme.MaharAI" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#FFF7F2</item>
+        <item name="android:statusBarColor">#FFF7F2</item>
+        <item name="android:navigationBarColor">#FFF7F2</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>
