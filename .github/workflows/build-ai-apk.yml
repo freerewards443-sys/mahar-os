@@ -15,9 +15,58 @@ name: Build Mahar AI APK
 
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: "Release publish karo (false = sirf emulator smoke test)"
+        type: boolean
+        default: true
 
 jobs:
+  smoke:
+    name: Emulator launch smoke test (API ${{ matrix.api }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [29, 34]
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: 8.7
+      - name: Build debug APK
+        run: |
+          cd android/MaharAI
+          gradle assembleDebug --no-daemon
+      - name: Launch app on emulator and check it stays alive
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: |
+            adb install -r android/MaharAI/app/build/outputs/apk/debug/app-debug.apk
+            adb logcat -c
+            adb shell am start -n os.mahar.ai/.SplashActivity
+            sleep 8
+            adb shell pidof os.mahar.ai || (echo "APP DIED - logcat:"; adb logcat -d | grep -A 30 -i "FATAL EXCEPTION" ; exit 1)
+            echo "Process alive:"
+            adb shell pidof os.mahar.ai
+            adb shell dumpsys activity activities | grep -m 3 -i "mahar" || true
+            if adb logcat -d | grep -q "FATAL EXCEPTION"; then echo "FATAL in logcat"; adb logcat -d | grep -A 30 "FATAL EXCEPTION"; exit 1; fi
+            echo "SMOKE OK api=${{ matrix.api }}"
+
   build:
+    needs: smoke
+    if: ${{ inputs.publish }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -73,7 +122,7 @@ jobs:
       - name: Upload APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ai-android-1
+          tag_name: ai-android-${{ steps.version.outputs.code }}
           name: "Mahar AI Android ${{ steps.version.outputs.name }}"
           body: |
             versionCode: ${{ steps.version.outputs.code }}
