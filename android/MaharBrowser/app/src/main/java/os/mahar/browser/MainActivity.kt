@@ -472,26 +472,22 @@ class MainActivity : AppCompatActivity() {
 
     private fun showCurrent() {
         val front = currentView() ?: return
-        val density = resources.displayMetrics.density
-        val bgW = (320 * density).toInt()
-        val bgH = (180 * density).toInt()
-        // Keep EVERY tab attached (all profiles): Chromium pauses media in a
-        // WebView that is detached from the window, which is why background
-        // videos stopped in v9. Background tabs stay attached at small size
-        // behind the front tab, so their pages stay "visible" and videos
-        // keep playing. The front tab covers them completely.
+        // Keep EVERY tab attached at FULL size (all profiles), stacked
+        // behind the front tab. Detached or shrunken WebViews get their
+        // media paused by Chromium/YouTube; a full-size attached page
+        // behind another view still counts as visible and keeps playing.
         for ((_, sess) in sessions) {
             for (wv in sess.tabs) {
                 if (wv.parent == null) {
-                    container.addView(wv, FrameLayout.LayoutParams(bgW, bgH))
-                }
-                wv.layoutParams = if (wv == front) {
-                    FrameLayout.LayoutParams(
+                    container.addView(wv, FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT))
+                } else if (wv.layoutParams.width != FrameLayout.LayoutParams.MATCH_PARENT) {
+                    wv.layoutParams = FrameLayout.LayoutParams(
                         FrameLayout.LayoutParams.MATCH_PARENT,
                         FrameLayout.LayoutParams.MATCH_PARENT)
-                } else {
-                    FrameLayout.LayoutParams(bgW, bgH)
                 }
+                setWatchdog(wv, background = wv != front)
             }
         }
         front.bringToFront()
@@ -791,6 +787,8 @@ class MainActivity : AppCompatActivity() {
         popup.menu.findItem(R.id.menu_desktop_site).isChecked = desktopSite
         popup.menu.findItem(R.id.menu_block_ads).isChecked = AdBlocker.enabled
         popup.menu.findItem(R.id.menu_background_play).isChecked = backgroundPlay
+        popup.menu.findItem(R.id.menu_version).title =
+            "Mahar Browser ${BuildConfig.VERSION_NAME}"
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 R.id.menu_new_tab -> { newTab(HOME); true }
@@ -1126,9 +1124,46 @@ class MainActivity : AppCompatActivity() {
                             { get: function() { return 'visible'; }, configurable: true });
                         document.hasFocus = function() { return true; };
                     } catch (e) {}
+                    try {
+                        var ms = navigator.mediaSession;
+                        if (ms && !ms.__maharWrapped) {
+                            var orig = ms.setActionHandler.bind(ms);
+                            try { orig('pause', null); orig('stop', null); } catch (e) {}
+                            ms.setActionHandler = function(a, h) {
+                                if (a === 'pause' || a === 'stop') return;
+                                return orig(a, h);
+                            };
+                            ms.__maharWrapped = true;
+                        }
+                    } catch (e) {}
                 };
                 assertVisible();
                 setInterval(assertVisible, 3000);
+                // Watchdog: if this tab is in the background and its video
+                // gets paused by the site/system, start it again. Native
+                // code sets __maharWatchdog only for background tabs whose
+                // video was playing when the user left them.
+                var arm = function(v) {
+                    if (v.__maharArmed) return;
+                    v.__maharArmed = true;
+                    v.addEventListener('pause', function() {
+                        if (window.__maharWatchdog && !v.ended) {
+                            setTimeout(function() {
+                                if (window.__maharWatchdog && v.paused) {
+                                    v.play().catch(function() {});
+                                }
+                            }, 300);
+                        }
+                    });
+                };
+                setInterval(function() {
+                    document.querySelectorAll('video,audio').forEach(function(v) {
+                        arm(v);
+                        if (window.__maharWatchdog && v.paused && !v.ended) {
+                            v.play().catch(function() {});
+                        }
+                    });
+                }, 1500);
                 try {
                     var block = function(e) { e.stopImmediatePropagation(); };
                     document.addEventListener('visibilitychange', block, true);
@@ -1140,6 +1175,36 @@ class MainActivity : AppCompatActivity() {
             })();
         """.trimIndent()
         try { view.evaluateJavascript(js, null) } catch (_: Exception) { }
+    }
+
+    /**
+     * Arms the keep-playing watchdog for a tab going to the background —
+     * but only if a video/audio is actually playing right now, so a video
+     * the user paused on purpose stays paused. Front tab: watchdog off.
+     */
+    private fun setWatchdog(view: WebView, background: Boolean) {
+        if (!backgroundPlay) {
+            try { view.evaluateJavascript("window.__maharWatchdog=false;", null) }
+            catch (_: Exception) { }
+            return
+        }
+        if (!background) {
+            try { view.evaluateJavascript("window.__maharWatchdog=false;", null) }
+            catch (_: Exception) { }
+            return
+        }
+        try {
+            view.evaluateJavascript(
+                "(function(){var p=false;document.querySelectorAll('video,audio')" +
+                ".forEach(function(v){if(!v.paused&&!v.ended)p=true;});return p?'1':'0';})()"
+            ) { result ->
+                val playing = result?.contains("1") == true
+                try {
+                    view.evaluateJavascript(
+                        "window.__maharWatchdog=$playing;", null)
+                } catch (_: Exception) { }
+            }
+        } catch (_: Exception) { }
     }
 
     private fun setBackgroundPlay(on: Boolean) {

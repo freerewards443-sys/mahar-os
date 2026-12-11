@@ -45,4 +45,7 @@
         android:title="@string/ip_changer" />
     <item android:id="@+id/menu_update"
         android:title="@string/check_update" />
+    <item android:id="@+id/menu_version"
+        android:title="Version"
+        android:enabled="false" />
 </menu>
