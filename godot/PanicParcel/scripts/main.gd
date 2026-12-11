@@ -23,6 +23,11 @@ const BICYCLE_SPEED := 11.0
 const JUMP_VEL := 8.5
 const GRAVITY := 22.0
 const DELIVERY_TIME := 180.0
+# Camera pitch limits: negative = camera above player looking down.
+# Max is kept below 0 so the camera can NEVER go under the ground and
+# show the underside of the terrain (user-reported bug).
+const CAM_PITCH_MIN := -1.02
+const CAM_PITCH_MAX := -0.10
 
 var rng := RandomNumberGenerator.new()
 var houses: Array = []
@@ -105,6 +110,11 @@ var joy_base: Control
 var joy_knob: Control
 var joy_vector := Vector2.ZERO
 var joy_touch_id := -1
+var cam_touch_id := -1
+var touch_controls: Array = []
+var touch_buttons: Array = []
+var use_button: Button
+var delivery_bag: Node3D
 var touch_run := false
 var toast_tween: Tween
 
@@ -140,12 +150,36 @@ func _ready() -> void:
 	if "--selftest" in OS.get_cmdline_user_args():
 		await get_tree().create_timer(0.5).timeout
 		_run_selftest()
-	if "--screenshot" in OS.get_cmdline_user_args():
+	var args := OS.get_cmdline_user_args()
+	if "--screenshot" in args or "--screenshot-menu" in args or "--screenshot-camdown" in args:
+		if "--screenshot-menu" in args:
+			await get_tree().create_timer(1.2).timeout
+			get_viewport().get_texture().get_image().save_png("res://screenshot-menu.png")
+			print("SCREENSHOT SAVED menu")
+			get_tree().quit()
+			return
 		_start_game()
-		cam_yaw_angle = PI - 0.55
-		spring.spring_length = 4.6
+		# knob visibly deflected for the shot (visual only, no movement)
+		joy_knob.position = Vector2(85, 85) + Vector2(0.55, -0.75) * 62 - Vector2(38, 38)
+		if "--screenshot-camdown" in args:
+			# try to force camera under ground; clamp must prevent it
+			cam_pitch_angle = 0.9
+			cam_yaw_angle = PI
+			spring.spring_length = 7.5
+			parcel_in_hands.visible = true
+			await get_tree().create_timer(1.2).timeout
+			print("CAMDOWN pitch=", cam_pitch_angle, " cam_y=", camera.global_position.y)
+			get_viewport().get_texture().get_image().save_png("res://screenshot-camdown.png")
+			print("SCREENSHOT SAVED camdown")
+			get_tree().quit()
+			return
+		player.global_position = Vector3(1.5, 0.2, 38)
+		player_facing = PI
+		cam_yaw_angle = 0.35
+		cam_pitch_angle = -0.38
+		spring.spring_length = 7.0
 		parcel_in_hands.visible = true
-		await get_tree().create_timer(2.5).timeout
+		await get_tree().create_timer(2.0).timeout
 		var img := get_viewport().get_texture().get_image()
 		img.save_png("res://screenshot-godot.png")
 		print("SCREENSHOT SAVED ", img.get_size())
@@ -251,27 +285,37 @@ func _build_world() -> void:
 	e.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
 	var mat := ProceduralSkyMaterial.new()
-	mat.sky_top_color = Color(0.25, 0.55, 0.95)
-	mat.sky_horizon_color = Color(0.75, 0.88, 1.0)
-	mat.ground_bottom_color = Color(0.35, 0.55, 0.35)
-	mat.ground_horizon_color = Color(0.75, 0.88, 1.0)
+	mat.sky_top_color = Color(0.05, 0.35, 0.85)
+	mat.sky_horizon_color = Color(0.55, 0.78, 1.0)
+	mat.ground_bottom_color = Color(0.10, 0.32, 0.16)
+	mat.ground_horizon_color = Color(0.55, 0.78, 1.0)
+	mat.sun_angle_max = 30.0
 	sky.sky_material = mat
 	e.sky = sky
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	e.ambient_light_energy = 0.32
-	e.background_energy_multiplier = 0.85
+	e.ambient_light_energy = 0.22
+	e.background_energy_multiplier = 0.9
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	e.tonemap_exposure = 1.05
+	e.adjustment_enabled = true
+	e.adjustment_brightness = 1.02
+	e.adjustment_contrast = 1.10
+	e.adjustment_saturation = 1.22
 	e.fog_enabled = true
-	e.fog_light_color = Color(0.75, 0.88, 1.0)
-	e.fog_density = 0.0011
+	e.fog_light_color = Color(0.62, 0.80, 1.0)
+	e.fog_density = 0.0009
 	env.environment = e
 	add_child(env)
 
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-52, -35, 0)
-	sun.light_energy = 0.82
+	sun.light_color = Color(1.0, 0.92, 0.78)
+	sun.light_energy = 1.25
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 160.0
+	sun.shadow_opacity = 0.72
+	sun.directional_shadow_max_distance = 170.0
+	sun.directional_shadow_split_1 = 0.12
+	sun.directional_shadow_split_2 = 0.35
 	add_child(sun)
 
 	# house data
@@ -299,6 +343,25 @@ func _build_world() -> void:
 		_fix_city_materials(city)
 	else:
 		push_warning("city.glb missing!")
+
+	# Solid ground slab + foundation skirt under the whole city, so no
+	# camera angle can ever see under the terrain / into the void.
+	var skirt := MeshInstance3D.new()
+	var skirt_mesh := BoxMesh.new()
+	skirt_mesh.size = Vector3(bounds * 2 + 260, 8, bounds * 2 + 260)
+	skirt.mesh = skirt_mesh
+	skirt.material_override = _mat(Color(0.13, 0.48, 0.24))
+	skirt.position = Vector3(0, -4.05, 0)
+	skirt.name = "GroundSkirt"
+	add_child(skirt)
+	var slab := MeshInstance3D.new()
+	var slab_mesh := BoxMesh.new()
+	slab_mesh.size = Vector3(bounds * 2 + 10, 1.2, bounds * 2 + 10)
+	slab.mesh = slab_mesh
+	slab.material_override = _mat(Color(0.42, 0.44, 0.46))
+	slab.position = Vector3(0, -0.62, 0)
+	slab.name = "CityFoundation"
+	add_child(slab)
 
 	# ground collision + house collisions
 	var body := StaticBody3D.new()
@@ -337,7 +400,10 @@ func _fix_city_materials(node: Node) -> void:
 				if m is StandardMaterial3D:
 					var dup: StandardMaterial3D = m.duplicate()
 					dup.metallic = 0.0
-					dup.roughness = 0.92
+					dup.roughness = 0.9
+					var ac := dup.albedo_color
+					dup.albedo_color = Color.from_hsv(ac.h,
+						clampf(ac.s * 1.18, 0.0, 1.0), ac.v * 0.97, ac.a)
 					mi.set_surface_override_material(i, dup)
 	for c in node.get_children():
 		_fix_city_materials(c)
@@ -456,6 +522,20 @@ func _make_parcel_mesh(s: float) -> Node3D:
 	root.add_child(mi)
 	_box(root, Vector3(0, s * 0.39, 0), Vector3(s * 1.02, 0.03, s * 0.22), Color(0.9, 0.85, 0.7))
 	_box(root, Vector3(0, s * 0.39, 0), Vector3(s * 0.22, 0.03, s * 1.02), Color(0.9, 0.85, 0.7))
+	return root
+
+func _make_delivery_bag() -> Node3D:
+	# Orange delivery bag with teal flap + white logo stripe + straps.
+	# Deliberately a different shape/colour from the cardboard parcel.
+	var root := Node3D.new()
+	root.name = "DeliveryBag"
+	_box(root, Vector3(0, 0, 0), Vector3(0.40, 0.48, 0.24), Color(0.96, 0.48, 0.08))
+	_box(root, Vector3(0, 0.20, -0.02), Vector3(0.42, 0.16, 0.27), Color(0.85, 0.35, 0.04)) # flap
+	_box(root, Vector3(0, -0.02, -0.135), Vector3(0.30, 0.10, 0.02), Color(0.0, 0.62, 0.62)) # logo stripe
+	_box(root, Vector3(0, -0.02, -0.145), Vector3(0.16, 0.045, 0.02), Color(0.85, 0.15, 0.15))
+	_box(root, Vector3(0.13, 0.30, 0.05), Vector3(0.07, 0.22, 0.03), Color(0.15, 0.15, 0.18)) # straps
+	_box(root, Vector3(-0.13, 0.30, 0.05), Vector3(0.07, 0.22, 0.03), Color(0.15, 0.15, 0.18))
+	_box(root, Vector3(0, -0.26, 0), Vector3(0.42, 0.05, 0.26), Color(0.75, 0.32, 0.04)) # base
 	return root
 
 # ---------------- character loading (swap-ready) ----------------
@@ -608,16 +688,19 @@ func _build_player() -> void:
 		cap_mesh.scale = Vector3(1, 0.72, 1)
 		head_holder.add_child(cap_mesh)
 		_box(head_holder, Vector3(0, 0.11, 0.16), Vector3(0.17, 0.018, 0.13), cap_color)
-		# cardboard backpack on upper-spine bone (like creator's Blender fix)
+		# Delivery BAG on upper-spine bone: orange/teal bag with flap, clearly
+		# NOT a cardboard parcel (user bug: courier looked like he had 2 parcels;
+		# the only parcel is the one in his hands while carrying).
 		var torso := _bone_attach(model, ["spine2", "chest", "spine", "torso"], Vector3(0, 1.25, -0.2))
 		var torso_holder := Node3D.new()
 		torso_holder.scale = Vector3.ONE * comp
 		torso.add_child(torso_holder)
-		var backpack := _make_parcel_mesh(0.36)
-		backpack.position = Vector3(0, 0.14, -0.27)
-		torso_holder.add_child(backpack)
+		delivery_bag = _make_delivery_bag()
+		delivery_bag.position = Vector3(0, 0.10, -0.27)
+		torso_holder.add_child(delivery_bag)
 		# parcel in hands (hidden until carrying)
 		parcel_in_hands = _make_parcel_mesh(0.42)
+		parcel_in_hands.name = "HandParcel"
 		parcel_in_hands.position = Vector3(0, 1.02, 0.42)
 		parcel_in_hands.visible = false
 		model_root.add_child(parcel_in_hands)
@@ -632,18 +715,29 @@ func _build_player() -> void:
 	cam_yaw.add_child(cam_pitch)
 	spring = SpringArm3D.new()
 	spring.spring_length = 6.8
-	spring.margin = 0.4
+	spring.margin = 0.55
+	spring.collision_mask = 1
 	cam_pitch.add_child(spring)
 	camera = Camera3D.new()
 	camera.fov = 62
+	camera.near = 0.08
+	camera.far = 420.0
 	spring.add_child(camera)
 	_play(anim, clips, "idle")
 
+func _clamp_camera() -> void:
+	cam_pitch_angle = clampf(cam_pitch_angle, CAM_PITCH_MIN, CAM_PITCH_MAX)
+
 func _update_camera(delta: float) -> void:
+	_clamp_camera()
 	var target := player.global_position + Vector3(0, 1.7, 0)
 	cam_yaw.global_position = cam_yaw.global_position.lerp(target, minf(1.0, delta * 14.0))
 	cam_yaw.rotation.y = cam_yaw_angle
 	cam_pitch.rotation.x = cam_pitch_angle
+	# Hard floor: camera itself must always stay above the ground plane.
+	if camera and camera.global_position.y < 0.65:
+		cam_pitch_angle = clampf(cam_pitch_angle - 0.03, CAM_PITCH_MIN, CAM_PITCH_MAX)
+		cam_pitch.rotation.x = cam_pitch_angle
 
 # ---------------- vehicles (procedural Godot meshes) ----------------
 func _build_scooter() -> Node3D:
@@ -835,6 +929,7 @@ func _style(color: Color, radius := 14, border := Color(0, 0, 0, 0)) -> StyleBox
 
 func _label(parent: Node, text: String, size := 24, color := Color.WHITE) -> Label:
 	var l := Label.new()
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	l.text = text
 	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", color)
@@ -846,6 +941,8 @@ func _label(parent: Node, text: String, size := 24, color := Color.WHITE) -> Lab
 
 func _button(parent: Node, text: String, color := Color(0.95, 0.5, 0.1), size := 24) -> Button:
 	var b := Button.new()
+	b.mouse_filter = Control.MOUSE_FILTER_STOP
+	b.focus_mode = Control.FOCUS_NONE
 	b.text = text
 	b.add_theme_font_size_override("font_size", size)
 	b.add_theme_stylebox_override("normal", _style(color, 14))
@@ -854,6 +951,26 @@ func _button(parent: Node, text: String, color := Color(0.95, 0.5, 0.1), size :=
 	b.add_theme_color_override("font_color", Color.WHITE)
 	parent.add_child(b)
 	return b
+
+func _touchable(b: Button, fn: Callable) -> void:
+	# Buttons must respond to a real finger touch even if touch->mouse
+	# emulation is unavailable/delayed on the device. Handle ScreenTouch
+	# in gui_input AND button_down (mouse/emulated), debounced so one
+	# tap never fires twice.
+	touch_buttons.append([b, fn])
+	var fire := func(): _fire_touchable(b, fn)
+	b.button_down.connect(fire)
+	b.gui_input.connect(func(event: InputEvent):
+		if event is InputEventScreenTouch and event.pressed:
+			fire.call()
+			b.accept_event())
+
+func _fire_touchable(b: Button, fn: Callable) -> void:
+	var now := Time.get_ticks_msec()
+	if now - int(b.get_meta("last_press_ms", 0)) < 300:
+		return
+	b.set_meta("last_press_ms", now)
+	fn.call()
 
 func _pill(parent: Node, anchor: Vector2, offset: Vector2) -> PanelContainer:
 	var p := PanelContainer.new()
@@ -898,18 +1015,22 @@ func _build_ui() -> void:
 	wallet_pill.add_theme_stylebox_override("panel", _style(Color(0.08, 0.35, 0.16, 0.85), 16))
 	tr.add_child(wallet_pill)
 	wallet_label = _label(wallet_pill, "💵 Rs 500", 26, Color(0.75, 1, 0.8))
-	var shop_btn := _button(tr, "🛒 SHOP", Color(0.95, 0.5, 0.1), 26)
-	shop_btn.pressed.connect(_toggle_shop)
+	var shop_btn := _button(tr, "SHOP", Color(0.95, 0.5, 0.1), 26)
+	shop_btn.name = "ShopButton"
+	_touchable(shop_btn, _toggle_shop)
 	var row := HBoxContainer.new()
 	tr.add_child(row)
-	var voice_btn := _button(row, "🗣️", Color(0.25, 0.35, 0.6), 20)
-	voice_btn.pressed.connect(func():
+	var voice_btn := _button(row, "VOICE", Color(0.25, 0.35, 0.6), 16)
+	voice_btn.name = "VoiceButton"
+	_touchable(voice_btn, func():
 		voice_on = not voice_on
-		_toast("Voice " + ("ON 🗣️" if voice_on else "OFF 🔇")))
-	var mute_btn := _button(row, "🔊", Color(0.25, 0.35, 0.6), 20)
-	mute_btn.pressed.connect(_toggle_mute)
-	var pause_btn := _button(row, "⏸️", Color(0.25, 0.35, 0.6), 20)
-	pause_btn.pressed.connect(_toggle_pause)
+		_toast("Voice " + ("ON" if voice_on else "OFF")))
+	var mute_btn := _button(row, "SOUND", Color(0.25, 0.35, 0.6), 16)
+	mute_btn.name = "MuteButton"
+	_touchable(mute_btn, _toggle_mute)
+	var pause_btn := _button(row, "PAUSE", Color(0.25, 0.35, 0.6), 16)
+	pause_btn.name = "PauseButton"
+	_touchable(pause_btn, _toggle_pause)
 	# GPS
 	gps_label = _label(hud, "", 26, Color(0.6, 1, 0.95))
 	gps_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
@@ -948,7 +1069,18 @@ func _build_ui() -> void:
 	_build_gameover()
 	_build_pause()
 	_build_touch_controls()
+	_make_hud_touch_transparent(hud)
 	_refresh_wallet()
+
+func _make_hud_touch_transparent(node: Node) -> void:
+	# ROOT CAUSE of dead joystick/buttons on phone: decorative Panels/Labels/
+	# containers default to MOUSE_FILTER_STOP and swallow touches meant for
+	# the joystick (its own child circle panel!) and buttons underneath.
+	# Everything that is not a Button/ScrollContainer must ignore touches.
+	for c in node.get_children():
+		if c is Control and not (c is Button) and not (c is ScrollContainer):
+			(c as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_make_hud_touch_transparent(c)
 
 func _build_receipt() -> void:
 	receipt_panel = PanelContainer.new()
@@ -973,7 +1105,7 @@ func _build_shop() -> void:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)
 	margin.add_child(box)
-	var title := _label(box, "🛒 PANIC PARCEL SHOP", 40, Color(0.9, 0.42, 0.05))
+	var title := _label(box, "PANIC PARCEL SHOP", 40, Color(0.9, 0.42, 0.05))
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	shop_balance_label = _label(box, "💵 Balance: Rs 500", 24, Color(0.1, 0.5, 0.2))
 	shop_balance_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -987,8 +1119,9 @@ func _build_shop() -> void:
 	shop_grid.add_theme_constant_override("h_separation", 12)
 	shop_grid.add_theme_constant_override("v_separation", 12)
 	scroll.add_child(shop_grid)
-	var close := _button(box, "✖ CLOSE SHOP", Color(0.8, 0.25, 0.2), 24)
-	close.pressed.connect(_toggle_shop)
+	var close := _button(box, "CLOSE SHOP", Color(0.8, 0.25, 0.2), 24)
+	close.name = "CloseShopButton"
+	_touchable(close, _toggle_shop)
 
 func _refresh_shop() -> void:
 	for c in shop_grid.get_children():
@@ -1034,16 +1167,26 @@ func _build_menu() -> void:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 12)
 	margin.add_child(box)
-	var title := _label(box, "📦 PANIC PARCEL", 52, Color(0.9, 0.42, 0.05))
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var sub := _label(box, "3D Delivery Simulator • Mahar Games", 20, Color(0.35, 0.35, 0.4))
+	if ResourceLoader.exists("res://assets/logo.png"):
+		var logo := TextureRect.new()
+		logo.texture = load("res://assets/logo.png")
+		logo.custom_minimum_size = Vector2(560, 209)
+		logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(logo)
+	else:
+		var title := _label(box, "PANIC PARCEL", 52, Color(0.9, 0.42, 0.05))
+		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var sub := _label(box, "3D Delivery Simulator - Mahar Games", 20, Color(0.35, 0.35, 0.4))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var how := _label(box, "🏃 Depot se parcel uthao (E), receipt dekho (F)\n🏠 Sahi naam + number wala ghar dhoondo, doorbell bajao (E)\n💵 Har delivery par paisay milenge — SHOP se scooter khareedo! 🛵\n⏰ 3 minute me delivery karo, warna city blast! 💥\n🍌 Banana peel se bachna!", 19, Color(0.2, 0.2, 0.25))
 	how.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var play := _button(box, "▶  PLAY", Color(0.2, 0.72, 0.3), 34)
-	play.pressed.connect(_start_game)
-	var shop_b := _button(box, "🛒 SHOP", Color(0.95, 0.5, 0.1), 26)
-	shop_b.pressed.connect(_toggle_shop)
+	var play := _button(box, "PLAY", Color(0.2, 0.72, 0.3), 34)
+	play.name = "PlayButton"
+	_touchable(play, _start_game)
+	var shop_b := _button(box, "SHOP", Color(0.95, 0.5, 0.1), 26)
+	_touchable(shop_b, _toggle_shop)
 
 func _build_gameover() -> void:
 	gameover_panel = _center_panel(560)
@@ -1059,8 +1202,8 @@ func _build_gameover() -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	gameover_label = _label(box, "", 23, Color(0.2, 0.2, 0.25))
 	gameover_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var again := _button(box, "🔄 PLAY AGAIN", Color(0.2, 0.72, 0.3), 30)
-	again.pressed.connect(_start_game)
+	var again := _button(box, "PLAY AGAIN", Color(0.2, 0.72, 0.3), 30)
+	_touchable(again, _start_game)
 
 func _build_pause() -> void:
 	pause_panel = _center_panel(420)
@@ -1074,12 +1217,12 @@ func _build_pause() -> void:
 	margin.add_child(box)
 	var title := _label(box, "⏸️ PAUSED", 38, Color(0.9, 0.42, 0.05))
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var resume := _button(box, "▶ RESUME", Color(0.2, 0.72, 0.3), 26)
-	resume.pressed.connect(_toggle_pause)
-	var shop_b := _button(box, "🛒 SHOP", Color(0.95, 0.5, 0.1), 24)
-	shop_b.pressed.connect(_toggle_shop)
-	var restart := _button(box, "🔄 RESTART", Color(0.4, 0.45, 0.6), 24)
-	restart.pressed.connect(_start_game)
+	var resume := _button(box, "RESUME", Color(0.2, 0.72, 0.3), 26)
+	_touchable(resume, _toggle_pause)
+	var shop_b := _button(box, "SHOP", Color(0.95, 0.5, 0.1), 24)
+	_touchable(shop_b, _toggle_shop)
+	var restart := _button(box, "RESTART", Color(0.4, 0.45, 0.6), 24)
+	_touchable(restart, _start_game)
 
 func _build_touch_controls() -> void:
 	# joystick bottom-left above stamina
@@ -1099,7 +1242,10 @@ func _build_touch_controls() -> void:
 	joy_knob.size = Vector2(76, 76)
 	joy_knob.position = Vector2(47, 47)
 	joy_base.add_child(joy_knob)
-	joy_base.gui_input.connect(_on_joy_input)
+	joy_base.name = "Joystick"
+	# NOTE: joystick touch is handled in _input() with manual hit-testing.
+	# The old gui_input approach was dead on phones because the child
+	# circle/knob Panels (MOUSE_FILTER_STOP) swallowed every touch.
 	# action buttons bottom-right
 	var actions := VBoxContainer.new()
 	actions.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
@@ -1108,42 +1254,78 @@ func _build_touch_controls() -> void:
 	actions.position = Vector2(-24, -24)
 	actions.add_theme_constant_override("separation", 10)
 	hud.add_child(actions)
-	var use_btn := _button(actions, "✋ USE (E)", Color(0.2, 0.72, 0.3), 25)
+	touch_controls = [joy_base, actions]
+	var use_btn := _button(actions, "USE (E)", Color(0.2, 0.72, 0.3), 25)
+	use_btn.name = "UseButton"
+	use_button = use_btn
 	use_btn.custom_minimum_size = Vector2(170, 64)
-	use_btn.pressed.connect(_on_interact)
+	_touchable(use_btn, _on_interact)
 	var row2 := HBoxContainer.new()
 	row2.add_theme_constant_override("separation", 10)
 	actions.add_child(row2)
-	var jump_btn := _button(row2, "⬆ JUMP", Color(0.3, 0.5, 0.9), 21)
+	var jump_btn := _button(row2, "JUMP", Color(0.3, 0.5, 0.9), 21)
+	jump_btn.name = "JumpButton"
 	jump_btn.custom_minimum_size = Vector2(80, 56)
-	jump_btn.button_down.connect(func(): _touch_jump = true)
-	var run_btn := _button(row2, "🏃 RUN", Color(0.85, 0.45, 0.15), 21)
+	_touchable(jump_btn, func(): _touch_jump = true)
+	var run_btn := _button(row2, "RUN", Color(0.85, 0.45, 0.15), 21)
+	run_btn.name = "RunButton"
 	run_btn.custom_minimum_size = Vector2(80, 56)
 	run_btn.toggle_mode = true
 	run_btn.toggled.connect(func(on): touch_run = on)
+	run_btn.gui_input.connect(func(event: InputEvent):
+		if event is InputEventScreenTouch and event.pressed:
+			run_btn.button_pressed = not run_btn.button_pressed
+			run_btn.accept_event())
 	var row3 := HBoxContainer.new()
 	row3.add_theme_constant_override("separation", 10)
 	actions.add_child(row3)
-	var rec_btn := _button(row3, "🧾", Color(0.45, 0.45, 0.55), 21)
+	var rec_btn := _button(row3, "RECEIPT", Color(0.45, 0.45, 0.55), 17)
+	rec_btn.name = "ReceiptButton"
 	rec_btn.custom_minimum_size = Vector2(80, 50)
-	rec_btn.pressed.connect(_toggle_receipt)
-	var horn_btn := _button(row3, "📯", Color(0.45, 0.45, 0.55), 21)
+	_touchable(rec_btn, _toggle_receipt)
+	var horn_btn := _button(row3, "HORN", Color(0.45, 0.45, 0.55), 17)
+	horn_btn.name = "HornButton"
 	horn_btn.custom_minimum_size = Vector2(80, 50)
-	horn_btn.pressed.connect(_on_horn)
+	_touchable(horn_btn, _on_horn)
 
 var _touch_jump := false
 
-func _on_joy_input(event: InputEvent) -> void:
+func _joy_rect() -> Rect2:
+	# Generous hit area around the joystick (easier on phones).
+	return joy_base.get_global_rect().grow(36)
+
+func _input(event: InputEvent) -> void:
+	# Multitouch: joystick, camera drag and buttons each track their own
+	# touch index, so they all work simultaneously.
 	if event is InputEventScreenTouch:
 		if event.pressed:
-			joy_touch_id = event.index
-			_update_joy(event.position)
-		elif event.index == joy_touch_id:
-			joy_touch_id = -1
-			joy_vector = Vector2.ZERO
-			joy_knob.position = Vector2(47, 47)
-	elif event is InputEventScreenDrag and event.index == joy_touch_id:
-		_update_joy(event.position)
+			# Manual button hit-test: a tap on any registered button fires it
+			# directly, so no HUD layer/GUI routing can ever swallow it.
+			for pair in touch_buttons:
+				var b: Button = pair[0]
+				if b.is_visible_in_tree() and b.get_global_rect().has_point(event.position):
+					_fire_touchable(b, pair[1])
+					get_viewport().set_input_as_handled()
+					return
+			if joy_touch_id == -1 and joy_base.visible and _joy_rect().has_point(event.position):
+				joy_touch_id = event.index
+				_update_joy(event.position - joy_base.get_global_rect().position)
+				get_viewport().set_input_as_handled()
+		else:
+			if event.index == joy_touch_id:
+				joy_touch_id = -1
+				joy_vector = Vector2.ZERO
+				joy_knob.position = Vector2(47, 47)
+			if event.index == cam_touch_id:
+				cam_touch_id = -1
+	elif event is InputEventScreenDrag:
+		if event.index == joy_touch_id:
+			_update_joy(event.position - joy_base.get_global_rect().position)
+			get_viewport().set_input_as_handled()
+		elif event.index == cam_touch_id:
+			cam_yaw_angle -= event.relative.x * 0.006
+			cam_pitch_angle = clampf(cam_pitch_angle - event.relative.y * 0.005,
+				CAM_PITCH_MIN, CAM_PITCH_MAX)
 
 func _update_joy(local_pos: Vector2) -> void:
 	var center := Vector2(85, 85)
@@ -1186,7 +1368,23 @@ func _start_game() -> void:
 	deliveries = 0
 	score = 0
 	stamina = 100
+	stamina_locked = false
+	slip_left = 0
+	cheer_left = 0
+	boost_left = 0
 	riding = ""
+	shop_open = false
+	shop_panel.visible = false
+	receipt_panel.visible = false
+	target_house = {}
+	timer_left = 0
+	joy_vector = Vector2.ZERO
+	joy_touch_id = -1
+	cam_touch_id = -1
+	touch_run = false
+	engine_player.stop()
+	if parcel_in_hands:
+		parcel_in_hands.visible = false
 	player.global_position = pickup_pos + Vector3(0, 0.2, -3)
 	cam_yaw.global_position = player.global_position + Vector3(0, 1.7, 0)
 	player.velocity = Vector3.ZERO
@@ -1225,6 +1423,8 @@ func _toggle_shop() -> void:
 			menu_panel.visible = false
 	elif state == "menu":
 		menu_panel.visible = true
+	elif paused_game:
+		pause_panel.visible = true
 
 func _toggle_receipt() -> void:
 	if state != "carrying":
@@ -1320,7 +1520,8 @@ func _mount(kind: String) -> void:
 
 func _dismount() -> void:
 	var node := scooter_node if riding == "scooter" else bicycle_node
-	node.global_position = player.global_position + Vector3(sin(player_facing), 0, cos(player_facing)) * 0.0
+	node.global_position = player.global_position
+	player.global_position += Vector3(cos(player_facing), 0, -sin(player_facing)) * 1.1
 	node.rotation.y = player_facing
 	riding = ""
 	engine_player.stop()
@@ -1457,21 +1658,25 @@ func _blast() -> void:
 	gameover_label.text = "⏰ Time khatam ho gaya!\n📦 Deliveries: %d\n⭐ Score: %d\n💵 Wallet: Rs %d\n🏆 Best: %d deliveries" % [
 		deliveries, score, wallet, best]
 	await get_tree().create_timer(1.4).timeout
-	gameover_panel.visible = true
+	if state == "gameover":
+		gameover_panel.visible = true
 
 # ---------------- per-frame ----------------
 var dragging := false
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+	# Only touches/mouse that no Button consumed reach here -> camera drag.
+	# (Emulated mouse events from touch have device == -2; skip them so
+	# touch camera drag is not applied twice.)
+	if event is InputEventScreenTouch and event.pressed:
+		if cam_touch_id == -1 and event.index != joy_touch_id:
+			cam_touch_id = event.index
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT \
+			and event.device != -2:
 		dragging = event.pressed
-	elif event is InputEventMouseMotion and dragging:
+	elif event is InputEventMouseMotion and dragging and event.device != -2:
 		cam_yaw_angle -= event.relative.x * 0.005
-		cam_pitch_angle = clampf(cam_pitch_angle - event.relative.y * 0.004, -1.15, 0.25)
-	elif event is InputEventScreenDrag and event.index != joy_touch_id:
-		# camera drag on right half of screen
-		if event.position.x > get_viewport().get_visible_rect().size.x * 0.4:
-			cam_yaw_angle -= event.relative.x * 0.006
-			cam_pitch_angle = clampf(cam_pitch_angle - event.relative.y * 0.005, -1.15, 0.25)
+		cam_pitch_angle = clampf(cam_pitch_angle - event.relative.y * 0.004,
+			CAM_PITCH_MIN, CAM_PITCH_MAX)
 	if event.is_action_pressed("interact"):
 		_on_interact()
 	elif event.is_action_pressed("receipt"):
@@ -1504,6 +1709,13 @@ func _use_drink() -> void:
 
 func _physics_process(delta: float) -> void:
 	_update_camera(delta)
+	var show_touch := state in ["idle", "carrying", "delivering"] \
+		and not shop_open and not paused_game
+	for c in touch_controls:
+		(c as Control).visible = show_touch
+	if player and player.global_position.y < -6.0:
+		player.global_position = pickup_pos + Vector3(0, 0.5, -3)
+		player.velocity = Vector3.ZERO
 	_update_traffic(delta)
 	_update_peds(delta)
 	_update_npc(delta)
@@ -1740,6 +1952,11 @@ func _update_traffic(delta: float) -> void:
 			node.global_position = Vector3(car.t, 0, lane.fixed)
 			node.rotation.y = PI / 2 if lane.dir > 0 else -PI / 2
 		car.honk_cd = maxf(0.0, car.honk_cd - delta)
+		if player and riding == "" and state in ["idle", "carrying"]:
+			var d := player.global_position - node.global_position
+			d.y = 0
+			if d.length() < 2.0 and d.length() > 0.01:
+				player.global_position += d.normalized() * delta * 6.0
 		if player and car.honk_cd <= 0 and node.global_position.distance_to(player.global_position) < 6.5:
 			play_sound("car_horn", -13, rng.randf_range(0.92, 1.08))
 			car.honk_cd = rng.randf_range(4.0, 9.0)
@@ -1839,6 +2056,70 @@ func _run_selftest() -> void:
 	timer_left = 0.01
 	_update_timer(0.05)
 	check.call("blast gameover", state == "gameover")
+	# ---- v3.2 input simulation (phone controls) ----
+	_start_game()
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	# joystick: simulated touch press+drag inside joystick rect
+	var joy_center := joy_base.get_global_rect().get_center()
+	var t1 := InputEventScreenTouch.new()
+	t1.index = 3; t1.pressed = true; t1.position = joy_center
+	_input(t1)
+	var d1 := InputEventScreenDrag.new()
+	d1.index = 3; d1.position = joy_center + Vector2(45, -45)
+	d1.relative = Vector2(45, -45)
+	_input(d1)
+	check.call("joystick touch drag moves vector", joy_touch_id == 3 and joy_vector.length() > 0.5)
+	# simultaneous camera touch (different index) must not break joystick
+	var t2 := InputEventScreenTouch.new()
+	t2.index = 4; t2.pressed = true
+	t2.position = Vector2(900, 300)
+	_unhandled_input(t2)
+	var d2 := InputEventScreenDrag.new()
+	d2.index = 4; d2.position = Vector2(940, 260); d2.relative = Vector2(40, -40)
+	var yaw_before := cam_yaw_angle
+	_input(d2)
+	check.call("multitouch camera+joystick", cam_touch_id == 4 \
+		and absf(cam_yaw_angle - yaw_before) > 0.1 and joy_vector.length() > 0.5)
+	var t1r := InputEventScreenTouch.new()
+	t1r.index = 3; t1r.pressed = false; t1r.position = joy_center
+	_input(t1r)
+	check.call("joystick release resets", joy_touch_id == -1 and joy_vector == Vector2.ZERO)
+	# USE button via real viewport input routing (touch -> emulated mouse)
+	player.global_position = pickup_pos + Vector3(0, 0.2, 1)
+	await get_tree().physics_frame
+	var use_center := use_button.get_global_rect().get_center()
+	var bt := InputEventScreenTouch.new()
+	bt.index = 5; bt.pressed = true; bt.position = use_center
+	_input(bt)
+	await get_tree().physics_frame
+	await get_tree().process_frame
+	var bt2 := InputEventScreenTouch.new()
+	bt2.index = 5; bt2.pressed = false; bt2.position = use_center
+	_input(bt2)
+	await get_tree().physics_frame
+	check.call("USE button touch picks up parcel", state == "carrying")
+	# camera clamp: forcing pitch positive must clamp above ground
+	cam_pitch_angle = 0.9
+	_update_camera(0.016)
+	await get_tree().physics_frame
+	check.call("camera pitch clamped", cam_pitch_angle <= CAM_PITCH_MAX \
+		and camera.global_position.y > 0.6)
+	cam_pitch_angle = -3.0
+	_clamp_camera()
+	check.call("camera pitch min clamped", cam_pitch_angle >= CAM_PITCH_MIN)
+	cam_pitch_angle = -0.42
+	# single parcel: hand parcel visible only carrying, bag is a bag
+	check.call("single parcel + delivery bag", parcel_in_hands.visible \
+		and delivery_bag != null and delivery_bag.name == "DeliveryBag")
+	# logo + icon present
+	check.call("logo exists", ResourceLoader.exists("res://assets/logo.png") \
+		and ResourceLoader.exists("res://icon.png"))
+	# shop button routing
+	_toggle_shop()
+	check.call("shop reopen/close", shop_open)
+	_toggle_shop()
+	check.call("shop closes", not shop_open)
 	var passed := results.count(true)
 	print("SELFTEST RESULT: %d/%d %s" % [passed, results.size(),
 		"ALL PASS" if passed == results.size() else "SOME FAILED"])

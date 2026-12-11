@@ -56,21 +56,24 @@ def C(hexstr):
         out.append(c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4)
     return tuple(out)
 
-GRASS      = C("58b368"); GRASS_D = C("3f9152"); GRASS_L = C("7cc98a")
-OUTER      = C("4a9e63"); ASPHALT = C("3a3f47"); SIDEWALK = C("c9ccd1")
-WHITE      = C("ffffff"); YELLOW  = C("ffd23f"); CREAM    = C("fff3d6")
-GLASS      = C("2e5f7a"); GLASS_L = C("9fd8ef"); DOOR_D   = C("6b4226")
-TRUNK      = C("7a4a2b"); LEAF    = C("2f9e44"); LEAF_L   = C("51cf66")
-LEAF_D     = C("1e7a34"); HEDGE   = C("2b8a3e"); LAMP     = C("ffe08a")
-METAL      = C("868e96"); METAL_D = C("495057"); BRICK    = C("b5654d")
-ORANGE     = C("f76707"); ORANGE_D= C("d9480f"); TEAL     = C("0ca678")
-MOSQUE_GR  = C("1f9d66"); GOLD    = C("fab005"); RED      = C("e03131")
-PATH_C     = C("e8dcc3"); SAND    = C("f1e3b3")
-WALLS = [C(x) for x in ("ffd6a5","ffadad","caffbf","9bf6ff","a0c4ff","ffc6ff",
-                        "fdffb6","ffe5d9","d8f3dc","fde2e4","e2ece9","fff1e6",
-                        "bee1e6","f0efeb","ead2ac","cdb4db")]
-ROOFS = [C(x) for x in ("e03131","1971c2","e8590c","2f9e44","7048e8",
-                        "0c8599","d6336c","f08c00","5f3dc4","a61e4d")]
+# v3.2 colour pass: deep, saturated palette (user: colours pheekay/2D lag
+# rahe thay). Darker asphalt + grass, rich house walls, vivid roofs so the
+# city reads as real 3D with strong contrast under the sun.
+GRASS      = C("2e9e4f"); GRASS_D = C("1f7a3a"); GRASS_L = C("45b95e")
+OUTER      = C("27854a"); ASPHALT = C("22262e"); SIDEWALK = C("a8adb5")
+WHITE      = C("ffffff"); YELLOW  = C("ffcf1f"); CREAM    = C("ffe9bd")
+GLASS      = C("14486b"); GLASS_L = C("5fc3e8"); DOOR_D   = C("5a3418")
+TRUNK      = C("5f3a1e"); LEAF    = C("1e8a3c"); LEAF_L   = C("35b558")
+LEAF_D     = C("14662a"); HEDGE   = C("1c7a34"); LAMP     = C("ffd76a")
+METAL      = C("6c757d"); METAL_D = C("343a40"); BRICK    = C("a34a32")
+ORANGE     = C("f76707"); ORANGE_D= C("d9480f"); TEAL     = C("099268")
+MOSQUE_GR  = C("12805c"); GOLD    = C("f59f00"); RED      = C("d61f1f")
+PATH_C     = C("d9c49a"); SAND    = C("e9d194")
+WALLS = [C(x) for x in ("ffb35c","ff7b7b","7ed957","4cc9f0","5b8cff","f15bb5",
+                        "fee440","ff9e6d","52d273","ff8fab","4ecdc4","ffd166",
+                        "6a8eae","f4a261","e76f51","9b5de5")]
+ROOFS = [C(x) for x in ("c92a2a","155a9c","d9480f","1e7a34","5f3dc4",
+                        "08707e","b81d5c","e67700","4a2f9e","8f123f")]
 DOORS = [C(x) for x in ("6b4226","1971c2","c92a2a","2b8a3e","7048e8","e8590c")]
 CARS  = [C(x) for x in ("e03131","1971c2","ffd43b","f8f9fa","212529","2f9e44",
                         "fd7e14","7048e8","0ca678","e64980","4dabf7","adb5bd")]
