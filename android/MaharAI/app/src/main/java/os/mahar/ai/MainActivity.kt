@@ -119,12 +119,18 @@ class MainActivity : Activity() {
 
         // Header
         val header = Ui.row(this)
-        header.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 8))
+        header.background = Ui.gradient(24f, this)
+        header.elevation = Ui.dp(this, 4).toFloat()
+        header.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12))
+        val headerLp = Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT)
+        headerLp.setMargins(Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 6))
+        header.layoutParams = headerLp
         val avatar = MascotView(this)
         header.addView(avatar, LinearLayout.LayoutParams(Ui.dp(this, 42), Ui.dp(this, 42)))
         val titleCol = Ui.col(this)
-        titleCol.addView(Ui.text(this, "Mahar AI", 19f, p.text, bold = true))
-        titleCol.addView(Ui.text(this, "Tumhara mobile assistant", 12f, p.muted))
+        titleCol.addView(Ui.text(this, "Mahar AI", 21f, android.graphics.Color.WHITE, bold = true))
+        titleCol.addView(Ui.text(this, "Tumhara mobile assistant", 12f, 0xE6FFFFFF.toInt()))
         val tlp = Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         tlp.leftMargin = Ui.dp(this, 10)
         header.addView(titleCol, tlp)
@@ -201,7 +207,7 @@ class MainActivity : Activity() {
 
         sendBtn = Ui.text(this, "↑", 22f, p.onAccent, bold = true)
         sendBtn.gravity = Gravity.CENTER
-        sendBtn.background = Ui.circle(p.accent)
+        sendBtn.background = Ui.gradientCircle()
         sendBtn.layoutParams = LinearLayout.LayoutParams(Ui.dp(this, 46), Ui.dp(this, 46))
         sendBtn.setOnClickListener {
             if (busy) {
@@ -224,9 +230,9 @@ class MainActivity : Activity() {
     }
 
     private fun headerBtn(label: String, onClick: () -> Unit): TextView {
-        val b = Ui.text(this, label, 19f, p.text)
+        val b = Ui.text(this, label, 19f, android.graphics.Color.WHITE)
         b.gravity = Gravity.CENTER
-        b.background = Ui.circle(p.surface2)
+        b.background = Ui.circle(0x33FFFFFF)
         val lp = LinearLayout.LayoutParams(Ui.dp(this, 42), Ui.dp(this, 42))
         lp.leftMargin = Ui.dp(this, 6)
         b.layoutParams = lp
@@ -305,7 +311,7 @@ class MainActivity : Activity() {
         // Agent controls: Pause / Stop / Takeover + live step
         val controls = Ui.row(this)
         controls.setPadding(Ui.dp(this, 10), Ui.dp(this, 6), Ui.dp(this, 10), Ui.dp(this, 8))
-        stepText = Ui.text(this, "Browser tayyar hai", 13f, p.muted)
+        stepText = Ui.text(this, "● Live Browser — tayyar hai", 13f, p.muted, bold = true)
         stepText.maxLines = 2
         controls.addView(stepText, Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         val pause = Ui.chip(this, p, "⏸ Pause")
@@ -489,11 +495,21 @@ class MainActivity : Activity() {
                                 .setNegativeButton("Cancel", null)
                                 .show()
                         } else {
-                            chats.remove(chat)
-                            if (current === chat) current = chats.firstOrNull()
-                                ?: newChatInternal()
-                            Prefs.saveChats(this, chats)
-                            renderChat()
+                            AlertDialog.Builder(this)
+                                .setTitle("Chat delete karoon?")
+                                .setMessage("\"" + chat.title + "\" hamesha ke liye " +
+                                    "delete ho jayegi. Wapas nahi ayegi.")
+                                .setPositiveButton("Delete karo") { _, _ ->
+                                    chats.remove(chat)
+                                    if (current === chat) current = chats.firstOrNull()
+                                        ?: newChatInternal()
+                                    Prefs.saveChats(this, chats)
+                                    renderChat()
+                                    Toast.makeText(this, "Chat delete ho gayi.",
+                                        Toast.LENGTH_SHORT).show()
+                                }
+                                .setNegativeButton("Nahi", null)
+                                .show()
                         }
                     }
                     .show()
@@ -517,7 +533,7 @@ class MainActivity : Activity() {
         bubble.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 12))
         if (role == "user") {
             bubble.setTextColor(p.onAccent)
-            bubble.background = Ui.rounded(p.userBubble, 22f, this)
+            bubble.background = Ui.gradient(22f, this)
             bubble.text = text
         } else {
             bubble.setTextColor(p.text)
@@ -625,7 +641,7 @@ class MainActivity : Activity() {
     private fun setBusy(value: Boolean) {
         busy = value
         runOnUiThread {
-            sendBtn.text = if (value) "■" else "↑"
+            sendBtn.text = if (value) "■" else "➤"
             if (value) {
                 sendBtn.animate().rotationBy(360f).setDuration(600).start()
             } else {
@@ -776,7 +792,7 @@ class MainActivity : Activity() {
                     "Sawal chhota kar ke phir poochho."
                 }
             }
-            val answer = finalText
+            val answer = finalText ?: "Jawab nahi ban saka. Dobara try karo."
             chat.msgs.add(Prefs.Msg("ai", answer, System.currentTimeMillis()))
             saveCurrent()
             runOnUiThread {

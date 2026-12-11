@@ -59,6 +59,7 @@ class SettingsActivity : Activity() {
         themeSection()
         voiceSection()
         memorySection()
+        chatsSection()
         permissionsSection()
         allowlistSection()
         aboutSection()
@@ -286,6 +287,34 @@ class SettingsActivity : Activity() {
             startActivity(Intent(this, MemoryActivity::class.java))
         }
         card.addView(btn, Ui.lp())
+        root.addView(card)
+    }
+
+    // ---------- Chats ----------
+    private fun chatsSection() {
+        sectionTitle("💬 Chats")
+        val card = Ui.card(this, p)
+        val count = Prefs.loadChats(this).size
+        card.addView(Ui.text(this, "$count chats saved hain. Har chat ki apni " +
+            "history hai — ☰ button se switch karo.", 14f, p.muted))
+        card.addView(Ui.space(this, 12))
+        val delAll = Ui.ghostButton(this, p, "🗑 Saari chats delete karo")
+        delAll.setTextColor(p.danger)
+        delAll.setOnClickListener {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Saari chats delete karoon?")
+                .setMessage("Saari chats hamesha ke liye delete ho jayengi. " +
+                    "Wapas nahi ayengi.")
+                .setPositiveButton("Delete karo") { _, _ ->
+                    Prefs.saveChats(this, emptyList())
+                    Toast.makeText(this, "Saari chats delete ho gayin.",
+                        Toast.LENGTH_SHORT).show()
+                    recreate()
+                }
+                .setNegativeButton("Nahi", null)
+                .show()
+        }
+        card.addView(delAll, Ui.lp())
         root.addView(card)
     }
 

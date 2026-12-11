@@ -114,7 +114,7 @@ object Prefs {
     }
 
     // ---------- Settings ----------
-    fun themeMode(ctx: Context): String = sp(ctx).getString("theme", "system") ?: "system"
+    fun themeMode(ctx: Context): String = sp(ctx).getString("theme", "light") ?: "system"
     fun setThemeMode(ctx: Context, v: String) { sp(ctx).edit().putString("theme", v).apply() }
     fun accent(ctx: Context): Int = sp(ctx).getInt("accent", Ui.ACCENTS[0].second)
     fun setAccent(ctx: Context, v: Int) { sp(ctx).edit().putInt("accent", v).apply() }

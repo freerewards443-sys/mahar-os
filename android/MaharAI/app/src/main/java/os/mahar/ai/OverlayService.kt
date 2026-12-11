@@ -39,7 +39,11 @@ import java.util.concurrent.TimeUnit
 class OverlayService : Service() {
 
     private var wm: WindowManager? = null
-    private var bar: LinearLayout? = null
+    private var bar: LinearLayout? = null // neeche wali slim status pill
+    private var bubbleWin: FrameLayout? = null // edge par round mascot bubble
+    private var bubbleParams: WindowManager.LayoutParams? = null
+    private var pulseRing: View? = null
+    private var ringAnimator: ObjectAnimator? = null
     private var statusView: TextView? = null
     private var pauseBtn: TextView? = null
     private var micBtn: TextView? = null // mascot ke corner par mic badge
@@ -70,6 +74,7 @@ class OverlayService : Service() {
         cancelListen?.invoke(); cancelListen = null
         stopPulse()
         removeView(bar); bar = null
+        removeView(bubbleWin); bubbleWin = null
         removeView(ring); ring = null
         if (instance === this) instance = null
         super.onDestroy()
@@ -111,62 +116,122 @@ class OverlayService : Service() {
     private fun showBar() {
         val ctx = this
         val p = Ui.palette(ctx)
+
+        // ---- Edge par round mascot bubble + mic badge + pulsing ring ----
+        val bubbleFrame = FrameLayout(ctx)
+        pulseRing = View(ctx)
+        val ringBg = GradientDrawable()
+        ringBg.shape = GradientDrawable.OVAL
+        ringBg.setColor(0x00000000)
+        ringBg.setStroke(Ui.dp(ctx, 3), 0xFF2DD4BF.toInt())
+        pulseRing!!.background = ringBg
+        pulseRing!!.alpha = 0f
+        val ringLp = FrameLayout.LayoutParams(Ui.dp(ctx, 84), Ui.dp(ctx, 84))
+        ringLp.gravity = Gravity.CENTER
+        bubbleFrame.addView(pulseRing, ringLp)
+
+        mascotView = MascotView(ctx)
+        mascotView!!.elevation = Ui.dp(ctx, 8).toFloat()
+        val mascotLp = FrameLayout.LayoutParams(Ui.dp(ctx, 68), Ui.dp(ctx, 68))
+        mascotLp.gravity = Gravity.CENTER
+        bubbleFrame.addView(mascotView, mascotLp)
+
+        micBtn = Ui.text(ctx, "🎙️", 15f, p.onAccent)
+        micBtn!!.gravity = Gravity.CENTER
+        micBtn!!.elevation = Ui.dp(ctx, 10).toFloat()
+        val badgeLp = FrameLayout.LayoutParams(Ui.dp(ctx, 32), Ui.dp(ctx, 32))
+        badgeLp.gravity = Gravity.BOTTOM or Gravity.END
+        micBtn!!.layoutParams = badgeLp
+        micBtn!!.setOnClickListener { toggleMic() }
+        bubbleFrame.addView(micBtn)
+        updateMicBadge()
+
+        bubbleParams = WindowManager.LayoutParams(
+            Ui.dp(ctx, 92), Ui.dp(ctx, 92),
+            overlayType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT)
+        bubbleParams!!.gravity = Gravity.TOP or Gravity.END
+        bubbleParams!!.x = Ui.dp(ctx, 6)
+        bubbleParams!!.y = Ui.dp(ctx, 190)
+        // Bubble drag karo; tap = app kholo (mic badge alag hai)
+        var downX = 0f; var downY = 0f; var startPx = 0; var startPy = 0; var moved = false
+        bubbleFrame.setOnTouchListener { _, event ->
+            when (event.action) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    downX = event.rawX; downY = event.rawY
+                    startPx = bubbleParams!!.x; startPy = bubbleParams!!.y
+                    moved = false; true
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val dx = (event.rawX - downX).toInt()
+                    val dy = (event.rawY - downY).toInt()
+                    if (kotlin.math.abs(dx) > 12 || kotlin.math.abs(dy) > 12) moved = true
+                    if (moved) {
+                        bubbleParams!!.gravity = Gravity.TOP or Gravity.START
+                        bubbleParams!!.x = (resources.displayMetrics.widthPixels -
+                            Ui.dp(ctx, 98) - startPx + dx).coerceAtLeast(0)
+                        bubbleParams!!.y = (startPy + dy).coerceAtLeast(0)
+                        try { wm?.updateViewLayout(bubbleFrame, bubbleParams) }
+                        catch (e: Exception) { }
+                    }
+                    true
+                }
+                android.view.MotionEvent.ACTION_UP -> {
+                    if (!moved) expandApp()
+                    true
+                }
+                else -> false
+            }
+        }
+        try {
+            wm?.addView(bubbleFrame, bubbleParams)
+            bubbleWin = bubbleFrame
+        } catch (e: Exception) { bubbleWin = null }
+
+        // ---- Neeche slim dark status pill ----
         val root = LinearLayout(ctx)
         root.orientation = LinearLayout.HORIZONTAL
         root.gravity = Gravity.CENTER_VERTICAL
         val bg = GradientDrawable()
         bg.shape = GradientDrawable.RECTANGLE
-        bg.setColor(if (p.dark) 0xF01E1B18.toInt() else 0xF0FFFFFF.toInt())
+        bg.setColor(0xF01F2937.toInt())
         bg.cornerRadius = Ui.dp(ctx, 26).toFloat()
-        bg.setStroke(Ui.dp(ctx, 1), p.border)
         root.background = bg
-        root.setPadding(Ui.dp(ctx, 10), Ui.dp(ctx, 8), Ui.dp(ctx, 10), Ui.dp(ctx, 8))
+        root.setPadding(Ui.dp(ctx, 10), Ui.dp(ctx, 7), Ui.dp(ctx, 10), Ui.dp(ctx, 7))
         root.elevation = Ui.dp(ctx, 8).toFloat()
 
-        val mascotFrame = FrameLayout(ctx)
-        mascotView = MascotView(ctx)
-        mascotView!!.setOnLongClickListener { expandApp(); true }
-        mascotFrame.addView(mascotView,
-            FrameLayout.LayoutParams(Ui.dp(ctx, 44), Ui.dp(ctx, 44)))
-        // Chhota mic toggle badge — mascot ke corner par, alag tap target
-        micBtn = Ui.text(ctx, "🎙️", 13f, p.onAccent)
-        micBtn!!.gravity = Gravity.CENTER
-        val badgeLp = FrameLayout.LayoutParams(Ui.dp(ctx, 26), Ui.dp(ctx, 26))
-        badgeLp.gravity = Gravity.BOTTOM or Gravity.END
-        micBtn!!.layoutParams = badgeLp
-        micBtn!!.setOnClickListener { toggleMic() }
-        mascotFrame.addView(micBtn)
-        root.addView(mascotFrame, LinearLayout.LayoutParams(Ui.dp(ctx, 52), Ui.dp(ctx, 52)))
-        updateMicBadge()
+        val pillMascot = MascotView(ctx)
+        root.addView(pillMascot, LinearLayout.LayoutParams(Ui.dp(ctx, 34), Ui.dp(ctx, 34)))
 
         statusView = Ui.text(ctx,
             AgentState.status.ifBlank {
-                if (Prefs.micEnabled(ctx)) "Mahar AI hazir hai — bolo, sun raha hoon"
-                else "Mic band hai — 🎙️ badge dabao to sunoon ga"
+                if (Prefs.micEnabled(ctx)) "Mahar AI listening…"
+                else "Mic band hai — 🎙️ badge dabao"
             },
-            14f, p.text)
+            14f, android.graphics.Color.WHITE)
         statusView!!.maxLines = 2
         val slp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         slp.leftMargin = Ui.dp(ctx, 8); slp.rightMargin = Ui.dp(ctx, 8)
         root.addView(statusView, slp)
         statusView!!.setOnLongClickListener { expandApp(); true }
 
-        pauseBtn = barButton(ctx, p, "⏸") {
+        pauseBtn = pillButton(ctx, "⏸ Pause") {
             AgentState.paused = !AgentState.paused
-            pauseBtn?.text = if (AgentState.paused) "▶" else "⏸"
+            pauseBtn?.text = if (AgentState.paused) "▶ Chalao" else "⏸ Pause"
             setStatus(if (AgentState.paused) "Ruka hua hai — ▶ dabao to aage barhoon"
                       else "Phir se kaam shuru…")
         }
         root.addView(pauseBtn)
-        root.addView(barButton(ctx, p, "⏹") {
+        root.addView(pillButton(ctx, "⏹ Stop") {
             AgentState.stopped = true
             AgentState.paused = false
             Voice.stopSpeaking()
             setStatus("Kaam rok diya gaya.")
         })
-        root.addView(barButton(ctx, p, "⤢") { expandApp() })
 
-        val width = (resources.displayMetrics.widthPixels * 0.96f).toInt()
+        val width = (resources.displayMetrics.widthPixels * 0.94f).toInt()
         val params = WindowManager.LayoutParams(
             width, WindowManager.LayoutParams.WRAP_CONTENT,
             overlayType(),
@@ -174,11 +239,24 @@ class OverlayService : Service() {
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT)
         params.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-        params.y = Ui.dp(ctx, 24)
+        params.y = Ui.dp(ctx, 22)
         try {
             wm?.addView(root, params)
             bar = root
         } catch (e: Exception) { bar = null }
+    }
+
+    private fun pillButton(ctx: Context, label: String, onClick: () -> Unit): TextView {
+        val b = Ui.text(ctx, label, 13f, android.graphics.Color.WHITE, bold = true)
+        b.gravity = Gravity.CENTER
+        b.background = Ui.rounded(0xFF374151.toInt(), 18f, ctx)
+        b.setPadding(Ui.dp(ctx, 12), Ui.dp(ctx, 7), Ui.dp(ctx, 12), Ui.dp(ctx, 7))
+        val lp = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        lp.leftMargin = Ui.dp(ctx, 6)
+        b.layoutParams = lp
+        b.setOnClickListener { onClick() }
+        return b
     }
 
     private fun expandApp() {
@@ -293,11 +371,26 @@ class OverlayService : Service() {
             repeatCount = Animation.INFINITE
             start()
         }
-        mascotView?.animate()?.scaleX(1.12f)?.scaleY(1.12f)?.setDuration(300)?.start()
+        mascotView?.animate()?.scaleX(1.08f)?.scaleY(1.08f)?.setDuration(300)?.start()
+        ringAnimator?.cancel()
+        pulseRing?.let { ring ->
+            ring.alpha = 0.9f
+            ringAnimator = ObjectAnimator.ofPropertyValuesHolder(ring,
+                PropertyValuesHolder.ofFloat(View.SCALE_X, 0.82f, 1.12f),
+                PropertyValuesHolder.ofFloat(View.SCALE_Y, 0.82f, 1.12f),
+                PropertyValuesHolder.ofFloat(View.ALPHA, 0.9f, 0.15f)).apply {
+                duration = 1100
+                repeatMode = ObjectAnimator.RESTART
+                repeatCount = Animation.INFINITE
+                start()
+            }
+        }
     }
 
     private fun stopPulse() {
         pulse?.cancel(); pulse = null
+        ringAnimator?.cancel(); ringAnimator = null
+        pulseRing?.alpha = 0f
         micBtn?.scaleX = 1f; micBtn?.scaleY = 1f
         mascotView?.animate()?.scaleX(1f)?.scaleY(1f)?.setDuration(300)?.start()
     }

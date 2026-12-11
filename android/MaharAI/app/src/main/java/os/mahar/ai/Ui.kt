@@ -84,6 +84,22 @@ object Ui {
         return g
     }
 
+    /** Reference theme: teal -> violet gradient. */
+    val GRADIENT = intArrayOf(0xFF14B8A6.toInt(), 0xFF3B82F6.toInt(), 0xFF7C3AED.toInt())
+
+    fun gradient(radiusDp: Float, ctx: Context): GradientDrawable {
+        val g = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, GRADIENT)
+        g.shape = GradientDrawable.RECTANGLE
+        g.cornerRadius = dp(ctx, radiusDp.toInt()).toFloat()
+        return g
+    }
+
+    fun gradientCircle(): GradientDrawable {
+        val g = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, GRADIENT)
+        g.shape = GradientDrawable.OVAL
+        return g
+    }
+
     fun circle(color: Int): GradientDrawable {
         val g = GradientDrawable(); g.shape = GradientDrawable.OVAL; g.setColor(color); return g
     }
