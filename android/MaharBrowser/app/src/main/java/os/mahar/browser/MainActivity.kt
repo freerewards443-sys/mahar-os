@@ -1,7 +1,16 @@
 package os.mahar.browser
 
+import android.Manifest
 import android.app.DownloadManager
 import android.content.ContentValues
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.widget.ImageView
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import org.json.JSONArray
+import org.json.JSONObject
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -86,6 +95,13 @@ class MainActivity : AppCompatActivity() {
     private var profileName = ""
     private lateinit var currentProfile: BrowserProfile
     private lateinit var profileLabel: TextView
+
+    // v9: background play + tabs restore + per-tab mute + tab previews
+    private var backgroundPlay = true
+    private val mutedViews = mutableSetOf<WebView>()
+    private val tabThumbs = mutableMapOf<WebView, Bitmap>()
+    private val pendingUrls = mutableMapOf<WebView, String>()      // restored, not loaded yet
+    private val restoredTitles = mutableMapOf<WebView, String>()
 
     // Profiles page se wapsi: profile switch + (optional) usi site ko kholo
     private val profilesLauncher =
@@ -269,17 +285,44 @@ class MainActivity : AppCompatActivity() {
             if (hasFocus) addressBar.selectAll()
         }
 
+        backgroundPlay = prefs.getBoolean(BackgroundPlayService.KEY_BG_PLAY, true)
+
         applyAppNightMode()
         ProxyManager.loadState(this)
         updateReceiver = UpdateManager.downloadReceiver()
         registerReceiver(updateReceiver, UpdateManager.receiverFilter())
-        newTab(HOME)
+        restoreSession()
         updateTabsButton()
         UpdateManager.autoCheck(this)
+        if (backgroundPlay) {
+            requestNotificationPermission()
+            BackgroundPlayService.start(this)
+        }
+    }
+
+    private fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(
+                this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 7001)
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        currentView()?.let { captureThumb(it) }
+        saveSession()
+        // NOTE: WebViews are deliberately NOT paused here — with background
+        // play on, videos keep running while the app is minimized.
     }
 
     override fun onResume() {
         super.onResume()
+        // Background play may have been stopped from its notification.
+        if (::prefs.isInitialized) {
+            backgroundPlay = prefs.getBoolean(BackgroundPlayService.KEY_BG_PLAY, true)
+        }
         // Profile renamed in the Profiles page? Refresh the bar + greeting.
         val fresh = ProfileManager.current(this)
         if (fresh.id == currentProfile.id && fresh.name != currentProfile.name) {
@@ -343,6 +386,7 @@ class MainActivity : AppCompatActivity() {
         switchTo(tabs.size - 1)
         wv.loadUrl(url)
         updateTabsButton()
+        saveSession()
         if (private) Toast.makeText(
             this, "🔒 Private tab — history will not be saved",
             Toast.LENGTH_SHORT).show()
@@ -360,6 +404,10 @@ class MainActivity : AppCompatActivity() {
         if (index !in tabs.indices) return
         val wv = tabs.removeAt(index)
         viewProfile.remove(wv)
+        mutedViews.remove(wv)
+        tabThumbs.remove(wv)
+        pendingUrls.remove(wv)
+        restoredTitles.remove(wv)
         if (index in tabPrivate.indices) tabPrivate.removeAt(index)
         if (index == current) container.removeView(wv)
         wv.destroy()
@@ -370,12 +418,15 @@ class MainActivity : AppCompatActivity() {
             showCurrent()
         }
         updateTabsButton()
+        saveSession()
     }
 
     private fun switchTo(index: Int) {
         if (index !in tabs.indices) return
+        currentView()?.let { captureThumb(it) }
         current = index
         showCurrent()
+        saveSession()
     }
 
     private fun showCurrent() {
@@ -384,6 +435,8 @@ class MainActivity : AppCompatActivity() {
         container.addView(wv, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT))
+        // Restored tab: load its page the first time it is shown.
+        pendingUrls.remove(wv)?.let { wv.loadUrl(it) }
         refreshChrome(wv)
     }
 
@@ -441,6 +494,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun onPageStarted(view: WebView, url: String) {
+        if (backgroundPlay) injectBackgroundPlay(view)
         if (view == currentView()) {
             progressBar.visibility = View.VISIBLE
             progressBar.progress = 0
@@ -456,10 +510,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun onPageFinished(view: WebView, url: String) {
+        if (backgroundPlay) injectBackgroundPlay(view)
+        if (view in mutedViews) applyMute(view, true)
         if (view == currentView()) {
             progressBar.visibility = View.GONE
             refreshChrome(view)
+            view.postDelayed({ captureThumb(view) }, 600)
         }
+        saveSession()
         // Private tabs and internal Mahar pages are not saved to history.
         // History/cookies belong to the profile that OWNS this tab, which
         // may be a background profile finishing a load.
@@ -661,6 +719,7 @@ class MainActivity : AppCompatActivity() {
         popup.menuInflater.inflate(R.menu.main_menu, popup.menu)
         popup.menu.findItem(R.id.menu_desktop_site).isChecked = desktopSite
         popup.menu.findItem(R.id.menu_block_ads).isChecked = AdBlocker.enabled
+        popup.menu.findItem(R.id.menu_background_play).isChecked = backgroundPlay
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 R.id.menu_new_tab -> { newTab(HOME); true }
@@ -701,6 +760,10 @@ class MainActivity : AppCompatActivity() {
                     AdBlocker.enabled = !AdBlocker.enabled
                     prefs.edit().putBoolean("block_ads", AdBlocker.enabled).apply()
                     currentView()?.reload()
+                    true
+                }
+                R.id.menu_background_play -> {
+                    setBackgroundPlay(!backgroundPlay)
                     true
                 }
                 R.id.menu_ip_changer -> { showProxyDialog(); true }
@@ -829,17 +892,21 @@ class MainActivity : AppCompatActivity() {
         return out
     }
 
-    private fun switchProfile(target: BrowserProfile, openUrl: String? = null) {
+    private fun switchProfile(target: BrowserProfile, openUrl: String? = null, tabIndex: Int? = null) {
         if (target.id == currentProfile.id) {
-            if (!openUrl.isNullOrBlank()) currentView()?.loadUrl(openUrl)
+            if (tabIndex != null) switchTo(tabIndex)
+            else if (!openUrl.isNullOrBlank()) currentView()?.loadUrl(openUrl)
             return
         }
+        currentView()?.let { captureThumb(it) }
         val oldProfile = currentProfile
         // 1. Old profile's cookies: save a snapshot (its tabs stay alive below)
         ProfileManager.snapshotCookies(this, oldProfile.id, domainsFor(oldProfile.id))
-        // 2. Pause the old profile's tabs — they stay in memory, in the
-        //    background, exactly as they were (page, scroll, login state)
-        session.tabs.forEach { try { it.onPause() } catch (_: Exception) { } }
+        // 2. Background play ON: old profile's tabs keep running (videos do
+        //    not pause). OFF: pause them, they stay in memory as they were.
+        if (!backgroundPlay) {
+            session.tabs.forEach { try { it.onPause() } catch (_: Exception) { } }
+        }
         try { db.close() } catch (_: Exception) { }
         // 3. Clear cookies, then load the new profile's cookies + its tabs
         ProfileManager.clearCookies {
@@ -851,21 +918,198 @@ class MainActivity : AppCompatActivity() {
                 ProfileManager.restoreCookies(this, target.id)
                 session = sessions.getOrPut(target.id) { ProfileSession() }
                 session.tabs.forEach { try { it.onResume() } catch (_: Exception) { } }
+                if (tabIndex != null && tabIndex in session.tabs.indices) {
+                    session.current = tabIndex
+                }
                 updateProfileBar()
                 if (session.tabs.isEmpty()) {
                     newTab(openUrl ?: HOME)
                 } else {
+                    if (session.current !in session.tabs.indices) session.current = 0
                     showCurrent()
                     updateTabsButton()
                     if (!openUrl.isNullOrBlank()) currentView()?.loadUrl(openUrl)
                 }
+                saveSession()
                 Toast.makeText(this, "Switched to ${target.name}", Toast.LENGTH_SHORT).show()
             }
         }
     }
 
+    // ------------------------------------------ v9: session save / restore
+    /**
+     * Saves every profile's open tabs (URL + title) so closing and
+     * reopening the app brings them all back. Private tabs are never saved.
+     */
+    private fun saveSession() {
+        if (!::prefs.isInitialized || !::session.isInitialized) return
+        try {
+            val profilesJson = JSONObject()
+            for ((profileId, sess) in sessions) {
+                val tabsJson = JSONArray()
+                var savedCurrent = 0
+                sess.tabs.forEachIndexed { i, wv ->
+                    val priv = i in sess.tabPrivate.indices && sess.tabPrivate[i]
+                    if (priv) return@forEachIndexed
+                    val url = pendingUrls[wv] ?: wv.url ?: return@forEachIndexed
+                    if (url.isBlank() || url == "about:blank") return@forEachIndexed
+                    if (i == sess.current) savedCurrent = tabsJson.length()
+                    tabsJson.put(JSONObject()
+                        .put("url", url)
+                        .put("title", restoredTitles[wv] ?: wv.title ?: ""))
+                }
+                if (tabsJson.length() > 0) {
+                    profilesJson.put(profileId, JSONObject()
+                        .put("current", savedCurrent)
+                        .put("tabs", tabsJson))
+                }
+            }
+            val root = JSONObject()
+                .put("currentProfile", currentProfile.id)
+                .put("profiles", profilesJson)
+            prefs.edit().putString("saved_session", root.toString()).apply()
+        } catch (_: Exception) { }
+    }
+
+    /**
+     * Rebuilds all profiles' tabs from the saved session. Only the front
+     * tab loads immediately; the rest load when first opened, so reopening
+     * with many tabs does not crash the app.
+     */
+    private fun restoreSession() {
+        var restored = false
+        try {
+            val raw = prefs.getString("saved_session", null)
+            if (!raw.isNullOrBlank()) {
+                val root = JSONObject(raw)
+                val profilesJson = root.optJSONObject("profiles")
+                val known = ProfileManager.allProfiles(this).map { it.id }.toSet()
+                if (profilesJson != null) {
+                    for (profileId in profilesJson.keys()) {
+                        if (profileId !in known) continue
+                        val pJson = profilesJson.optJSONObject(profileId) ?: continue
+                        val tabsJson = pJson.optJSONArray("tabs") ?: continue
+                        if (tabsJson.length() == 0) continue
+                        val sess = sessions.getOrPut(profileId) { ProfileSession() }
+                        for (i in 0 until tabsJson.length()) {
+                            val t = tabsJson.optJSONObject(i) ?: continue
+                            val url = t.optString("url")
+                            if (url.isBlank()) continue
+                            val wv = makeWebView()
+                            viewProfile[wv] = profileId
+                            pendingUrls[wv] = url
+                            restoredTitles[wv] = t.optString("title")
+                            sess.tabs.add(wv)
+                            sess.tabPrivate.add(false)
+                        }
+                        if (sess.tabs.isNotEmpty()) {
+                            sess.current = pJson.optInt("current", 0)
+                                .coerceIn(0, sess.tabs.size - 1)
+                            restored = true
+                        }
+                    }
+                }
+            }
+        } catch (_: Exception) { }
+        session = sessions.getOrPut(currentProfile.id) { ProfileSession() }
+        if (session.tabs.isEmpty()) {
+            newTab(HOME)
+        } else {
+            if (session.current !in session.tabs.indices) session.current = 0
+            showCurrent()
+        }
+        if (restored) updateProfileBar()
+    }
+
+    // ------------------------------------------ v9: background play helpers
+    /**
+     * Makes the page believe it is always visible, so sites (YouTube etc.)
+     * do not pause playback when the tab/profile is in the background or
+     * the app is minimized.
+     */
+    private fun injectBackgroundPlay(view: WebView) {
+        val js = """
+            (function() {
+                if (window.__maharBgPlay) return;
+                window.__maharBgPlay = true;
+                try {
+                    Object.defineProperty(document, 'hidden',
+                        { get: function() { return false; }, configurable: true });
+                    Object.defineProperty(document, 'visibilityState',
+                        { get: function() { return 'visible'; }, configurable: true });
+                    document.hasFocus = function() { return true; };
+                    var block = function(e) { e.stopImmediatePropagation(); };
+                    document.addEventListener('visibilitychange', block, true);
+                    window.addEventListener('visibilitychange', block, true);
+                } catch (e) {}
+            })();
+        """.trimIndent()
+        try { view.evaluateJavascript(js, null) } catch (_: Exception) { }
+    }
+
+    private fun setBackgroundPlay(on: Boolean) {
+        backgroundPlay = on
+        prefs.edit().putBoolean(BackgroundPlayService.KEY_BG_PLAY, on).apply()
+        if (on) {
+            requestNotificationPermission()
+            BackgroundPlayService.start(this)
+            sessions.values.forEach { sess ->
+                sess.tabs.forEach { wv ->
+                    try { wv.onResume() } catch (_: Exception) { }
+                    injectBackgroundPlay(wv)
+                }
+            }
+            Toast.makeText(this, "Background play ON — tabs keep running", Toast.LENGTH_SHORT).show()
+        } else {
+            BackgroundPlayService.stop(this)
+            // Pause everything except the tab in front, like before.
+            val front = currentView()
+            sessions.values.forEach { sess ->
+                sess.tabs.forEach { wv ->
+                    if (wv != front) try { wv.onPause() } catch (_: Exception) { }
+                }
+            }
+            Toast.makeText(this, "Background play OFF", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** Mutes/unmutes all media in a tab, including media added later. */
+    private fun applyMute(view: WebView, mute: Boolean) {
+        val js = if (mute) """
+            (function() {
+                var f = function() {
+                    document.querySelectorAll('video,audio').forEach(function(e) { e.muted = true; });
+                };
+                f();
+                if (window.__maharMuteTimer) clearInterval(window.__maharMuteTimer);
+                window.__maharMuteTimer = setInterval(f, 1000);
+            })();
+        """.trimIndent() else """
+            (function() {
+                if (window.__maharMuteTimer) { clearInterval(window.__maharMuteTimer); window.__maharMuteTimer = null; }
+                document.querySelectorAll('video,audio').forEach(function(e) { e.muted = false; });
+            })();
+        """.trimIndent()
+        try { view.evaluateJavascript(js, null) } catch (_: Exception) { }
+    }
+
+    /** Small preview snapshot of a tab for the Chrome-like tabs screen. */
+    private fun captureThumb(view: WebView) {
+        try {
+            if (view.width <= 0 || view.height <= 0) return
+            val scale = 360f / view.width
+            val bmp = Bitmap.createBitmap(360, (view.height * scale).toInt().coerceAtLeast(1),
+                Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            canvas.scale(scale, scale)
+            view.draw(canvas)
+            tabThumbs[view] = bmp
+        } catch (_: Exception) { }
+    }
+
     // ---------------------------------------------------------- dialogs
     private fun showTabSwitcher() {
+        currentView()?.let { captureThumb(it) }
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(24, 24, 24, 24)
@@ -873,35 +1117,42 @@ class MainActivity : AppCompatActivity() {
         lateinit var dialog: AlertDialog
         val scroll = ScrollView(this)
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val density = resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
 
-        // Current profile header
-        list.addView(TextView(this).apply {
-            text = "👤 ${currentProfile.name} — ${tabs.size} tabs"
-            textSize = 16f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setPadding(8, 4, 8, 12)
-        })
-
-        tabs.forEachIndexed { i, wv ->
+        fun tabRow(wv: WebView, isCurrent: Boolean, isPrivateTab: Boolean,
+                   onOpen: () -> Unit, onClose: (() -> Unit)?): LinearLayout {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(8, 10, 8, 10)
+                if (isCurrent) setBackgroundColor(0xFFE8F0FE.toInt())
+            }
+            // Chrome-like page preview
+            val thumb = ImageView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(104), dp(66)).apply {
+                    marginEnd = dp(12)
+                }
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                setBackgroundColor(0xFFD1D5DB.toInt())
+                tabThumbs[wv]?.let { setImageBitmap(it) }
             }
             val col = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
             val title = TextView(this).apply {
-                val base = (wv.title ?: "").ifBlank { wv.url ?: "New Tab" }
-                text = (if (i in tabPrivate.indices && tabPrivate[i]) "🔒 " else "") + base.take(90)
+                val base = (wv.title ?: "").ifBlank {
+                    restoredTitles[wv]?.ifBlank { null } ?: pendingUrls[wv] ?: wv.url ?: "New Tab"
+                }
+                text = (if (isPrivateTab) "🔒 " else "") + base.take(90)
                 textSize = 15f
                 maxLines = 2
                 ellipsize = android.text.TextUtils.TruncateAt.END
+                if (isCurrent) setTypeface(typeface, android.graphics.Typeface.BOLD)
             }
-            if (i == current) title.setTypeface(title.typeface, android.graphics.Typeface.BOLD)
             val urlLine = TextView(this).apply {
-                text = (wv.url ?: "").take(70)
+                text = (pendingUrls[wv] ?: wv.url ?: "").take(70)
                 textSize = 12f
                 setTextColor(0xFF6B7280.toInt())
                 maxLines = 1
@@ -909,40 +1160,66 @@ class MainActivity : AppCompatActivity() {
             }
             col.addView(title)
             col.addView(urlLine)
-            val close = TextView(this).apply {
-                text = "  ✕  "
-                textSize = 18f
+            val mute = TextView(this).apply {
+                text = if (wv in mutedViews) "  🔇  " else "  🔊  "
+                textSize = 17f
+                setOnClickListener {
+                    if (wv in mutedViews) {
+                        mutedViews.remove(wv)
+                        applyMute(wv, false)
+                    } else {
+                        mutedViews.add(wv)
+                        applyMute(wv, true)
+                    }
+                    text = if (wv in mutedViews) "  🔇  " else "  🔊  "
+                }
             }
+            row.addView(thumb)
             row.addView(col)
-            row.addView(close)
-            row.setOnClickListener { switchTo(i); dialog.dismiss() }
-            close.setOnClickListener { closeTab(i); dialog.dismiss(); showTabSwitcher() }
-            list.addView(row)
+            row.addView(mute)
+            if (onClose != null) {
+                val close = TextView(this).apply {
+                    text = "  ✕  "
+                    textSize = 18f
+                    setOnClickListener { onClose() }
+                }
+                row.addView(close)
+            }
+            row.setOnClickListener { onOpen() }
+            return row
         }
 
-        // Other profiles: their tabs are alive in the background
+        // Current profile header + its tabs with previews
+        list.addView(TextView(this).apply {
+            text = "👤 ${currentProfile.name} — ${tabs.size} tabs"
+            textSize = 16f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(8, 4, 8, 12)
+        })
+        tabs.forEachIndexed { i, wv ->
+            list.addView(tabRow(wv, i == current,
+                i in tabPrivate.indices && tabPrivate[i],
+                onOpen = { switchTo(i); dialog.dismiss() },
+                onClose = { closeTab(i); dialog.dismiss(); showTabSwitcher() }))
+        }
+
+        // Other profiles: every tab listed with its preview; tap = go there
         val others = ProfileManager.allProfiles(this).filter { it.id != currentProfile.id }
-        if (others.isNotEmpty()) {
+        for (other in others) {
+            val sess = sessions[other.id]
+            val count = sess?.tabs?.size ?: 0
             list.addView(TextView(this).apply {
-                text = "Other profiles (background)"
+                text = "👤 ${other.name} — $count tabs (background)"
                 textSize = 16f
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
                 setPadding(8, 20, 8, 8)
+                setOnClickListener { dialog.dismiss(); switchProfile(other) }
             })
-            for (other in others) {
-                val count = sessions[other.id]?.tabs?.size ?: 0
-                val firstTitle = sessions[other.id]?.tabs?.firstOrNull()?.title
-                val row = TextView(this).apply {
-                    text = "👤 ${other.name} — $count tabs" +
-                        (if (!firstTitle.isNullOrBlank()) "\n    $firstTitle" else "")
-                    textSize = 14f
-                    setPadding(8, 10, 8, 10)
-                    setOnClickListener {
-                        dialog.dismiss()
-                        switchProfile(other)
-                    }
-                }
-                list.addView(row)
+            sess?.tabs?.forEachIndexed { i, wv ->
+                list.addView(tabRow(wv, false,
+                    i in sess.tabPrivate.indices && sess.tabPrivate[i],
+                    onOpen = { dialog.dismiss(); switchProfile(other, tabIndex = i) },
+                    onClose = null))
             }
         }
 

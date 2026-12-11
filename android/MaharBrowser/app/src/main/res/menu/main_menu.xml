@@ -38,6 +38,9 @@
     <item android:id="@+id/menu_block_ads"
         android:title="@string/block_ads"
         android:checkable="true" />
+    <item android:id="@+id/menu_background_play"
+        android:title="@string/background_play"
+        android:checkable="true" />
     <item android:id="@+id/menu_ip_changer"
         android:title="@string/ip_changer" />
     <item android:id="@+id/menu_update"
