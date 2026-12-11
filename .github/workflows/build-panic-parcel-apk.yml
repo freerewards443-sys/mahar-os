@@ -64,5 +64,5 @@ jobs:
           name: "Panic Parcel Android ${{ steps.version.outputs.name }}"
           body: |
             versionCode: ${{ steps.version.outputs.code }}
-            Panic Parcel v${{ steps.version.outputs.name }} — 3D delivery game: depot se parcel uthao, 3 minute me sahi ghar (naam + number + area) par doorbell baja kar deliver karo. 64 gharon wali city, banana peel, stamina aur city blast. Fully offline, internet nahi chahiye.
+            Panic Parcel v${{ steps.version.outputs.name }} — 3D delivery game: depot se parcel uthao, 3 minute me sahi ghar (naam + number + area) par doorbell baja kar deliver karo. 64 gharon wali living city (traffic + pedestrians), banana peel, stamina aur city blast. NEW in v2.0: delivery par Rs earnings wallet, SHOP button se shopping — rideable scooter, bicycle, shoes, backpack, GPS, energy drink, caps — aur voice effects/sounds. Fully offline, internet nahi chahiye.
           files: PanicParcel.apk

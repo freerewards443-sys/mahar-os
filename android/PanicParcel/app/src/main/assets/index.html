@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>Panic Parcel — 3D Delivery Simulator</title>
+<title>Panic Parcel 2.0 — 3D Delivery Simulator</title>
 <style>
   *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   html,body{width:100%;height:100%;overflow:hidden;font-family:"Segoe UI",system-ui,-apple-system,Roboto,"Helvetica Neue",Arial,sans-serif;background:#87ceeb;color:#1c2733}
@@ -92,6 +92,58 @@
   #btnJump{right:128px;bottom:42px;background:linear-gradient(145deg,#42a5f5,#1565c0)}
   #btnSprint{right:30px;bottom:222px;background:linear-gradient(145deg,#ffa726,#ef6c00)}
   #btnReceipt{right:132px;bottom:132px;background:linear-gradient(145deg,#ab47bc,#6a1b9a)}
+
+  /* ---------- V2: wallet / shop / gps ---------- */
+  #walletWrap{position:absolute;top:66px;right:14px;padding:8px 16px;font-weight:900;font-size:17px;color:#a5d6a7}
+  #walletWrap .rs{color:#fff}
+  #shopBtn{position:absolute;top:118px;right:14px;pointer-events:auto;cursor:pointer;border:3px solid #fff3e0;
+           background:linear-gradient(145deg,#ffb300,#ef6c00);color:#263238;font-weight:900;font-size:18px;
+           padding:11px 20px;border-radius:999px;box-shadow:0 7px 0 #bf360c,0 12px 24px rgba(0,0,0,.4);
+           animation:bob2 1.1s ease-in-out infinite alternate;font-family:inherit}
+  @keyframes bob2{from{transform:translateY(0)}to{transform:translateY(-4px)}}
+  #shopBtn:active{transform:translateY(4px);box-shadow:0 2px 0 #bf360c}
+  #voiceBtn{position:absolute;top:14px;right:74px;pointer-events:auto;cursor:pointer;padding:9px 13px;font-size:18px;font-weight:800}
+  #voiceBtn:hover{filter:brightness(1.25)}
+  #gps{position:absolute;top:142px;left:50%;transform:translateX(-50%);padding:6px 18px;border-radius:999px;
+       font-weight:900;font-size:16px;display:flex;align-items:center;gap:10px}
+  #gpsArrow{display:inline-block;font-size:22px;color:#ffd54f;transition:transform .12s linear}
+  #payPop{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%) scale(.6);font-size:46px;font-weight:900;
+          color:#69f0ae;text-shadow:0 3px 0 rgba(0,0,0,.45),0 0 30px rgba(0,230,118,.7);opacity:0;transition:all .25s ease;pointer-events:none;white-space:nowrap}
+  #payPop.show{opacity:1;transform:translate(-50%,-90%) scale(1.08)}
+  #drinkHud{position:absolute;left:16px;bottom:96px;padding:6px 14px;font-weight:900;font-size:15px;color:#fff}
+  body.touch #drinkHud{bottom:238px}
+  /* ---------- Shop overlay ---------- */
+  #shop{z-index:30}
+  #shop .card{max-width:860px}
+  #shopGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:13px;margin:16px 0 6px}
+  .shopCard{background:linear-gradient(165deg,#ffffff,#fff3e0);border:3px solid #ffcc80;border-radius:18px;
+            padding:14px 12px 12px;box-shadow:0 8px 20px rgba(0,0,0,.16);transition:transform .12s;
+            display:flex;flex-direction:column;align-items:center;animation:cardIn .35s ease both}
+  .shopCard:hover{transform:translateY(-4px) scale(1.02)}
+  @keyframes cardIn{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
+  .shopIcon{font-size:46px;line-height:1.15;filter:drop-shadow(0 4px 0 rgba(0,0,0,.15))}
+  .shopName{font-weight:900;font-size:17px;color:#263238;margin:4px 0 3px}
+  .shopDesc{font-size:12.5px;font-weight:600;color:#607d8b;line-height:1.35;flex:1}
+  .buyBtn{margin-top:10px;border:none;cursor:pointer;font-family:inherit;font-weight:900;font-size:14.5px;
+          color:#fff;background:linear-gradient(180deg,#66bb6a,#2e7d32);border-radius:999px;padding:10px 16px;
+          box-shadow:0 4px 0 #1b5e20;transition:transform .07s;width:100%}
+  .buyBtn:active{transform:translateY(3px);box-shadow:0 1px 0 #1b5e20}
+  .buyBtn.owned{background:linear-gradient(180deg,#90a4ae,#546e7a);box-shadow:0 4px 0 #37474f;cursor:default}
+  .buyBtn.equip{background:linear-gradient(180deg,#42a5f5,#1565c0);box-shadow:0 4px 0 #0d47a1}
+  .buyBtn.cantAfford{background:linear-gradient(180deg,#ef9a9a,#c62828);box-shadow:0 4px 0 #7f0000}
+  #shopBalanceWrap{font-size:20px;font-weight:900;color:#2e7d32}
+  #btnDrink{right:222px;bottom:52px;background:linear-gradient(145deg,#ffee58,#f9a825);color:#263238}
+  #btnHorn{right:26px;bottom:322px;background:linear-gradient(145deg,#ef5350,#b71c1c);display:none}
+  body.riding #btnHorn{display:flex}
+  @media (max-width:640px){
+    #walletWrap{top:60px;font-size:14px;padding:6px 11px}
+    #shopBtn{top:104px;font-size:15px;padding:9px 15px}
+    #voiceBtn{right:66px;padding:8px 10px}
+    #gps{top:132px;font-size:13px}
+    #payPop{font-size:32px}
+    #shopGrid{grid-template-columns:repeat(auto-fill,minmax(138px,1fr))}
+    .shopIcon{font-size:38px}
+  }
   @media (max-width:640px){
     h1.title{font-size:38px}.logo{font-size:42px}.card{padding:22px 18px}
     .howto{grid-template-columns:1fr;font-size:13.5px}
@@ -111,7 +163,13 @@
   <div id="timerWrap" class="pill"><div id="timerLabel">⏰ TIME LEFT</div><div id="timer">3:00</div></div>
   <div id="objective" class="pill hidden"></div>
   <div id="scoreWrap" class="pill">📦 Deliveries: <span class="gold" id="deliveries">0</span><br>⭐ Score: <span class="gold" id="score">0</span></div>
+  <div id="voiceBtn" class="pill" title="Voice on/off (V)">🗣️</div>
   <div id="muteBtn" class="pill" title="Mute (M)">🔊</div>
+  <div id="walletWrap" class="pill">💵 <span class="rs" id="wallet">Rs 500</span></div>
+  <button id="shopBtn" title="Shopping (B)">🛒 SHOP</button>
+  <div id="gps" class="pill hidden"><span id="gpsArrow">⬆️</span><span id="gpsText">0 m</span></div>
+  <div id="payPop"></div>
+  <div id="drinkHud" class="pill hidden">⚡ Drinks: <span id="drinkCount">0</span> (Q)</div>
   <div id="staminaWrap" class="pill"><div class="lbl">⚡ STAMINA</div><div id="staminaBarBg"><div id="staminaBar"></div></div></div>
   <div id="prompt" class="hidden"></div>
   <div id="toast"></div>
@@ -132,6 +190,8 @@
   <div class="tbtn" id="btnJump">⬆️<br>JUMP</div>
   <div class="tbtn" id="btnSprint">🏃<br>RUN</div>
   <div class="tbtn" id="btnReceipt">🧾<br>RECEIPT</div>
+  <div class="tbtn" id="btnDrink">⚡<br>DRINK</div>
+  <div class="tbtn" id="btnHorn">📣<br>HORN</div>
 </div>
 
 <div id="menu" class="overlay">
@@ -143,12 +203,17 @@
       <b>exact house</b> — names repeat, so match the <b>name AND house number</b>!
       You have <span class="warn">3 minutes</span>… or the city goes <b>BOOM!</b> 💥</p>
     <button class="btn" id="playBtn">▶&nbsp; PLAY</button>
+    <button class="btn secondary" id="menuShopBtn">🛒&nbsp; SHOP</button>
+    <div id="menuWallet" style="font-weight:900;color:#2e7d32;margin-top:8px">💵 Wallet: Rs 500</div>
     <div class="howto">
       <div><span class="k">W A S D</span> Move &nbsp;•&nbsp; drag mouse to look, wheel to zoom</div>
       <div><span class="k">E</span> Pick up parcel / ring doorbell</div>
       <div><span class="k">F</span> Show / hide delivery receipt</div>
       <div><span class="k">Shift</span> Sprint (watch stamina!) &nbsp;<span class="k">Space</span> Jump</div>
       <div>🍌 Beware banana peels on the streets!</div>
+      <div>💵 Deliveries pay <b>Rs cash</b> — spend it in the <span class="k">🛒 SHOP</span> (<span class="k">B</span>)</div>
+      <div>🛵 Buy a <b>scooter</b> or 🚲 bicycle, ride with <span class="k">E</span>, horn <span class="k">H</span></div>
+      <div>⚡ Energy drink <span class="k">Q</span> &nbsp;•&nbsp; 🗣️ Voice <span class="k">V</span></div>
       <div><span class="k">P</span> Pause &nbsp;<span class="k">M</span> Mute &nbsp;•&nbsp; 📱 Touch controls on mobile</div>
     </div>
   </div>
@@ -159,7 +224,8 @@
     <div class="logo">⏸️</div><h2 class="big">PAUSED</h2>
     <p class="tagline">The parcel isn't getting any younger…</p>
     <button class="btn" id="resumeBtn">▶&nbsp; RESUME</button><br>
-    <button class="btn secondary" id="restartBtn1">↻ RESTART</button>
+    <button class="btn secondary" id="restartBtn1">↻ RESTART</button><br>
+    <button class="btn secondary" id="pauseShopBtn">🛒 SHOP</button>
   </div>
 </div>
 
@@ -169,6 +235,19 @@
     <p class="tagline">Time ran out and the parcel went <b>BOOM!</b></p>
     <div class="stats" id="finalStats"></div>
     <button class="btn" id="restartBtn2">↻&nbsp; PLAY AGAIN</button>
+  </div>
+</div>
+
+
+<div id="shop" class="overlay hidden">
+  <div class="card">
+    <div class="logo">🛒</div>
+    <h2 class="big">PANIC PARCEL SHOP</h2>
+    <div id="shopBalanceWrap">💵 Balance: <span id="shopBalance">Rs 500</span></div>
+    <p class="tagline" style="margin:6px 0 0">Delivery se paisay kamao, apne liye shopping karo!
+      Scooter sirf <b>Rs 1,800</b> — 4-5 deliveries me mil jayega 🛵</p>
+    <div id="shopGrid"></div>
+    <button class="btn" id="shopCloseBtn">✔&nbsp; DONE</button>
   </div>
 </div>
 
@@ -584,7 +663,7 @@ function buildStreetFurniture(){
   }
 }
 
-function buildCar(x,z,rotY,color,big){
+function buildCar(x,z,rotY,color,big,noCollide){
   var g=new THREE.Group();
   var L=big?9:4.4, W=big?2.7:2.0, H=big?3.1:0.85;
   box(g,W,H,L,0,0.55+H/2,0,color);
@@ -611,7 +690,7 @@ function buildCar(x,z,rotY,color,big){
   g.position.set(x,0,z); g.rotation.y=rotY;
   scene.add(g);
   var swapped=Math.abs(Math.sin(rotY))>0.5;
-  addCollider(x,z,(swapped?L:W)/2+0.15,(swapped?W:L)/2+0.15,3.6);
+  if(!noCollide) addCollider(x,z,(swapped?L:W)/2+0.15,(swapped?W:L)/2+0.15,3.6);
   return g;
 }
 
@@ -822,8 +901,8 @@ function buildPerson(opts){
   legL.position.set(-0.21,0.92,0); legR.position.set(0.21,0.92,0);
   box(legL,0.34,0.85,0.38,0,-0.42,0,opts.pants);
   box(legR,0.34,0.85,0.38,0,-0.42,0,opts.pants);
-  box(legL,0.38,0.2,0.62,0,-0.86,0.1,opts.shoes||0x37474f);
-  box(legR,0.38,0.2,0.62,0,-0.86,0.1,opts.shoes||0x37474f);
+  var shoeL=box(legL,0.38,0.2,0.62,0,-0.86,0.1,opts.shoes||0x37474f);
+  var shoeR=box(legR,0.38,0.2,0.62,0,-0.86,0.1,opts.shoes||0x37474f);
   g.add(legL); g.add(legR);
   var torso=box(g,0.95,1.05,0.58,0,1.45,0,opts.shirt);
   box(g,0.97,0.2,0.6,0,0.98,0,opts.belt||0x5d4037,false);
@@ -856,10 +935,12 @@ function buildPerson(opts){
   sph(head,0.13,-0.56,0.18,0,opts.skin,false);                  // ears
   sph(head,0.13, 0.56,0.18,0,opts.skin,false);
   var hs=opts.hairStyle;
+  var capMeshes=[];
   if(hs===0){ // cap
     var capTop=new THREE.Mesh(new THREE.SphereGeometry(0.6,16,10,0,Math.PI*2,0,Math.PI/2),mat(opts.hair));
     capTop.position.y=0.34; capTop.castShadow=true; head.add(capTop);
     var brim=cyl(head,0.42,0.46,0.09,0,0.42,0.62,opts.hair,14);
+    capMeshes.push(capTop,brim);
     brim.scale.z=0.75;
     sph(head,0.13,0,0.92,0,0xffffff,false);
   }else if(hs===1){ // bun + hair shell
@@ -888,7 +969,7 @@ function buildPerson(opts){
     sph(head,0.2,0,0.98,0.3,opts.hair);
   } // 4 = bald, nothing
   g.add(head);
-  return {group:g,legL:legL,legR:legR,armL:armL,armR:armR,head:head,torso:torso};
+  return {group:g,legL:legL,legR:legR,armL:armL,armR:armR,head:head,torso:torso,capMeshes:capMeshes,shoeMeshes:[shoeL,shoeR]};
 }
 
 var NPC_VARIANTS=[
@@ -997,6 +1078,529 @@ function updateBlast(dt){
 }
 
 // ============================================================
+//  V2.0 — money, shopping, vehicles, voice, living city
+// ============================================================
+
+// ---------- save / wallet / inventory ----------
+var SAVE_KEY="panicParcelSaveV2";
+var SAVE={wallet:500,owned:{},cap:"red",drinks:0,voice:true,best:0};
+function loadSave(){
+  try{
+    var raw=localStorage.getItem(SAVE_KEY);
+    if(raw){ var s=JSON.parse(raw);
+      if(typeof s.wallet==="number") SAVE.wallet=s.wallet;
+      if(s.owned) SAVE.owned=s.owned;
+      if(s.cap) SAVE.cap=s.cap;
+      if(typeof s.drinks==="number") SAVE.drinks=s.drinks;
+      if(typeof s.voice==="boolean") SAVE.voice=s.voice;
+      if(typeof s.best==="number") SAVE.best=s.best;
+    }
+  }catch(e){}
+}
+function saveGame(){ try{ localStorage.setItem(SAVE_KEY,JSON.stringify(SAVE)); }catch(e){} }
+loadSave();
+var walletShown=SAVE.wallet;
+function addMoney(n){ SAVE.wallet=Math.max(0,SAVE.wallet+n); saveGame(); }
+function fmtRs(n){ return "Rs "+Math.round(n).toLocaleString("en-PK"); }
+
+// ---------- voice (speech synthesis, fully guarded) ----------
+var Voice={
+  lastAt:0,
+  speak:function(text,pitch,rate){
+    if(!SAVE.voice||AudioSys.muted) return;
+    try{
+      if(!("speechSynthesis" in window)||typeof SpeechSynthesisUtterance==="undefined") return;
+      var now=Date.now();
+      if(now-this.lastAt<700) return;               // don't stack lines
+      this.lastAt=now;
+      window.speechSynthesis.cancel();
+      var u=new SpeechSynthesisUtterance(text);
+      u.pitch=pitch||1; u.rate=rate||1.05; u.volume=0.9;
+      var voices=window.speechSynthesis.getVoices()||[];
+      for(var i=0;i<voices.length;i++){
+        if(/en[-_](GB|US|IN|PK)/i.test(voices[i].lang)){ u.voice=voices[i]; break; }
+      }
+      window.speechSynthesis.speak(u);
+    }catch(e){}
+  }
+};
+
+// ---------- extra synthesized sounds ----------
+AudioSys.cash=function(){ this.tone(1319,.12,"square",.10); this.tone(1760,.3,"square",.10,null,.09);
+  this.noise(.12,.05,.02,6000); };
+AudioSys.horn=function(){ this.tone(392,.32,"square",.13); this.tone(494,.32,"square",.13); };
+AudioSys.bell=function(){ this.tone(2093,.5,"sine",.16); this.tone(2093,.4,"sine",.12,null,.16); };
+AudioSys.purchase=function(){ var n=[784,988,1175,1568]; for(var i=0;i<n.length;i++) this.tone(n[i],.22,"triangle",.2,null,i*.09); };
+AudioSys.shopOpen=function(){ this.tone(660,.14,"triangle",.16); this.tone(880,.2,"triangle",.16,null,.1); };
+AudioSys.shopClose=function(){ this.tone(880,.12,"triangle",.14); this.tone(660,.18,"triangle",.14,null,.09); };
+AudioSys.deny=function(){ this.tone(220,.22,"sawtooth",.14,180); };
+AudioSys.drink=function(){ this.tone(500,.3,"sine",.16,950); this.tone(1200,.25,"triangle",.14,null,.28); };
+AudioSys.happy=function(){ var n=[1047,1319,1568]; for(var i=0;i<n.length;i++) this.tone(n[i],.2,"sine",.15,null,i*.1); };
+AudioSys.bird=function(){ var f=2400+Math.random()*900;
+  this.tone(f,.09,"sine",.035,f*1.35); this.tone(f*1.1,.08,"sine",.03,f*0.9,.13); };
+AudioSys.thud=function(){ this.noise(.16,.25,0,420); this.tone(85,.2,"sine",.3,45); };
+AudioSys.engineOsc=null; AudioSys.engineGain=null; AudioSys.engineFilter=null;
+AudioSys.engineStart=function(){
+  if(!this.ctx||this.muted||this.ctx.state!=="running"||this.engineOsc) return;
+  try{
+    this.engineOsc=this.ctx.createOscillator();
+    this.engineFilter=this.ctx.createBiquadFilter();
+    this.engineGain=this.ctx.createGain();
+    this.engineOsc.type="sawtooth"; this.engineOsc.frequency.value=58;
+    this.engineFilter.type="lowpass"; this.engineFilter.frequency.value=420;
+    this.engineGain.gain.value=0.045;
+    this.engineOsc.connect(this.engineFilter);
+    this.engineFilter.connect(this.engineGain);
+    this.engineGain.connect(this.ctx.destination);
+    this.engineOsc.start();
+  }catch(e){ this.engineOsc=null; }
+};
+AudioSys.engineSet=function(speedRatio){
+  if(!this.engineOsc||!this.ctx) return;
+  try{
+    var t=this.ctx.currentTime;
+    this.engineOsc.frequency.setTargetAtTime(56+speedRatio*95,t,0.06);
+    this.engineFilter.frequency.setTargetAtTime(380+speedRatio*900,t,0.06);
+    this.engineGain.gain.setTargetAtTime(this.muted?0:0.04+speedRatio*0.05,t,0.06);
+  }catch(e){}
+};
+AudioSys.engineStop=function(){
+  if(!this.engineOsc) return;
+  try{ this.engineOsc.stop(); this.engineOsc.disconnect(); }catch(e){}
+  this.engineOsc=null; this.engineGain=null; this.engineFilter=null;
+};
+
+// ---------- shop catalogue ----------
+var CAP_COLORS={red:0xd32f2f,blue:0x1565c0,green:0x2e7d32,purple:0x7b1fa2};
+var SHOP_ITEMS=[
+  {id:"scooter", icon:"🛵", name:"Scooter", price:1800,
+   desc:"Super fast! Parked at the depot. Press E to ride, H for horn."},
+  {id:"bicycle", icon:"🚲", name:"Bicycle", price:700,
+   desc:"Faster than running, with a cute bell. Press E to ride."},
+  {id:"shoes", icon:"👟", name:"Running Shoes", price:400,
+   desc:"+25% sprint speed and stamina drains slower."},
+  {id:"backpack", icon:"🎒", name:"Big Backpack", price:600,
+   desc:"+30 seconds on every delivery timer."},
+  {id:"gps", icon:"🧭", name:"GPS Navigator", price:900,
+   desc:"Arrow + distance guide straight to the target house."},
+  {id:"drink", icon:"⚡", name:"Energy Drink", price:100, consumable:true,
+   desc:"Press Q: full stamina + speed boost for 10 seconds."},
+  {id:"cap_blue", icon:"🧢", name:"Blue Cap", price:200, cap:"blue",
+   desc:"Stylish blue courier cap. Tap to equip."},
+  {id:"cap_green", icon:"🧢", name:"Green Cap", price:200, cap:"green",
+   desc:"Fresh green courier cap. Tap to equip."},
+  {id:"cap_purple", icon:"🧢", name:"Purple Cap", price:200, cap:"purple",
+   desc:"Royal purple courier cap. Tap to equip."}
+];
+function shopItem(id){ for(var i=0;i<SHOP_ITEMS.length;i++) if(SHOP_ITEMS[i].id===id) return SHOP_ITEMS[i]; return null; }
+function owns(id){ return !!SAVE.owned[id]; }
+
+function renderShop(){
+  $("shopBalance").textContent=fmtRs(SAVE.wallet);
+  var grid=$("shopGrid"); grid.innerHTML="";
+  SHOP_ITEMS.forEach(function(item){
+    var card=document.createElement("div"); card.className="shopCard";
+    var owned=owns(item.id);
+    var btnHtml, btnClass="buyBtn";
+    if(item.consumable){
+      btnHtml="BUY • "+fmtRs(item.price)+(SAVE.drinks>0?" (have "+SAVE.drinks+")":"");
+    }else if(owned&&item.cap){
+      btnHtml=(SAVE.cap===item.cap)?"✅ EQUIPPED":"EQUIP";
+      btnClass+=(SAVE.cap===item.cap)?" owned":" equip";
+    }else if(owned){
+      btnHtml="✅ OWNED"; btnClass+=" owned";
+    }else{
+      btnHtml="BUY • "+fmtRs(item.price);
+      if(SAVE.wallet<item.price) btnClass+=" cantAfford";
+    }
+    card.innerHTML="<div class='shopIcon'>"+item.icon+"</div>"+
+      "<div class='shopName'>"+item.name+"</div>"+
+      "<div class='shopDesc'>"+item.desc+"</div>"+
+      "<button class='"+btnClass+"' data-buy='"+item.id+"'>"+btnHtml+"</button>";
+    grid.appendChild(card);
+  });
+  var btns=grid.querySelectorAll("[data-buy]");
+  for(var i=0;i<btns.length;i++){
+    btns[i].addEventListener("click",function(){ buyItem(this.getAttribute("data-buy")); });
+  }
+}
+function openShop(){
+  if(G.shopOpen) return;
+  AudioSys.init();
+  G.shopOpen=true;
+  renderShop();
+  $("shop").classList.remove("hidden");
+  AudioSys.shopOpen();
+  Voice.speak("Welcome to the shop!",1.15,1.05);
+}
+function closeShop(){
+  if(!G.shopOpen) return;
+  G.shopOpen=false;
+  $("shop").classList.add("hidden");
+  AudioSys.shopClose();
+}
+function buyItem(id){
+  var item=shopItem(id); if(!item) return false;
+  AudioSys.init();
+  if(!item.consumable&&owns(id)){
+    if(item.cap){ equipCap(item.cap); renderShop(); return true; }
+    return false;
+  }
+  if(SAVE.wallet<item.price){
+    AudioSys.deny();
+    showToast("💸 Not enough money!<div id='toastSub'>"+item.name+" needs "+fmtRs(item.price)+
+      " — deliver more parcels!</div>",true,2.2);
+    Voice.speak("Paisay kam hain!",1.1,1.05);
+    return false;
+  }
+  addMoney(-item.price);
+  if(item.consumable){ SAVE.drinks++; }
+  else SAVE.owned[id]=true;
+  saveGame();
+  AudioSys.purchase(); AudioSys.cash();
+  if(id==="scooter"){ spawnVehicleAtDepot(vehicles.scooter);
+    showToast("🛵 SCOOTER KHARID LIYA!<div id='toastSub'>Depot ke paas khara hai — E dabaa kar ride karo!</div>",false,3.2);
+    Voice.speak("Wah! Naya scooter!",1.2,1.05);
+  }else if(id==="bicycle"){ spawnVehicleAtDepot(vehicles.bicycle);
+    showToast("🚲 BICYCLE MIL GAYI!<div id='toastSub'>Depot ke paas khari hai — E dabaa kar ride karo!</div>",false,3);
+    Voice.speak("Nayi bicycle!",1.2,1.05);
+  }else if(item.cap){ equipCap(item.cap);
+    showToast(item.icon+" "+item.name+" equipped!",false,1.8);
+  }else if(id==="drink"){
+    showToast("⚡ Energy Drink bought!<div id='toastSub'>Press Q to drink (have "+SAVE.drinks+")</div>",false,2);
+  }else{
+    showToast(item.icon+" "+item.name+" bought!",false,2.2);
+    Voice.speak("Shukriya!",1.15,1.05);
+  }
+  renderShop(); updateHUD();
+  return true;
+}
+function equipCap(color){
+  SAVE.cap=color; saveGame();
+  if(player.mesh&&player.mesh.capMeshes){
+    player.mesh.capMeshes.forEach(function(m){ m.material=mat(CAP_COLORS[color]); });
+  }
+  AudioSys.purchase();
+}
+function useDrink(){
+  if(SAVE.drinks<=0){
+    showToast("⚡ No Energy Drink!<div id='toastSub'>Buy one from the 🛒 SHOP (Rs 100)</div>",true,1.8);
+    AudioSys.deny(); return;
+  }
+  SAVE.drinks--; saveGame();
+  G.stamina=100; G.staminaLock=false; G.boostTimer=10;
+  AudioSys.drink();
+  showToast("⚡ ENERGY BOOST!<div id='toastSub'>Full stamina + speed for 10s</div>",false,1.8);
+  Voice.speak("Full energy!",1.25,1.1);
+  updateHUD();
+}
+function showPayPopup(amount){
+  var el=$("payPop");
+  el.textContent="+ "+fmtRs(amount)+" 💵";
+  el.className="show";
+  G.payPopTimer=2.4;
+}
+
+// ---------- rideable vehicles (scooter + bicycle) ----------
+var vehicles={scooter:null,bicycle:null};
+function buildScooter(){
+  var g=new THREE.Group();
+  var bodyC=0xe53935, dark=0x37474f;
+  // floor board + leg shield + rear body
+  box(g,0.62,0.16,1.5,0,0.42,0.1,dark);
+  var shield=box(g,0.78,1.15,0.34,0,0.95,0.78,bodyC); shield.rotation.x=-0.16;
+  box(g,0.8,0.72,1.25,0,0.78,-0.55,bodyC);
+  box(g,0.66,0.24,1.15,0,1.26,-0.5,0x263238);                    // seat
+  box(g,0.7,0.5,0.6,0,0.92,-1.48,0xc89b6a);                      // delivery box
+  box(g,0.74,0.12,0.64,0,1.21,-1.48,0x8d6e63,false);
+  // steering column + handlebar + mirrors + headlight
+  var col=cyl(g,0.07,0.07,0.85,0,1.55,0.72,dark,8); col.rotation.x=0.28;
+  var bar=cyl(g,0.055,0.055,1.05,0,1.92,0.6,dark,8); bar.rotation.z=Math.PI/2;
+  sph(g,0.09,-0.55,1.92,0.6,0x212121,false); sph(g,0.09,0.55,1.92,0.6,0x212121,false);
+  var mirL=cyl(g,0.03,0.03,0.42,-0.42,2.14,0.6,dark,6); mirL.rotation.z=0.5;
+  var mirR=cyl(g,0.03,0.03,0.42, 0.42,2.14,0.6,dark,6); mirR.rotation.z=-0.5;
+  sph(g,0.13,-0.54,2.32,0.6,0xb0e5f5,false); sph(g,0.13,0.54,2.32,0.6,0xb0e5f5,false);
+  var lamp=new THREE.Mesh(new THREE.SphereGeometry(0.17,14,10),
+    new THREE.MeshBasicMaterial({color:0xfff9c4}));
+  lamp.position.set(0,1.62,0.92); g.add(lamp);
+  box(g,0.4,0.16,0.1,0,0.85,-1.22,0xff1744,false);               // tail light
+  // wheels (spin around x)
+  function wheel(z,r){
+    var w=new THREE.Group();
+    var tire=new THREE.Mesh(new THREE.TorusGeometry(r,r*0.34,10,22),mat(0x212121));
+    tire.rotation.y=Math.PI/2; tire.castShadow=true; w.add(tire);
+    var hub=cyl(w,r*0.42,r*0.42,0.16,0,0,0,0xbdbdbd,12,false); hub.rotation.z=Math.PI/2;
+    for(var i=0;i<3;i++){ var sp=box(w,0.07,r*1.7,0.07,0,0,0,0x90a4ae,false); sp.rotation.x=i*Math.PI/3; }
+    w.position.set(0,r+0.08,z); g.add(w); return w;
+  }
+  var wf=wheel(0.95,0.34), wb=wheel(-0.95,0.34);
+  // mudguards
+  var mg1=box(g,0.5,0.1,0.95,0,0.82,0.95,bodyC); mg1.rotation.x=0.25;
+  var mg2=box(g,0.5,0.1,0.95,0,0.82,-0.95,bodyC); mg2.rotation.x=-0.2;
+  cyl(g,0.06,0.09,0.7,0.34,0.42,-0.85,0x9e9e9e,8).rotation.x=Math.PI/2;  // exhaust
+  g.scale.set(1.18,1.18,1.18);
+  g.visible=false; scene.add(g);
+  return {kind:"scooter",group:g,wheels:[wf,wb],x:6.5,z:66.5,heading:Math.PI,
+          speed:26,seatY:0.72,owned:false};
+}
+function buildBicycle(){
+  var g=new THREE.Group();
+  var frameC=0x00838f;
+  function wheel(z){
+    var w=new THREE.Group();
+    var tire=new THREE.Mesh(new THREE.TorusGeometry(0.52,0.07,8,26),mat(0x212121));
+    tire.rotation.y=Math.PI/2; tire.castShadow=true; w.add(tire);
+    var hub=cyl(w,0.09,0.09,0.12,0,0,0,0xbdbdbd,10,false); hub.rotation.z=Math.PI/2;
+    for(var i=0;i<4;i++){ var sp=box(w,0.035,1.0,0.035,0,0,0,0xcfd8dc,false); sp.rotation.x=i*Math.PI/4; }
+    w.position.set(0,0.56,z); g.add(w); return w;
+  }
+  var wf=wheel(0.85), wb=wheel(-0.85);
+  function tube(x1,y1,z1,x2,y2,z2){
+    var dx=x2-x1,dy=y2-y1,dz=z2-z1;
+    var len=Math.sqrt(dx*dx+dy*dy+dz*dz);
+    var t=cyl(g,0.05,0.05,len,0,0,0,frameC,7);
+    t.position.set((x1+x2)/2,(y1+y2)/2,(z1+z2)/2);
+    t.rotation.x=Math.atan2(dz,dy)+Math.PI; // approx orientation in YZ plane
+    t.rotation.x=Math.atan2(Math.sqrt(dx*dx+dz*dz),dy);
+    if(dz<0) t.rotation.x=-t.rotation.x;
+    return t;
+  }
+  tube(0,0.56,-0.85, 0,1.35,-0.35);      // seat stay
+  tube(0,1.35,-0.35, 0,0.62,0.05);       // seat tube
+  tube(0,0.62,0.05,  0,1.42,0.68);       // down tube
+  tube(0,1.42,0.68,  0,1.35,-0.35);      // top tube
+  tube(0,1.42,0.68,  0,0.56,0.85);       // fork
+  box(g,0.42,0.12,0.55,0,1.45,-0.38,0x5d4037);                 // saddle
+  var bar=cyl(g,0.045,0.045,0.85,0,1.62,0.66,0x37474f,8); bar.rotation.z=Math.PI/2;
+  cyl(g,0.04,0.04,0.3,0,1.5,0.67,0x37474f,7);
+  sph(g,0.09,0.3,1.68,0.66,0xffd54f,false);                    // bell
+  box(g,0.55,0.42,0.5,0,1.05,1.05,0xc89b6a);                   // front basket parcel
+  var ped=cyl(g,0.16,0.16,0.1,0,0.62,0.05,0x90a4ae,12,false); ped.rotation.z=Math.PI/2;
+  g.visible=false; scene.add(g);
+  return {kind:"bicycle",group:g,wheels:[wf,wb],x:6.5,z:81.5,heading:Math.PI,
+          speed:15.5,seatY:0.72,owned:false};
+}
+function spawnVehicleAtDepot(v){
+  if(!v) return;
+  v.owned=true;
+  v.x=(v.kind==="scooter")?6.5:6.5;
+  v.z=(v.kind==="scooter")?66.5:81.5;
+  v.heading=Math.PI;
+  v.group.position.set(v.x,0,v.z);
+  v.group.rotation.y=v.heading;
+  v.group.visible=true;
+}
+function nearestVehicle(maxDist){
+  var best=null,bestD=maxDist;
+  ["scooter","bicycle"].forEach(function(k){
+    var v=vehicles[k];
+    if(v&&v.owned&&v.group.visible){
+      var d=dist2D(player.pos.x,player.pos.z,v.x,v.z);
+      if(d<bestD){ bestD=d; best=v; }
+    }
+  });
+  return best;
+}
+function mountVehicle(v){
+  G.riding=v.kind;
+  player.pos.x=v.x; player.pos.z=v.z; player.pos.y=0;
+  player.heading=v.heading; player.velY=0; player.grounded=true;
+  if(v.kind==="scooter"){ AudioSys.engineStart(); Voice.speak("Chalo chalo!",1.15,1.1); }
+  else AudioSys.bell();
+  showToast((v.kind==="scooter"?"🛵":"🚲")+" Riding!<div id='toastSub'>E = get off"+
+    (v.kind==="scooter"?" • H = horn 📣":" • H = bell 🔔")+"</div>",false,1.8);
+  updateHUD();
+}
+function dismountVehicle(){
+  var v=vehicles[G.riding]; if(!v) { G.riding=null; return; }
+  v.x=player.pos.x; v.z=player.pos.z; v.heading=player.heading;
+  v.group.position.set(v.x,0,v.z); v.group.rotation.y=v.heading;
+  // step off to the right side
+  var rx=Math.cos(player.heading), rz=-Math.sin(player.heading);
+  player.pos.x+=rx*1.5; player.pos.z+=rz*1.5;
+  collide(player.pos,0.55);
+  G.riding=null;
+  AudioSys.engineStop();
+  updateHUD();
+}
+function honk(){
+  if(G.riding==="scooter") AudioSys.horn();
+  else if(G.riding==="bicycle") AudioSys.bell();
+}
+
+// ---------- living city: traffic, pedestrians, shops, props ----------
+var traffic=[], pedestrians=[];
+function buildTraffic(){
+  var colors=[0xe53935,0x1e88e5,0xfdd835,0xffffff,0xfb8c00,0x43a047,0xec407a,0x00acc1];
+  var lanes=[
+    {axis:"z",road:-32,dir:1},{axis:"z",road:0,dir:-1},{axis:"z",road:32,dir:1},
+    {axis:"z",road:64,dir:-1},{axis:"x",road:-32,dir:-1},{axis:"x",road:0,dir:1},
+    {axis:"x",road:32,dir:-1},{axis:"x",road:-64,dir:1}
+  ];
+  lanes.forEach(function(lane,i){
+    var g=buildCar(0,0,0,colors[i%colors.length],false,true);
+    var off=lane.dir*2.6;
+    var t={group:g,axis:lane.axis,road:lane.road,dir:lane.dir,off:off,
+           pos:-80+i*22,speed:rand(8.5,13.5),honkCd:0};
+    traffic.push(t); placeTrafficCar(t);
+  });
+}
+function placeTrafficCar(t){
+  if(t.axis==="z"){
+    t.group.position.set(t.road+t.off,0,t.pos);
+    t.group.rotation.y=(t.dir>0)?0:Math.PI;
+    t.x=t.road+t.off; t.z=t.pos;
+  }else{
+    t.group.position.set(t.pos,0,t.road+t.off);
+    t.group.rotation.y=(t.dir>0)?Math.PI/2:-Math.PI/2;
+    t.x=t.pos; t.z=t.road+t.off;
+  }
+}
+function updateTraffic(dt){
+  traffic.forEach(function(t){
+    t.pos+=t.dir*t.speed*dt;
+    if(t.pos>104) t.pos=-104;
+    if(t.pos<-104) t.pos=104;
+    placeTrafficCar(t);
+    if(t.honkCd>0) t.honkCd-=dt;
+    if(G.state!=="menu"&&t.honkCd<=0){
+      var d=dist2D(player.pos.x,player.pos.z,t.x,t.z);
+      if(d<8){ AudioSys.horn(); t.honkCd=rand(3,6); }
+      if(d<2.7&&G.hitCd<=0){
+        // gentle bump: push player aside, no gore
+        var dx=player.pos.x-t.x, dz=player.pos.z-t.z;
+        var len=Math.sqrt(dx*dx+dz*dz)||1;
+        player.pos.x+=dx/len*2.2; player.pos.z+=dz/len*2.2;
+        collide(player.pos,0.55);
+        G.shake=Math.max(G.shake,0.4); G.hitCd=1.2;
+        AudioSys.thud();
+        showToast("🚗 Oops! Watch the traffic!",true,1.4);
+        Voice.speak("Arre sambhal ke!",1.2,1.1);
+      }
+    }
+  });
+  if(G.hitCd>0) G.hitCd-=dt;
+}
+function buildPedestrians(){
+  var shirts=[0xec407a,0x1e88e5,0x43a047,0xfb8c00,0x8e24aa,0x00acc1,0xfdd835,0xe53935,0x5e35b1,0x00897b];
+  for(var i=0;i<10;i++){
+    var v=NPC_VARIANTS[i%NPC_VARIANTS.length];
+    var mesh=buildPerson({skin:v.skin,shirt:shirts[i],pants:v.pants,
+      hair:v.hair,hairStyle:v.hairStyle,shoes:0xffffff});
+    scene.add(mesh.group);
+    var axis=(i%2===0)?"z":"x";
+    var road=ROADS[i%ROADS.length];
+    var side=(i%4<2)?6.9:-6.9;
+    pedestrians.push({mesh:mesh,axis:axis,road:road,side:side,
+      pos:rand(-84,84),dir:(i%2===0)?1:-1,speed:rand(2.2,3.4),phase:rand(0,6)});
+  }
+}
+function updatePedestrians(dt){
+  pedestrians.forEach(function(p){
+    p.pos+=p.dir*p.speed*dt;
+    if(p.pos>90){ p.pos=90; p.dir=-1; }
+    if(p.pos<-90){ p.pos=-90; p.dir=1; }
+    var x,z,heading;
+    if(p.axis==="z"){ x=p.road+p.side; z=p.pos; heading=(p.dir>0)?0:Math.PI; }
+    else{ x=p.pos; z=p.road+p.side; heading=(p.dir>0)?Math.PI/2:-Math.PI/2; }
+    p.mesh.group.position.set(x,Math.abs(Math.sin(p.phase))*0.06,z);
+    p.mesh.group.rotation.y=heading;
+    p.phase+=dt*7.5;
+    var sw=Math.sin(p.phase)*0.55;
+    p.mesh.legL.rotation.x=sw; p.mesh.legR.rotation.x=-sw;
+    p.mesh.armL.rotation.x=-sw*0.8; p.mesh.armR.rotation.x=sw*0.8;
+  });
+}
+function buildShopRow(){
+  var shops=[
+    {name:"☕ CHAI DHABA",color:0xef6c00,wall:0xffe0b2},
+    {name:"📱 MOBILE SHOP",color:0x1565c0,wall:0xd7ecfa},
+    {name:"🛒 GROCERY STORE",color:0x2e7d32,wall:0xd9f2d0},
+    {name:"🍞 BAKERY",color:0xad1457,wall:0xfce4ec},
+    {name:"💊 PHARMACY",color:0x00838f,wall:0xe0f2f1}
+  ];
+  shops.forEach(function(s,i){
+    var x=-48+i*24, z=-88;
+    var g=new THREE.Group();
+    box(g,14,7,10,0,3.5,0,s.wall);
+    box(g,14.6,0.7,10.6,0,7.3,0,s.color);
+    var awning=box(g,13,0.18,3.4,0,3.6,6.2,s.color);
+    awning.rotation.x=0.32;
+    box(g,3.4,3.4,0.2,-3.4,1.7,5.06,0x9fd4ef,false);       // glass front
+    box(g,3.4,3.4,0.2, 3.4,1.7,5.06,0x9fd4ef,false);
+    box(g,2.0,3.6,0.22,0,1.8,5.06,0x5d4037);                // door
+    var tex=canvasTexture(640,130,function(c,w,h){
+      c.fillStyle="#263238"; c.fillRect(0,0,w,h);
+      c.strokeStyle="#ffd54f"; c.lineWidth=8; c.strokeRect(5,5,w-10,h-10);
+      c.fillStyle="#ffd54f"; c.textAlign="center"; c.font="900 58px Arial";
+      c.fillText(s.name,w/2,86);
+    });
+    var sign=new THREE.Mesh(new THREE.PlaneGeometry(12.5,2.55),
+      new THREE.MeshBasicMaterial({map:tex}));
+    sign.position.set(0,5.9,5.12); g.add(sign);
+    // crates + barrels outside
+    box(g,1.1,1.1,1.1,-5.6,0.55,6.4,0xc89b6a);
+    box(g,0.9,0.9,0.9,-5.6,1.55,6.4,0xd9b380);
+    cyl(g,0.55,0.55,1.2,5.8,0.6,6.4,s.color,12);
+    g.position.set(x,0,z); scene.add(g);
+    addCollider(x,z,7.2,5.2,8);
+  });
+  // billboards
+  [[88,-40,-Math.PI/2,"📦 PANIC PARCEL","Fast Delivery — 3 Minutes!","#e65100"],
+   [-88,40,Math.PI/2,"🎮 MAHAR GAMES","Play • Deliver • Earn • Shop!","#1565c0"],
+   [40,88,Math.PI,"🛵 SCOOTER SALE","Deliver parcels, buy your ride!","#2e7d32"]].forEach(function(b){
+    var g=new THREE.Group();
+    cyl(g,0.22,0.3,7,-3.4,3.5,0,0x546e7a,8);
+    cyl(g,0.22,0.3,7, 3.4,3.5,0,0x546e7a,8);
+    var tex=canvasTexture(720,300,function(c,w,h){
+      c.fillStyle=b[5]; c.fillRect(0,0,w,h);
+      c.strokeStyle="#ffffff"; c.lineWidth=12; c.strokeRect(8,8,w-16,h-16);
+      c.fillStyle="#ffffff"; c.textAlign="center";
+      c.font="900 74px Arial"; c.fillText(b[3],w/2,128);
+      c.font="800 46px Arial"; c.fillStyle="#fff9c4"; c.fillText(b[4],w/2,215);
+    });
+    var board=new THREE.Mesh(new THREE.PlaneGeometry(15,6.25),
+      new THREE.MeshBasicMaterial({map:tex,side:THREE.DoubleSide}));
+    board.position.y=9.4; g.add(board);
+    box(g,15.4,6.6,0.25,0,9.4,-0.18,0x37474f);
+    g.position.set(b[0],0,b[1]); g.rotation.y=b[2]; scene.add(g);
+  });
+  // benches + dustbins along sidewalks
+  var spots=[[-6.9,-40],[6.9,16],[-38.9,6.9],[25.1,-6.9],[57.1,40],[-6.9,56],[70.9,-24],[-57.1,-16]];
+  spots.forEach(function(s,i){
+    var g=new THREE.Group();
+    box(g,2.4,0.16,0.7,0,0.62,0,0x8d6e63);
+    var back=box(g,2.4,0.7,0.14,0,1.15,-0.34,0x795548); back.rotation.x=-0.15;
+    box(g,0.16,0.62,0.6,-1.0,0.31,0,0x455a64);
+    box(g,0.16,0.62,0.6, 1.0,0.31,0,0x455a64);
+    g.position.set(s[0],0,s[1]); g.rotation.y=(i%2)*Math.PI/2; scene.add(g);
+    cyl(scene,0.42,0.36,1.0,s[0]+1.9,0.5,s[1]+0.4,0x2e7d32,12);
+  });
+  // flags near depot + mosque
+  [[2,60,0xe53935],[2,88,0x43a047],[-44,-44,0xffb300]].forEach(function(f){
+    cyl(scene,0.07,0.09,7.5,f[0],3.75,f[1],0x90a4ae,8);
+    var flag=plane(scene,2.2,1.3,f[0]+1.15,6.7,f[1],f[2],0,0);
+    flag.material.side=THREE.DoubleSide;
+  });
+}
+function buildV2World(){
+  vehicles.scooter=buildScooter();
+  vehicles.bicycle=buildBicycle();
+  if(owns("scooter")) spawnVehicleAtDepot(vehicles.scooter);
+  if(owns("bicycle")) spawnVehicleAtDepot(vehicles.bicycle);
+  buildTraffic();
+  buildPedestrians();
+  buildShopRow();
+}
+function applySaveVisuals(){
+  equipCap(SAVE.cap||"red");
+  if(owns("shoes")&&player.mesh&&player.mesh.shoeMeshes){
+    player.mesh.shoeMeshes.forEach(function(m){ m.material=mat(0xff6d00); });
+  }
+  $("voiceBtn").textContent=SAVE.voice?"🗣️":"🤐";
+}
+
+// ============================================================
 //  GAME STATE + UI
 // ============================================================
 var $=function(id){return document.getElementById(id);};
@@ -1006,7 +1610,9 @@ var G={
   target:null, carrying:false, receiptOpen:false,
   stamina:100, staminaLock:false, staminaDelay:0,
   wrongCooldown:0, deliverTimer:0, successApplied:false,
-  blastTimer:0, shake:0, toastTimer:0, lastTickSec:-1, elapsed:0
+  blastTimer:0, shake:0, toastTimer:0, lastTickSec:-1, elapsed:0,
+  shopOpen:false, riding:null, boostTimer:0, payPopTimer:0,
+  pickupDist:0, warned30:false, hitCd:0, birdTimer:5
 };
 var isTouch=("ontouchstart" in window)||(navigator.maxTouchPoints>0);
 if(isTouch) document.body.classList.add("touch");
@@ -1029,6 +1635,12 @@ function updateHUD(){
   var bar=$("staminaBar");
   bar.style.width=G.stamina+"%";
   bar.className=G.stamina<30?"low":"";
+  $("wallet").textContent=fmtRs(walletShown);
+  $("menuWallet").textContent="💵 Wallet: "+fmtRs(SAVE.wallet);
+  var dh=$("drinkHud");
+  if(SAVE.drinks>0){ dh.classList.remove("hidden"); $("drinkCount").textContent=SAVE.drinks; }
+  else dh.classList.add("hidden");
+  document.body.classList.toggle("riding",!!G.riding);
   var obj=$("objective");
   if(G.state==="idle"){ obj.textContent="📦 Go to the DEPOT and pick up a parcel!"; obj.classList.remove("hidden"); }
   else if(G.state==="carrying"){ obj.textContent="🏃 Deliver it! Check the receipt (F) — match name AND number!"; obj.classList.remove("hidden"); }
@@ -1076,6 +1688,11 @@ function resetRun(){
   player.velY=0; player.heading=Math.PI/2; player.slipTimer=0;
   player.mesh.group.rotation.set(0,player.heading,0);
   player.parcelMesh.visible=false;
+  if(G.riding){ var rv=vehicles[G.riding];
+    if(rv){ rv.x=player.pos.x; rv.z=player.pos.z; rv.heading=player.heading;
+      rv.group.position.set(rv.x,0,rv.z); rv.group.rotation.y=rv.heading; }
+    G.riding=null; AudioSys.engineStop(); }
+  G.boostTimer=0;
   if(npc.mesh){ scene.remove(npc.mesh.group); npc.mesh=null; npc.active=false; }
   peels.forEach(function(p){ placePeel(p,true); });
   camYaw=-2.25; camPitch=0.4; camDist=13.5;
@@ -1088,24 +1705,30 @@ function pickTarget(){
 }
 function doPickup(){
   pickTarget();
-  G.carrying=true; G.state="carrying"; G.timeLeft=180; G.lastTickSec=-1;
+  G.carrying=true; G.state="carrying";
+  G.timeLeft=180+(owns("backpack")?30:0); G.lastTickSec=-1; G.warned30=false;
+  G.pickupDist=dist2D(depot.doorX,depot.doorZ,G.target.doorX,G.target.doorZ);
   G.receiptOpen=true;
   player.parcelMesh.visible=true;
   AudioSys.pickup();
+  Voice.speak("Parcel mil gaya! Jaldi deliver karo!",1.1,1.1);
   showToast("📦 PARCEL PICKED UP!<div id='toastSub'>"+G.target.name+" • House #"+G.target.number+" • Area "+G.target.area+"</div>",false,2.6);
   updateHUD(); updateReceipt();
 }
 function doWrongHouse(house){
   G.wrongCooldown=1.2;
   G.timeLeft=Math.max(0.01,G.timeLeft-5);
+  addMoney(-20);
   AudioSys.wrong();
-  showToast("❌ WRONG HOUSE!<div id='toastSub'>This is "+house.name+" #"+house.number+" — check the receipt! (-5s)</div>",true,2.4);
+  Voice.speak("Wrong house!",0.9,1.05);
+  showToast("❌ WRONG HOUSE!<div id='toastSub'>This is "+house.name+" #"+house.number+" — check the receipt! (-5s, -Rs 20 fine)</div>",true,2.4);
   G.shake=Math.max(G.shake,0.25);
   if(G.timeLeft<=0.02) startBlast();
 }
 function doDoorbell(){
   G.state="delivering"; G.deliverTimer=0; G.successApplied=false;
   AudioSys.doorbell();
+  Voice.speak("Parcel aa gaya!",1.35,1.05);
   spawnNPC(G.target);
   updateHUD(); updateReceipt();
 }
@@ -1114,16 +1737,26 @@ function applySuccess(){
   G.deliveries++;
   var bonus=Math.ceil(G.timeLeft);
   G.score+=100+bonus;
+  // ----- payment: base + distance bonus + time bonus -----
+  var distBonus=Math.min(180,Math.round(G.pickupDist*1.2));
+  var timeBonus=Math.min(120,Math.round(G.timeLeft*0.8));
+  var pay=220+distBonus+timeBonus;
+  addMoney(pay);
   G.carrying=false; G.state="idle";
   player.parcelMesh.visible=false;
-  AudioSys.success();
-  showToast("🎉 DELIVERY SUCCESSFUL!<div id='toastSub'>+100 &nbsp;•&nbsp; time bonus +"+bonus+" &nbsp;•&nbsp; back to the depot!</div>",false,3);
+  AudioSys.success(); AudioSys.cash(); AudioSys.happy();
+  Voice.speak("Shukriya! Delivery successful!",1.35,1.05);
+  showPayPopup(pay);
+  showToast("🎉 DELIVERY SUCCESSFUL!<div id='toastSub'>+"+fmtRs(pay)+" (base 220 + distance "+distBonus+
+    " + time "+timeBonus+") &nbsp;•&nbsp; back to the depot!</div>",false,3.2);
   updateHUD(); updateReceipt();
 }
 function startBlast(){
   if(G.state==="blast"||G.state==="over") return;
   G.state="blast"; G.blastTimer=0; G.shake=1.6;
+  if(G.riding){ G.riding=null; AudioSys.engineStop(); }
   AudioSys.blast();
+  Voice.speak("Oh no! Time khatam ho gaya!",0.95,1.05);
   spawnBlast(player.pos.x,player.pos.z);
   player.mesh.group.rotation.x=-Math.PI/2.3;
   setPrompt(null);
@@ -1136,9 +1769,11 @@ function showGameOver(){
     best=parseInt(localStorage.getItem("panicParcelBest")||"0",10);
     if(G.score>best){ best=G.score; localStorage.setItem("panicParcelBest",String(best)); }
   }catch(e){}
+  if(G.score>SAVE.best){ SAVE.best=G.score; saveGame(); }
   $("finalStats").innerHTML=
     "📦 Deliveries completed: <span class='gold'>"+G.deliveries+"</span><br>"+
     "⭐ Final score: <span class='gold'>"+G.score+"</span><br>"+
+    "💵 Wallet: <span class='gold'>"+fmtRs(SAVE.wallet)+"</span> (shopping ke liye bacha liya!)<br>"+
     "🏆 Best score: <span class='gold'>"+best+"</span>";
   $("gameOver").classList.remove("hidden");
 }
@@ -1151,8 +1786,17 @@ function nearestHouseDoor(maxDist){
   return best;
 }
 function interact(){
-  if(G.paused) return;
+  if(G.paused||G.shopOpen) return;
   AudioSys.init();
+  // ----- vehicle mount / dismount -----
+  if(G.riding){
+    if(G.state==="idle"&&dist2D(player.pos.x,player.pos.z,depot.doorX,depot.doorZ)<5.2){
+      doPickup(); return;                       // drive-through pickup
+    }
+    dismountVehicle(); return;
+  }
+  var veh=nearestVehicle(3.4);
+  if(veh&&(G.state==="idle"||G.state==="carrying")){ mountVehicle(veh); return; }
   if(G.state==="idle"){
     if(dist2D(player.pos.x,player.pos.z,depot.doorX,depot.doorZ)<4.6){ doPickup(); return; }
     var h0=nearestHouseDoor(3.6);
@@ -1173,6 +1817,13 @@ function togglePause(force){
 function toggleMute(){
   AudioSys.muted=!AudioSys.muted;
   $("muteBtn").textContent=AudioSys.muted?"🔇":"🔊";
+  if(AudioSys.muted){ try{ if("speechSynthesis" in window) window.speechSynthesis.cancel(); }catch(e){} }
+}
+function toggleVoice(){
+  SAVE.voice=!SAVE.voice; saveGame();
+  $("voiceBtn").textContent=SAVE.voice?"🗣️":"🤐";
+  if(SAVE.voice) Voice.speak("Voice on!",1.15,1.05);
+  else{ try{ if("speechSynthesis" in window) window.speechSynthesis.cancel(); }catch(e){} }
 }
 
 // ============================================================
@@ -1188,14 +1839,18 @@ window.addEventListener("keydown",function(ev){
   if(k==="e") interact();
   else if(k==="f"){ G.receiptOpen=!G.receiptOpen; updateReceipt(); }
   else if(k==="m") toggleMute();
-  else if(k==="p"||k==="escape") togglePause();
+  else if(k==="v") toggleVoice();
+  else if(k==="b"){ if(G.shopOpen) closeShop(); else openShop(); }
+  else if(k==="h") honk();
+  else if(k==="q") useDrink();
+  else if(k==="p"||k==="escape"){ if(G.shopOpen) closeShop(); else togglePause(); }
   else if(k===" "){ tryJump(); }
   else if(k==="enter"&&G.state==="menu") startGame();
 });
 window.addEventListener("keyup",function(ev){ keys[ev.key.toLowerCase()]=false; });
 function tryJump(){
   if(G.paused||G.state==="menu"||G.state==="over"||G.state==="blast") return;
-  if(player.grounded&&player.slipTimer<=0){
+  if(player.grounded&&player.slipTimer<=0&&!G.riding){
     player.velY=8.6; player.grounded=false; AudioSys.jump();
   }
 }
@@ -1226,6 +1881,11 @@ $("resumeBtn").addEventListener("click",function(){ togglePause(false); });
 $("restartBtn1").addEventListener("click",startGame);
 $("restartBtn2").addEventListener("click",startGame);
 $("muteBtn").addEventListener("click",function(){ AudioSys.init(); toggleMute(); });
+$("voiceBtn").addEventListener("click",function(){ AudioSys.init(); toggleVoice(); });
+$("shopBtn").addEventListener("click",function(){ openShop(); });
+$("menuShopBtn").addEventListener("click",function(){ openShop(); });
+$("pauseShopBtn").addEventListener("click",function(){ openShop(); });
+$("shopCloseBtn").addEventListener("click",function(){ closeShop(); });
 // mobile joystick + buttons
 (function(){
   var base=$("joyBase"), knob=$("joyKnob"), joyId=null;
@@ -1261,6 +1921,8 @@ $("muteBtn").addEventListener("click",function(){ AudioSys.init(); toggleMute();
   bindBtn("btnJump",function(){ tryJump(); });
   bindBtn("btnReceipt",function(){ G.receiptOpen=!G.receiptOpen; updateReceipt(); });
   bindBtn("btnSprint",function(){ touchSprint=true; },function(){ touchSprint=false; });
+  bindBtn("btnDrink",function(){ useDrink(); });
+  bindBtn("btnHorn",function(){ honk(); });
 })();
 
 // ============================================================
@@ -1315,11 +1977,36 @@ function update(dt){
   }
   updateNPC(dt);
   updateBlast(dt);
+  updateTraffic(dt);
+  updatePedestrians(dt);
+  // wallet count-up animation
+  if(Math.abs(walletShown-SAVE.wallet)>0.6){
+    walletShown+=(SAVE.wallet-walletShown)*Math.min(1,dt*7);
+    $("wallet").textContent=fmtRs(walletShown);
+  }else if(walletShown!==SAVE.wallet){
+    walletShown=SAVE.wallet; $("wallet").textContent=fmtRs(walletShown);
+  }
+  if(G.payPopTimer>0){ G.payPopTimer-=dt; if(G.payPopTimer<=0) $("payPop").className=""; }
+  if(G.boostTimer>0) G.boostTimer-=dt;
+  // occasional birdsong ambience
+  G.birdTimer-=dt;
+  if(G.birdTimer<=0){ G.birdTimer=rand(6,15); if(G.state!=="menu") AudioSys.bird(); }
+  // GPS arrow
+  var gpsEl=$("gps");
+  if(owns("gps")&&G.state==="carrying"&&G.target){
+    gpsEl.classList.remove("hidden");
+    var gdx=G.target.doorX-player.pos.x, gdz=G.target.doorZ-player.pos.z;
+    var gdist=Math.sqrt(gdx*gdx+gdz*gdz);
+    var bearing=Math.atan2(gdx,gdz);              // world heading to target
+    var rel=bearing-(camYaw+Math.PI);             // relative to camera view
+    $("gpsArrow").style.transform="rotate("+(-rel*180/Math.PI)+"deg)";
+    $("gpsText").textContent=Math.round(gdist)+" m • "+G.target.name+" #"+G.target.number;
+  }else gpsEl.classList.add("hidden");
   if(G.toastTimer>0){
     G.toastTimer-=dt;
     if(G.toastTimer<=0) $("toast").className="";
   }
-  if(G.paused) return;
+  if(G.paused||G.shopOpen) return;
 
   if(G.state==="menu"){
     // slow cinematic orbit over the city
@@ -1349,11 +2036,11 @@ function update(dt){
     if(il>1){ ix/=il; iz/=il; }
   }
   var moving=(Math.abs(ix)>0.08||Math.abs(iz)>0.08);
-  var wantSprint=(keys["shift"]||touchSprint)&&moving;
+  var wantSprint=(keys["shift"]||touchSprint)&&moving&&!G.riding;
   var sprinting=false;
   if(wantSprint&&!G.staminaLock&&G.stamina>0){
     sprinting=true;
-    G.stamina=Math.max(0,G.stamina-27*dt);
+    G.stamina=Math.max(0,G.stamina-(owns("shoes")?18:27)*dt);
     G.staminaDelay=0.7;
     if(G.stamina<=0) G.staminaLock=true;
   }else{
@@ -1361,7 +2048,9 @@ function update(dt){
     else G.stamina=Math.min(100,G.stamina+19*dt);
     if(G.staminaLock&&G.stamina>=32) G.staminaLock=false;
   }
-  var speed=sprinting?13.5:7.2;
+  var speed;
+  if(G.riding) speed=vehicles[G.riding].speed*((keys["shift"]||touchSprint)?1.22:1);
+  else speed=(sprinting?(owns("shoes")?16.9:13.5):7.2)*(G.boostTimer>0?1.35:1);
   var fx=-Math.sin(camYaw), fz=-Math.cos(camYaw);       // camera forward (XZ)
   var rx=-fz, rz=fx;                                    // camera right (XZ)
   var mx=fx*iz+rx*ix, mz=fz*iz+rz*ix;
@@ -1371,14 +2060,14 @@ function update(dt){
     var mag=clamp(Math.sqrt(ix*ix+iz*iz),0,1);
     player.pos.x+=mx*speed*mag*dt;
     player.pos.z+=mz*speed*mag*dt;
-    player.heading=angleLerp(player.heading,Math.atan2(mx,mz),clamp(dt*11,0,1));
+    player.heading=angleLerp(player.heading,Math.atan2(mx,mz),clamp(dt*(G.riding?4.5:11),0,1));
     player.speedNow=speed*mag;
-    if(player.grounded){
+    if(player.grounded&&!G.riding){
       player.stepTimer-=dt*(sprinting?1.7:1);
       if(player.stepTimer<=0){ player.stepTimer=0.34; AudioSys.step(); }
     }
   }else player.speedNow=0;
-  collide(player.pos,0.55);
+  collide(player.pos,G.riding?0.95:0.55);
 
   // gravity / jump
   if(!player.grounded||player.pos.y>0){
@@ -1387,7 +2076,7 @@ function update(dt){
     if(player.pos.y<=0){ player.pos.y=0; player.velY=0; player.grounded=true; }
   }
   // banana peel slip
-  if(playing&&player.grounded&&player.slipTimer<=0){
+  if(playing&&player.grounded&&player.slipTimer<=0&&!G.riding){
     for(var i=0;i<peels.length;i++){
       var p=peels[i];
       if(p.active&&dist2D(player.pos.x,player.pos.z,p.x,p.z)<0.95){
@@ -1402,7 +2091,17 @@ function update(dt){
   }
   if(player.slipTimer>0) player.slipTimer-=dt;
   animatePlayer(dt,player.speedNow);
-  player.mesh.group.position.copy(player.pos);
+  if(G.riding){
+    var veh2=vehicles[G.riding];
+    veh2.x=player.pos.x; veh2.z=player.pos.z; veh2.heading=player.heading;
+    veh2.group.position.set(veh2.x,0,veh2.z);
+    veh2.group.rotation.y=player.heading;
+    veh2.wheels.forEach(function(w){ w.rotation.x+=player.speedNow*dt/0.36; });
+    if(G.riding==="scooter") AudioSys.engineSet(clamp(player.speedNow/30,0,1));
+    player.mesh.group.position.set(player.pos.x,veh2.seatY,player.pos.z);
+  }else{
+    player.mesh.group.position.copy(player.pos);
+  }
   if(G.state!=="blast"&&G.state!=="over"){
     player.mesh.group.rotation.y=player.heading;
   }
@@ -1411,6 +2110,7 @@ function update(dt){
   if(G.state==="carrying"){
     G.timeLeft-=dt;
     var sec=Math.ceil(G.timeLeft);
+    if(sec<=30&&!G.warned30){ G.warned30=true; Voice.speak("Jaldi karo! Sirf tees second!",1.05,1.15); }
     if(sec<=10&&sec>0&&sec!==G.lastTickSec){ G.lastTickSec=sec; AudioSys.tick(); }
     if(G.timeLeft<=0){ G.timeLeft=0; startBlast(); }
   }
@@ -1421,7 +2121,14 @@ function update(dt){
   }
   // ----- prompts -----
   if(playing){
-    if(G.state==="idle"&&dist2D(player.pos.x,player.pos.z,depot.doorX,depot.doorZ)<4.6){
+    var nearVeh=G.riding?null:nearestVehicle(3.4);
+    if(G.riding&&G.state==="carrying"&&nearestHouseDoor(4.2)){
+      setPrompt("Press <span class=\"key\">E</span> to get off, then ring the doorbell 🔔");
+    }else if(G.riding){
+      setPrompt((G.riding==="scooter"?"🛵":"🚲")+" Press <span class=\"key\">E</span> to get off");
+    }else if(nearVeh){
+      setPrompt("Press <span class=\"key\">E</span> to Ride "+(nearVeh.kind==="scooter"?"🛵 Scooter":"🚲 Bicycle"));
+    }else if(G.state==="idle"&&dist2D(player.pos.x,player.pos.z,depot.doorX,depot.doorZ)<4.6){
       setPrompt("Press <span class=\"key\">E</span> to Pick Up Parcel 📦");
     }else{
       var h=nearestHouseDoor(3.6);
@@ -1437,6 +2144,15 @@ function update(dt){
 
 function animatePlayer(dt,speed){
   var m=player.mesh;
+  if(G.riding){
+    m.group.rotation.x=0; m.group.rotation.z=0;
+    m.legL.rotation.x=-1.25; m.legR.rotation.x=-1.25;      // seated legs
+    m.armL.rotation.x=-0.95; m.armR.rotation.x=-0.95;      // hands on handlebar
+    m.armL.rotation.z=0.35; m.armR.rotation.z=-0.35;
+    m.head.rotation.y=Math.sin(G.elapsed*0.8)*0.12;
+    m.group.position.y=vehicles[G.riding].seatY+Math.sin(G.elapsed*22)*0.012*(speed>1?1:0);
+    return;
+  }
   if(player.slipTimer>0){
     var t=1.05-player.slipTimer;
     m.group.rotation.x=-Math.sin(clamp(t/1.05,0,1)*Math.PI)*1.25;
@@ -1537,6 +2253,8 @@ buildDepot();
 buildBackdrop();
 buildPlayer();
 buildPeels();
+buildV2World();
+applySaveVisuals();
 updateHUD(); updateReceipt();
 
 var clock=new THREE.Clock();
@@ -1550,12 +2268,27 @@ animate();
 
 // debug / test hooks (also handy in the browser console)
 window.PP={G:G,houses:houses,player:player,depot:depot,peels:peels,
-           startGame:startGame,interact:interact,update:update};
+           startGame:startGame,interact:interact,update:update,
+           SAVE:SAVE,vehicles:vehicles,traffic:traffic,pedestrians:pedestrians,
+           openShop:openShop,closeShop:closeShop,buyItem:buyItem};
 
 // ---------- self-test mode: ?selftest=1 ----------
 (function(){
   var params=new URLSearchParams(window.location.search);
   if(params.has("autostart")){ startGame(); }
+  if(params.get("shot")==="shop"){ startGame(); addMoney(1500); openShop(); }
+  if(params.get("shot")==="ride"){
+    startGame(); addMoney(3000); buyItem("scooter"); closeShop();
+    player.pos.set(vehicles.scooter.x+1,0,vehicles.scooter.z);
+    interact();
+    player.pos.set(0,0,-14); player.heading=Math.PI; camYaw=0.22; camPitch=0.34; camDist=11; camEffDist=11;
+    for(var si=0;si<6;si++) update(0.05);
+  }
+  if(params.get("shot")==="city"){
+    startGame();
+    player.pos.set(-6,0,-52); player.heading=Math.PI; camYaw=0.7; camPitch=0.34; camDist=16;
+    for(var sj=0;sj<20;sj++) update(0.1);
+  }
   if(!params.has("selftest")) return;
   var out=[],fails=0;
   function check(name,cond){
@@ -1563,6 +2296,13 @@ window.PP={G:G,houses:houses,player:player,depot:depot,peels:peels,
     if(!cond) fails++;
   }
   try{
+    // deterministic economy for tests
+    try{ localStorage.removeItem(SAVE_KEY); }catch(e){}
+    SAVE.wallet=500; SAVE.owned={}; SAVE.drinks=0; SAVE.cap="red";
+    walletShown=500;
+    ["scooter","bicycle"].forEach(function(k){
+      if(vehicles[k]){ vehicles[k].owned=false; vehicles[k].group.visible=false; }});
+    equipCap("red");
     check("houses>=50 ("+houses.length+")",houses.length>=50);
     var nums={},areas={},names={},dupName=false,uniqueNums=true;
     houses.forEach(function(h){
@@ -1593,6 +2333,40 @@ window.PP={G:G,houses:houses,player:player,depot:depot,peels:peels,
     check("doorbell -> delivering + NPC",G.state==="delivering"&&npc.active);
     for(var s=0;s<40;s++) update(0.1);
     check("delivery success counted",G.deliveries===1&&G.score>0&&!G.carrying&&G.state==="idle");
+    check("delivery paid money (wallet="+SAVE.wallet+")",SAVE.wallet>500);
+    // ----- shop -----
+    openShop();
+    check("shop opens + pauses",G.shopOpen&&!$("shop").classList.contains("hidden"));
+    var wBefore=SAVE.wallet;
+    check("buy drink deducts",buyItem("drink")&&SAVE.wallet===wBefore-100&&SAVE.drinks===1);
+    check("cant afford scooter yet",buyItem("scooter")===false&&!owns("scooter"));
+    addMoney(2000);
+    var w2=SAVE.wallet;
+    check("buy scooter",buyItem("scooter")&&SAVE.wallet===w2-1800&&owns("scooter")&&
+          vehicles.scooter.group.visible);
+    closeShop();
+    check("shop closes",!G.shopOpen);
+    // ----- mount / ride / dismount -----
+    player.pos.set(vehicles.scooter.x+1,0,vehicles.scooter.z);
+    interact();
+    check("mount scooter",G.riding==="scooter");
+    keys["w"]=true;
+    for(var s4=0;s4<10;s4++) update(0.1);
+    keys["w"]=false;
+    check("scooter speed > sprint ("+player.speedNow.toFixed(1)+")",player.speedNow>13.5);
+    interact();
+    check("dismount scooter",!G.riding);
+    // ----- GPS + voice guard -----
+    addMoney(1000); buyItem("gps");
+    check("buy gps",owns("gps"));
+    var ttsOk=true;
+    try{ Voice.speak("test",1,1); }catch(e){ ttsOk=false; }
+    check("voice guarded no crash",ttsOk);
+    check("traffic present",traffic.length>=6);
+    var carPos0=traffic[0].pos;
+    update(0.5);
+    check("traffic moving",traffic[0].pos!==carPos0);
+    check("pedestrians present",pedestrians.length>=8);
     // banana slip
     var peel=peels[0];
     peel.active=true; peel.x=player.pos.x; peel.z=player.pos.z;
@@ -1605,6 +2379,8 @@ window.PP={G:G,houses:houses,player:player,depot:depot,peels:peels,
     player.pos.set(depot.doorX-1,0,depot.doorZ);
     interact();
     check("second pickup",G.state==="carrying");
+    update(0.05);
+    check("gps arrow visible",!$("gps").classList.contains("hidden"));
     G.timeLeft=0.05;
     update(0.1);
     check("timer zero -> blast",G.state==="blast");
