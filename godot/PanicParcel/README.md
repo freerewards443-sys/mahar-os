@@ -31,11 +31,16 @@ Saare sounds synthesized WAV hain (`tools/gen_sounds.py`) — doorbell,
 cash, horn, engine, success, blast, birds.
 
 ## Assets / Credits
-- **Characters:** Kenney "Mini Characters" 2.0 — CC0
-  (https://kenney.nl/assets/mini-characters). Courier = character-worker,
-  NPCs = male/female variants. Clips: idle, walk, sprint, jump, fall,
-  sit, drive, emote-yes, holding-both, die, pick-up…
+- **Courier (v3.1):** Mixamo character **"Remy"** + Mixamo animations
+  (idle, walk, run, jump, fall, slip = Stumble Backwards, wave, cheer,
+  sit), merged/optimized into `assets/mixamo/remy_courier.glb` via
+  Blender (`tools/merge_remy.py`). Details: `assets/mixamo/CREDITS.md`
+- **NPCs/pedestrians:** Kenney "Mini Characters" 2.0 — CC0
+  (https://kenney.nl/assets/mini-characters).
   License file + details: `assets/characters/CREDITS.md`
+- **Parcel box:** Kenney "Furniture Kit" cardboardBoxClosed — CC0.
+- **Traffic cars:** Kenney "Car Kit" sedan/taxi/hatchback — CC0.
+  License files in `assets/kenney/`.
 - **City:** `assets/city.glb` — hum ne khud generate kiya
   (`tools/gen_city.py`), 64 ghar, areas 32-A/B/C/D, masjid, dukaanain,
   roads, trees, cars. House data: `assets/houses.json`

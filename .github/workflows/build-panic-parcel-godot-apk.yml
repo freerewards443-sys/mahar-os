@@ -98,9 +98,9 @@ jobs:
       - name: Upload APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: panic-parcel-android-3
-          name: "Panic Parcel Android 3.0 (Godot)"
+          tag_name: panic-parcel-android-4
+          name: "Panic Parcel Android 3.1 (Godot)"
           body: |
-            versionCode: 3
-            Panic Parcel v3.0 — rebuilt in Godot 4 like a real 3D game: rigged animated courier character (idle/walk/run/jump), single city.glb model with 64 houses in areas 32-A/B/C/D, depot pickup, receipt, doorbell + customer NPC, 3-minute timer, banana slips, city blast, delivery earnings (Rs wallet), SHOP with rideable scooter/bicycle/shoes/backpack/GPS/energy drink/caps, voice lines, living city traffic + pedestrians. Fully offline. Installs over v2.0.
+            versionCode: 4
+            Panic Parcel v3.1 — Godot 4: real Mixamo courier character "Remy" with Mixamo animations (idle/walk/run/jump/fall/slip/wave/cheer/sit), Kenney parcel box + traffic cars, single city.glb model with 64 houses in areas 32-A/B/C/D, depot pickup, receipt, doorbell + customer NPC, 3-minute timer, banana slips, city blast, delivery earnings (Rs wallet), SHOP with rideable scooter/bicycle/shoes/backpack/GPS/energy drink/caps, voice lines, living city traffic + pedestrians. Fully offline. Installs over v3.0.
           files: PanicParcel.apk

@@ -8,8 +8,13 @@ extends Node3D
 const CITY_PATH := "res://assets/city.glb"
 const HOUSES_PATH := "res://assets/houses.json"
 const CHAR_DIR := "res://assets/characters/"
-# Preferred courier file; falls back to first .glb in CHAR_DIR.
-const COURIER_FILE := "character-worker.glb"
+# Courier = real Mixamo character "Remy" + Mixamo animations, merged/optimized
+# into one GLB by tools/merge_remy.py (Blender). NPCs/pedestrians stay Kenney.
+const COURIER_PATH := "res://assets/mixamo/remy_courier.glb"
+const COURIER_FILE := "character-worker.glb" # Kenney fallback / NPC exclusion
+const PARCEL_PATH := "res://assets/kenney/furniture/parcel-box.glb"
+const CAR_PATHS := ["res://assets/kenney/car-sedan.glb",
+	"res://assets/kenney/car-taxi.glb", "res://assets/kenney/car-hatchback.glb"]
 
 const WALK_SPEED := 5.0
 const RUN_SPEED := 8.5
@@ -43,6 +48,7 @@ var stamina := 100.0
 var stamina_locked := false
 var boost_left := 0.0
 var slip_left := 0.0
+var cheer_left := 0.0
 var shop_open := false
 var paused_game := false
 var muted := false
@@ -62,7 +68,7 @@ var camera: Camera3D
 var cam_yaw_angle := 0.0
 var cam_pitch_angle := -0.42
 var player_facing := 0.0
-var parcel_in_hands: MeshInstance3D
+var parcel_in_hands: Node3D
 var cap_mesh: MeshInstance3D
 var shoe_meshes: Array = []
 var scooter_node: Node3D
@@ -136,6 +142,9 @@ func _ready() -> void:
 		_run_selftest()
 	if "--screenshot" in OS.get_cmdline_user_args():
 		_start_game()
+		cam_yaw_angle = PI - 0.55
+		spring.spring_length = 4.6
+		parcel_in_hands.visible = true
 		await get_tree().create_timer(2.5).timeout
 		var img := get_viewport().get_texture().get_image()
 		img.save_png("res://screenshot-godot.png")
@@ -249,7 +258,7 @@ func _build_world() -> void:
 	sky.sky_material = mat
 	e.sky = sky
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	e.ambient_light_energy = 0.45
+	e.ambient_light_energy = 0.32
 	e.background_energy_multiplier = 0.85
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	e.fog_enabled = true
@@ -423,13 +432,28 @@ func _box(parent: Node, pos: Vector3, size: Vector3, color: Color, rot_y := 0.0)
 	parent.add_child(mi)
 	return mi
 
-func _make_parcel_mesh(s: float) -> MeshInstance3D:
-	var root := MeshInstance3D.new()
+func _make_parcel_mesh(s: float) -> Node3D:
+	# Kenney Furniture Kit cardboardBoxClosed (CC0), AABB 0.2125 x 0.281 x 0.2125,
+	# origin at a corner -> recenter. Falls back to a procedural box.
+	var root := Node3D.new()
+	if ResourceLoader.exists(PARCEL_PATH):
+		var inst: Node3D = (load(PARCEL_PATH) as PackedScene).instantiate()
+		var sc := s / 0.2125
+		inst.scale = Vector3.ONE * sc
+		inst.position = -Vector3(0.10625, 0.1405, -0.10625) * sc
+		# Kenney wood albedo renders near-white under our sun; deepen to cardboard.
+		for mi in inst.find_children("*", "MeshInstance3D", true, false):
+			(mi as MeshInstance3D).set_surface_override_material(0, _mat(Color(0.70, 0.50, 0.30)))
+			if (mi as MeshInstance3D).mesh.get_surface_count() > 1:
+				(mi as MeshInstance3D).set_surface_override_material(1, _mat(Color(0.52, 0.36, 0.21)))
+		root.add_child(inst)
+		return root
+	var mi := MeshInstance3D.new()
 	var mesh := BoxMesh.new()
 	mesh.size = Vector3(s, s * 0.75, s)
-	root.mesh = mesh
-	root.material_override = _mat(Color(0.76, 0.58, 0.35))
-	# tape cross
+	mi.mesh = mesh
+	mi.material_override = _mat(Color(0.76, 0.58, 0.35))
+	root.add_child(mi)
 	_box(root, Vector3(0, s * 0.39, 0), Vector3(s * 1.02, 0.03, s * 0.22), Color(0.9, 0.85, 0.7))
 	_box(root, Vector3(0, s * 0.39, 0), Vector3(s * 0.22, 0.03, s * 1.02), Color(0.9, 0.85, 0.7))
 	return root
@@ -479,7 +503,9 @@ func _map_clips(ap: AnimationPlayer) -> Dictionary:
 		"run": ["run", "jog", "sprint"],
 		"jump": ["jump"],
 		"fall": ["fall", "falling"],
-		"wave": ["wave", "cheer", "celebrate", "greet", "emote-yes", "interact"],
+		"wave": ["wave", "greet", "emote-yes", "interact"],
+		"cheer": ["cheer", "celebrate"],
+		"slip": ["slip", "stumble"],
 		"sit": ["sit", "sitting", "drive", "driving"],
 		"die": ["die", "death", "fall_down", "knock"],
 	}
@@ -491,7 +517,7 @@ func _map_clips(ap: AnimationPlayer) -> Dictionary:
 					# avoid "run" matching inside other words badly; first match wins
 					result[semantic] = clip
 	# loop locomotion clips
-	for semantic in ["idle", "walk", "run"]:
+	for semantic in ["idle", "walk", "run", "sit"]:
 		if result.has(semantic):
 			ap.get_animation(result[semantic]).loop_mode = Animation.LOOP_LINEAR
 	return result
@@ -550,35 +576,49 @@ func _build_player() -> void:
 	model_root = Node3D.new()
 	model_root.name = "Model"
 	player.add_child(model_root)
-	var courier_file := COURIER_FILE
-	if not char_files.has(courier_file) and not char_files.is_empty():
-		courier_file = char_files[0]
-	var model := _load_character(courier_file)
+	var model: Node3D = null
+	var is_remy := false
+	if ResourceLoader.exists(COURIER_PATH):
+		model = (load(COURIER_PATH) as PackedScene).instantiate()
+		is_remy = model != null
+	if model == null and not char_files.is_empty():
+		model = _load_character(COURIER_FILE if char_files.has(COURIER_FILE) else char_files[0])
 	if model:
-		model.scale = Vector3.ONE * MODEL_SCALE
+		# Remy GLB is normalized to 1.80m tall; Kenney minis need MODEL_SCALE.
+		model.scale = Vector3.ONE * (1.0 if is_remy else MODEL_SCALE)
 		model_root.add_child(model)
 		anim = _find_anim_player(model)
 		clips = _map_clips(anim)
+		# BoneAttachment inherits the armature node scale (Remy: 0.004757,
+		# Kenney: MODEL_SCALE via model root). Compensate with a scaled holder
+		# so attachment sizes/offsets below are in real meters.
+		var comp := 210.2 if is_remy else 1.0 / MODEL_SCALE
 		# red cap on head bone
-		var head := _bone_attach(model, ["head"], Vector3(0, 0.78, 0))
+		var head := _bone_attach(model, ["mixamorig_head", "head"], Vector3(0, 1.62, 0))
+		var head_holder := Node3D.new()
+		head_holder.scale = Vector3.ONE * comp
+		head.add_child(head_holder)
 		cap_mesh = MeshInstance3D.new()
 		var capm := SphereMesh.new()
-		capm.radius = 0.085; capm.height = 0.11
-		capm.radial_segments = 16; capm.rings = 8
+		capm.radius = 0.125; capm.height = 0.17
+		capm.radial_segments = 20; capm.rings = 10
 		cap_mesh.mesh = capm
 		cap_mesh.material_override = _mat(cap_color)
-		cap_mesh.position = Vector3(0, 0.055, 0)
-		cap_mesh.scale = Vector3(1, 0.75, 1)
-		head.add_child(cap_mesh)
-		_box(head, Vector3(0, 0.03, 0.09), Vector3(0.13, 0.015, 0.085), cap_color)
-		# cardboard backpack on torso bone (like creator's Blender fix)
-		var torso := _bone_attach(model, ["torso", "spine", "chest"], Vector3(0, 0.45, -0.2))
-		var backpack := _make_parcel_mesh(0.20)
-		backpack.position = Vector3(0, 0.05, -0.145)
-		torso.add_child(backpack)
+		cap_mesh.position = Vector3(0, 0.15, -0.01)
+		cap_mesh.scale = Vector3(1, 0.72, 1)
+		head_holder.add_child(cap_mesh)
+		_box(head_holder, Vector3(0, 0.11, 0.16), Vector3(0.17, 0.018, 0.13), cap_color)
+		# cardboard backpack on upper-spine bone (like creator's Blender fix)
+		var torso := _bone_attach(model, ["spine2", "chest", "spine", "torso"], Vector3(0, 1.25, -0.2))
+		var torso_holder := Node3D.new()
+		torso_holder.scale = Vector3.ONE * comp
+		torso.add_child(torso_holder)
+		var backpack := _make_parcel_mesh(0.36)
+		backpack.position = Vector3(0, 0.14, -0.27)
+		torso_holder.add_child(backpack)
 		# parcel in hands (hidden until carrying)
-		parcel_in_hands = _make_parcel_mesh(0.4)
-		parcel_in_hands.position = Vector3(0, 0.95, 0.45)
+		parcel_in_hands = _make_parcel_mesh(0.42)
+		parcel_in_hands.position = Vector3(0, 1.02, 0.42)
 		parcel_in_hands.visible = false
 		model_root.add_child(parcel_in_hands)
 	else:
@@ -684,7 +724,17 @@ func _build_vehicles() -> void:
 	add_child(bicycle_node)
 
 # ---------------- living city: traffic + pedestrians ----------------
+var _car_idx := 0
 func _build_car(color: Color) -> Node3D:
+	# Kenney Car Kit (CC0) sedan/taxi/hatchback, AABB ~1.5 x 1.3 x 2.6.
+	var path: String = CAR_PATHS[_car_idx % CAR_PATHS.size()]
+	_car_idx += 1
+	if ResourceLoader.exists(path):
+		var root := Node3D.new()
+		var inst: Node3D = (load(path) as PackedScene).instantiate()
+		inst.scale = Vector3.ONE * 1.4
+		root.add_child(inst)
+		return root
 	var root := Node3D.new()
 	_box(root, Vector3(0, 0.55, 0), Vector3(1.8, 0.62, 4.1), color)
 	_box(root, Vector3(0, 1.08, -0.2), Vector3(1.62, 0.55, 2.1), Color(0.16, 0.22, 0.3))
@@ -1362,6 +1412,8 @@ func _complete_delivery() -> void:
 	speak("Shukriya! Delivery successful!", 1.2)
 	state = "idle"
 	target_house = {}
+	cheer_left = 1.6
+	_play(anim, clips, "cheer", 0.12)
 	_save()
 	_refresh_wallet()
 
@@ -1551,12 +1603,19 @@ func _update_player(delta: float) -> void:
 	else:
 		model_root.position.y = 0.0
 		if slip_left > 0:
-			_play(anim, clips, "die", 0.08)
-			model_root.rotation.x = -1.25 * minf(1.0, slip_left)
+			if clips.has("slip"):
+				_play(anim, clips, "slip", 0.08, 2.6) # Mixamo Stumble Backwards
+				model_root.rotation.x = 0
+			else:
+				_play(anim, clips, "die", 0.08)
+				model_root.rotation.x = -1.25 * minf(1.0, slip_left)
 		else:
 			model_root.rotation.x = 0
 			if not player.is_on_floor():
 				_play(anim, clips, "fall" if vel.y < -2 else "jump", 0.1)
+			elif cheer_left > 0:
+				cheer_left -= delta
+				_play(anim, clips, "cheer", 0.12)
 			elif state == "carrying" and h_speed < 0.4:
 				# holding pose if available
 				if clips.has("idle"):
@@ -1721,6 +1780,12 @@ func _run_selftest() -> void:
 	check.call("character loaded", anim != null)
 	check.call("clips idle/walk/run/jump", clips.has("idle") and clips.has("walk")
 		and clips.has("run") and clips.has("jump"))
+	check.call("remy clips slip/sit/wave/cheer/fall", clips.has("slip") and clips.has("sit")
+		and clips.has("wave") and clips.has("cheer") and clips.has("fall"))
+	check.call("courier is remy (mixamo bones)", _find_skeleton(model_root) != null
+		and _find_skeleton(model_root).find_bone("mixamorig_Head") >= 0)
+	check.call("parcel box model", ResourceLoader.exists(PARCEL_PATH))
+	check.call("kenney cars loaded", traffic.size() > 0)
 	check.call("city node exists", get_node_or_null("City") != null)
 	_start_game()
 	check.call("start idle", state == "idle")
