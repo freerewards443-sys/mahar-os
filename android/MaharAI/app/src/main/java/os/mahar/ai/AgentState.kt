@@ -24,9 +24,9 @@ object AgentState {
     @Volatile var voiceCommandHandler: ((String) -> Unit)? = null
 
     fun begin() { running = true; paused = false; stopped = false }
-    fun end() { running = false; paused = false; setStatus("") }
+    fun end() { running = false; paused = false; updateStatus("") }
 
-    fun setStatus(s: String) {
+    fun updateStatus(s: String) {
         status = s
         try { statusListener?.invoke(s) } catch (e: Exception) { }
         OverlayService.updateStatus(s)

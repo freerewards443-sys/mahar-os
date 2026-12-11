@@ -606,7 +606,7 @@ class MainActivity : Activity() {
             current?.msgs?.add(Prefs.Msg("step", text, System.currentTimeMillis()))
             saveCurrent()
         }
-        AgentState.setStatus(text)
+        AgentState.updateStatus(text)
     }
 
     private fun showTyping() {
@@ -765,7 +765,7 @@ class MainActivity : Activity() {
                     finalText = "Kaam rok diya gaya hai. Jab chaho, phir keh do."
                     break
                 }
-                AgentState.setStatus("Soch raha hoon…")
+                AgentState.updateStatus("Soch raha hoon…")
                 val reply = AiEngine.chat(this, system, history)
                 val tool = parseTool(reply)
                 if (tool == null) {
@@ -799,7 +799,7 @@ class MainActivity : Activity() {
                 hideTyping()
                 typewriterBubble(answer)
             }
-            AgentState.setStatus("Ho gaya ✅ — mic dabao aur agla hukum do")
+            AgentState.updateStatus("Ho gaya ✅ — mic dabao aur agla hukum do")
             if (OverlayService.isShowing() || Prefs.ttsOn(this)) {
                 Voice.speak(this, answer)
             }
@@ -808,7 +808,7 @@ class MainActivity : Activity() {
                 hideTyping()
                 addBubble("ai", "⚠️ " + e.urdu, animate = true)
             }
-            AgentState.setStatus("Masla aya — chat mein tafseel hai")
+            AgentState.updateStatus("Masla aya — chat mein tafseel hai")
             if (OverlayService.isShowing()) Voice.speak(this, e.urdu)
         } catch (e: Exception) {
             runOnUiThread {
