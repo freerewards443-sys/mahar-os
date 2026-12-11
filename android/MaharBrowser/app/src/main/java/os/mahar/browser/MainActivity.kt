@@ -355,6 +355,8 @@ class MainActivity : AppCompatActivity() {
     // ---------------------------------------------------------- tabs
     private fun makeWebView(): WebView {
         val wv = WebView(this)
+        // Opaque front tab fully covers the small background tabs behind it.
+        wv.setBackgroundColor(android.graphics.Color.WHITE)
         val s: WebSettings = wv.settings
         wv.webViewClient = MaharWebViewClient(this)
         wv.webChromeClient = MaharWebChromeClient(this)
@@ -409,7 +411,7 @@ class MainActivity : AppCompatActivity() {
         pendingUrls.remove(wv)
         restoredTitles.remove(wv)
         if (index in tabPrivate.indices) tabPrivate.removeAt(index)
-        if (index == current) container.removeView(wv)
+        container.removeView(wv)
         wv.destroy()
         if (tabs.isEmpty()) {
             newTab(HOME)
@@ -430,14 +432,33 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showCurrent() {
-        container.removeAllViews()
-        val wv = currentView() ?: return
-        container.addView(wv, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.MATCH_PARENT))
+        val front = currentView() ?: return
+        val density = resources.displayMetrics.density
+        val bgW = (320 * density).toInt()
+        val bgH = (180 * density).toInt()
+        // Keep EVERY tab attached (all profiles): Chromium pauses media in a
+        // WebView that is detached from the window, which is why background
+        // videos stopped in v9. Background tabs stay attached at small size
+        // behind the front tab, so their pages stay "visible" and videos
+        // keep playing. The front tab covers them completely.
+        for ((_, sess) in sessions) {
+            for (wv in sess.tabs) {
+                if (wv.parent == null) {
+                    container.addView(wv, FrameLayout.LayoutParams(bgW, bgH))
+                }
+                wv.layoutParams = if (wv == front) {
+                    FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT)
+                } else {
+                    FrameLayout.LayoutParams(bgW, bgH)
+                }
+            }
+        }
+        front.bringToFront()
         // Restored tab: load its page the first time it is shown.
-        pendingUrls.remove(wv)?.let { wv.loadUrl(it) }
-        refreshChrome(wv)
+        pendingUrls.remove(front)?.let { front.loadUrl(it) }
+        refreshChrome(front)
     }
 
     private fun currentView(): WebView? =
@@ -1032,15 +1053,24 @@ class MainActivity : AppCompatActivity() {
             (function() {
                 if (window.__maharBgPlay) return;
                 window.__maharBgPlay = true;
+                var assertVisible = function() {
+                    try {
+                        Object.defineProperty(document, 'hidden',
+                            { get: function() { return false; }, configurable: true });
+                        Object.defineProperty(document, 'visibilityState',
+                            { get: function() { return 'visible'; }, configurable: true });
+                        document.hasFocus = function() { return true; };
+                    } catch (e) {}
+                };
+                assertVisible();
+                setInterval(assertVisible, 3000);
                 try {
-                    Object.defineProperty(document, 'hidden',
-                        { get: function() { return false; }, configurable: true });
-                    Object.defineProperty(document, 'visibilityState',
-                        { get: function() { return 'visible'; }, configurable: true });
-                    document.hasFocus = function() { return true; };
                     var block = function(e) { e.stopImmediatePropagation(); };
                     document.addEventListener('visibilitychange', block, true);
                     window.addEventListener('visibilitychange', block, true);
+                    window.addEventListener('pagehide', block, true);
+                    window.addEventListener('blur', block, true);
+                    document.addEventListener('freeze', block, true);
                 } catch (e) {}
             })();
         """.trimIndent()
