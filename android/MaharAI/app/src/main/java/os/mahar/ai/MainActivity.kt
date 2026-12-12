@@ -84,6 +84,11 @@ class MainActivity : Activity() {
     private lateinit var clickRing: View
     private lateinit var webFrame: FrameLayout
     private lateinit var callChip: TextView
+    // v1.6 attachments + features
+    private val pendingAtts = mutableListOf<Attachments.Att>()
+    private lateinit var attachRow: LinearLayout
+    private lateinit var attachBtn: TextView
+    private var cameraUri: Uri? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -289,6 +294,21 @@ class MainActivity : Activity() {
             true
         }
         chipRow.addView(callChip, clp)
+        val featuresChip = Ui.chip(this, p, "✨ Features")
+        val fclp = Ui.lp(LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT)
+        fclp.leftMargin = Ui.dp(this, 8)
+        featuresChip.setOnClickListener {
+            startActivity(Intent(this, FeaturesActivity::class.java))
+        }
+        chipRow.addView(featuresChip, fclp)
+        // Feature toggles: OFF feature home se chhup jata hai
+        if (!FeatureToggles.isOn(this, "games"))
+            gamesChip.visibility = View.GONE
+        if (!FeatureToggles.isOn(this, "call_mode"))
+            callChip.visibility = View.GONE
+        if (!FeatureToggles.isOn(this, "research"))
+            researchChip.visibility = View.GONE
         updateCallChip()
         updateOfflineChip()
         updateSpeakerIcon()
@@ -308,6 +328,13 @@ class MainActivity : Activity() {
         root.addView(chipRow)
         updateResearchChip()
 
+        // Attachment preview chips (composer ke upar)
+        attachRow = Ui.row(this)
+        attachRow.setPadding(Ui.dp(this, 14), Ui.dp(this, 2),
+            Ui.dp(this, 14), Ui.dp(this, 2))
+        attachRow.visibility = View.GONE
+        root.addView(attachRow)
+
         // Composer — gol, Muse jaisa
         val composerWrap = FrameLayout(this)
         composerWrap.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 12))
@@ -316,6 +343,14 @@ class MainActivity : Activity() {
         composer.setPadding(Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6))
         composer.elevation = Ui.dp(this, 3).toFloat()
 
+        attachBtn = Ui.text(this, "📎", 19f, p.text)
+        attachBtn.gravity = Gravity.CENTER
+        attachBtn.layoutParams = LinearLayout.LayoutParams(
+            Ui.dp(this, 40), Ui.dp(this, 44))
+        attachBtn.setOnClickListener { showAttachMenu() }
+        if (!FeatureToggles.isOn(this, "attachments"))
+            attachBtn.visibility = View.GONE
+        composer.addView(attachBtn)
         micBtn = Ui.text(this, "🔇", 20f, p.text)
         micBtn.gravity = Gravity.CENTER
         micBtn.layoutParams = LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44))
@@ -366,7 +401,7 @@ class MainActivity : Activity() {
                 addStep("⏹ Tum ne kaam rok diya.")
             } else {
                 val text = input.text.toString().trim()
-                if (text.isNotEmpty()) {
+                if (text.isNotEmpty() || pendingAtts.isNotEmpty()) {
                     input.setText("")
                     popAnimate(sendBtn)
                     sendMessage(text)
@@ -923,6 +958,11 @@ class MainActivity : Activity() {
             closeDrawer()
             startActivity(Intent(this, CallReportsActivity::class.java))
         }
+        drawerAction("✨  Features (briefing, reminders, kharcha…)") {
+            closeDrawer()
+            startActivity(Intent(this, FeaturesActivity::class.java))
+        }
+        if (FeatureToggles.isOn(this, "games"))
         drawerAction("🎮  Offline games") {
             closeDrawer()
             Offline.openGames(this)
@@ -1362,9 +1402,121 @@ class MainActivity : Activity() {
     }
 
     // ================= Agent loop =================
+
+    // ================= Attachments (📎) =================
+    private fun showAttachMenu() {
+        val options = arrayOf(
+            "📷 Camera se tasveer", "🖼️ Gallery photo/screenshot",
+            "🎬 Video", "📄 Document (PDF/DOC/TXT)", "🎧 Audio/voice note")
+        AlertDialog.Builder(this)
+            .setTitle("📎 Kya bhejna hai?")
+            .setMessage("File sirf tumhare apne AI provider ko jayegi " +
+                "(Gemini/OpenRouter), kahin aur nahi.")
+            .setItems(options) { _, i ->
+                when (i) {
+                    0 -> openCamera()
+                    1 -> pickAttachment("image/*")
+                    2 -> pickAttachment("video/*")
+                    3 -> pickAttachment("*/*")
+                    4 -> pickAttachment("audio/*")
+                }
+            }.show()
+    }
+
+    private fun pickAttachment(mime: String) {
+        try {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType(mime)
+                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+            startActivityForResult(intent, 201)
+        } catch (e: Exception) {
+            Toast.makeText(this, "File picker nahi khula",
+                Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun openCamera() {
+        try {
+            val file = java.io.File(cacheDir,
+                "camera_${System.currentTimeMillis()}.jpg")
+            cameraUri = androidx.core.content.FileProvider.getUriForFile(
+                this, packageName + ".files", file)
+            val intent = Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)
+                .putExtra(android.provider.MediaStore.EXTRA_OUTPUT, cameraUri)
+                .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            startActivityForResult(intent, 202)
+        } catch (e: Exception) {
+            Toast.makeText(this, "Camera nahi khula", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun renderAttachRow() {
+        if (!::attachRow.isInitialized) return
+        attachRow.removeAllViews()
+        attachRow.visibility = if (pendingAtts.isEmpty()) View.GONE
+            else View.VISIBLE
+        for (att in pendingAtts) {
+            val chip = Ui.chip(this, p,
+                Attachments.icon(att.mime) + " " + att.name.take(18) + " ✕")
+            val lp = Ui.lp(LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT)
+            lp.rightMargin = Ui.dp(this, 6)
+            chip.setOnClickListener {
+                pendingAtts.remove(att)
+                renderAttachRow()
+            }
+            attachRow.addView(chip, lp)
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int,
+                                  data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != RESULT_OK) return
+        when (requestCode) {
+            201 -> {
+                val uris = mutableListOf<Uri>()
+                val clip = data?.clipData
+                if (clip != null) {
+                    for (i in 0 until clip.itemCount)
+                        uris.add(clip.getItemAt(i).uri)
+                }
+                data?.data?.let { if (it !in uris) uris.add(it) }
+                for (uri in uris) {
+                    try {
+                        contentResolver.takePersistableUriPermission(uri,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    } catch (e: Exception) { }
+                    pendingAtts.add(Attachments.describe(this, uri))
+                }
+                renderAttachRow()
+                if (pendingAtts.isNotEmpty()) {
+                    Toast.makeText(this,
+                        "📎 ${pendingAtts.size} file lag gayi — sawal likh " +
+                            "kar bhejo, ya seedha send dabao.",
+                        Toast.LENGTH_LONG).show()
+                }
+            }
+            202 -> {
+                cameraUri?.let {
+                    pendingAtts.add(Attachments.Att(it, "camera.jpg",
+                        "image/jpeg"))
+                    renderAttachRow()
+                }
+            }
+        }
+    }
+
+    private var pendingSendAtts: List<Attachments.Att> = emptyList()
+
     private fun sendMessage(rawText: String) {
         val text = rawText.trim()
-        if (text.isEmpty() || busy) return
+        if ((text.isEmpty() && pendingAtts.isEmpty()) || busy) return
+        pendingSendAtts = pendingAtts.toList()
+        pendingAtts.clear()
+        renderAttachRow()
         if (current == null) current = newChatInternal()
         val chat = current!!
         if (chat.msgs.isEmpty()) {
@@ -1372,9 +1524,15 @@ class MainActivity : Activity() {
             chat.title = text.take(36)
         }
         lastUserText = text
-        chat.msgs.add(Prefs.Msg("user", text, System.currentTimeMillis()))
+        val attLabel = if (pendingSendAtts.isNotEmpty())
+            pendingSendAtts.joinToString("\n") {
+                Attachments.icon(it.mime) + " " + it.name } +
+                if (text.isNotEmpty()) "\n" else ""
+        else ""
+        chat.msgs.add(Prefs.Msg("user", attLabel + text,
+            System.currentTimeMillis()))
         saveCurrent()
-        addBubble("user", text, animate = true)
+        addBubble("user", attLabel + text, animate = true)
         showTyping()
         setBusy(true)
         AgentState.begin()
@@ -1383,6 +1541,49 @@ class MainActivity : Activity() {
 
     private fun agentLoop(chat: Prefs.Chat) {
         try {
+            // ATTACHMENTS: tasveer/video/document/audio asal me dekho/parho
+            if (pendingSendAtts.isNotEmpty()) {
+                val atts = pendingSendAtts
+                pendingSendAtts = emptyList()
+                val answer = Attachments.analyze(this, atts, lastUserText) {
+                    step -> addStep(step)
+                }
+                finishAnswer(chat, answer)
+                return
+            }
+            // FEATURE COMMANDS: reminder / kharcha / briefing (local, tez)
+            if (FeatureToggles.isOn(this, "reminders")) {
+                Reminders.parseCommand(lastUserText)?.let { (what, time) ->
+                    Reminders.add(this, what, time)
+                    val whenText = java.text.SimpleDateFormat(
+                        "d MMM, h:mm a", java.util.Locale.ENGLISH)
+                        .format(java.util.Date(time))
+                    finishAnswer(chat, "⏰ Reminder lag gaya: $what — " +
+                        "$whenText par yaad dila doon ga.")
+                    return
+                }
+            }
+            if (FeatureToggles.isOn(this, "expense")) {
+                Expenses.parseCommand(lastUserText)?.let {
+                    (amount, cat, note) ->
+                    Expenses.add(this, amount, cat, note)
+                    finishAnswer(chat, "💰 Kharcha likh liya: Rs $amount " +
+                        "($cat). Is mahinay ka kul: " +
+                        Expenses.monthReport(this).lineSequence().first())
+                    return
+                }
+            }
+            val lt = lastUserText.lowercase()
+            if (lt.contains("briefing") &&
+                FeatureToggles.isOn(this, "briefing")) {
+                finishAnswer(chat, Briefing.build(this))
+                return
+            }
+            if (lt.contains("notification") &&
+                (lt.contains("khulasa") || lt.contains("summary"))) {
+                finishAnswer(chat, NotifLog.digest(this))
+                return
+            }
             // User ki correction = lesson, hamesha yaad rakho
             Lessons.parseCorrection(lastUserText)?.let { lesson ->
                 Lessons.addLesson(this, lesson)

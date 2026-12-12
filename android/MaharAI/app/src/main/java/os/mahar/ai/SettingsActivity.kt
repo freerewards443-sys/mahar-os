@@ -57,6 +57,7 @@ class SettingsActivity : Activity() {
         root.addView(Ui.space(this, 18))
 
         providersSection()
+        featuresSection()
         callModeSection()
         themeSection()
         voiceSection()
@@ -77,6 +78,68 @@ class SettingsActivity : Activity() {
     }
 
     // ---------- Call Mode ----------
+
+    // ---------- Feature toggle center ----------
+    private fun featuresSection() {
+        sectionTitle("⚙️ Features — ON/OFF")
+        val card = Ui.card(this, p)
+        card.addView(Ui.text(this,
+            "Jo feature OFF karo ge wo bilkul band ho jayega — background " +
+                "me kuch nahi chalega, battery nahi lagegi, aur home " +
+                "screen se bhi chhup jayega. Kabhi bhi wapas ON kar lo.",
+            13f, p.muted))
+        card.addView(Ui.space(this, 10))
+        val saver = Ui.primaryButton(this, p,
+            "🔋 Battery bachao (bhaari features band)")
+        saver.setOnClickListener {
+            FeatureToggles.batterySaver(this)
+            Toast.makeText(this,
+                "Battery bachao ON — wake word, bubble, notification " +
+                    "summary band ho gaye 🔋", Toast.LENGTH_LONG).show()
+            recreate()
+        }
+        card.addView(saver, Ui.lp())
+        var lastGroup = ""
+        for (feature in FeatureToggles.ALL) {
+            if (feature.group != lastGroup) {
+                lastGroup = feature.group
+                card.addView(Ui.space(this, 16))
+                card.addView(Ui.text(this, lastGroup, 13f, p.accent,
+                    bold = true))
+            }
+            card.addView(Ui.space(this, 10))
+            val batteryLabel = when (feature.battery) {
+                "zyada" -> "🔋 battery: zyada"
+                "medium" -> "🔋 battery: medium"
+                else -> "🔋 battery: kam"
+            }
+            card.addView(switchRow(feature.label,
+                feature.desc + "  •  " + batteryLabel,
+                FeatureToggles.isOn(this, feature.id)) { on ->
+                FeatureToggles.setOn(this, feature.id, on)
+                if (feature.id == "notif_summary" && on) {
+                    Toast.makeText(this,
+                        "Ab notification permission bhi do — Features " +
+                            "screen se button milega.",
+                        Toast.LENGTH_LONG).show()
+                }
+                if (feature.id == "wake_word" && on) {
+                    Toast.makeText(this,
+                        "Wake word ON — battery zyada lagegi, kabhi miss " +
+                            "bhi ho sakta hai.", Toast.LENGTH_LONG).show()
+                }
+            })
+        }
+        card.addView(Ui.space(this, 14))
+        val hub = Ui.ghostButton(this, p,
+            "✨ Features kholo (briefing, reminders, kharcha, backup…)")
+        hub.setOnClickListener {
+            startActivity(Intent(this, FeaturesActivity::class.java))
+        }
+        card.addView(hub, Ui.lp())
+        root.addView(card)
+    }
+
     private fun callModeSection() {
         sectionTitle("📞 Call Mode")
         val card = Ui.card(this, p)

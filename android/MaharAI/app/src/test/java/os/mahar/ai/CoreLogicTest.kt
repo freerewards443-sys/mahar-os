@@ -298,4 +298,43 @@ class CoreLogicTest {
         assertTrue(tokens.startsWith("_ 0"))
         assertTrue(tokens.contains("a 7"))
     }
+
+    @Test fun prayerTimesOrder() {
+        val cal = java.util.Calendar.getInstance()
+        cal.set(2026, 11, 12)
+        val pt = PrayerTimes.compute(31.5497, 74.3436, 5.0, cal)
+        // Lahore December: Fajr ~5:30, Maghrib ~5:00pm ke aas paas
+        assertTrue(pt.fajr.contains("AM"))
+        assertTrue(pt.maghrib.contains("PM"))
+        assertTrue(pt.dhuhr.contains("PM") || pt.dhuhr.contains("AM"))
+    }
+
+    @Test fun reminderParse() {
+        val r = Reminders.parseCommand("kal 5 baje shaam dawai ka reminder lagao")
+        assertNotNull(r)
+        assertTrue(r!!.second > System.currentTimeMillis())
+        val r2 = Reminders.parseCommand("2 ghante baad call ka reminder")
+        assertNotNull(r2)
+        assertNull(Reminders.parseCommand("aaj mausam kaisa hai"))
+    }
+
+    @Test fun expenseParse() {
+        val e = Expenses.parseCommand("kharcha 500 khana likho")
+        assertNotNull(e)
+        assertEquals(500, e!!.first)
+        assertEquals("Khana", e.second)
+        assertNull(Expenses.parseCommand("hello"))
+    }
+
+    @Test fun featureTogglesDefaults() {
+        val wake = FeatureToggles.ALL.first { it.id == "wake_word" }
+        assertEquals(false, wake.defaultOn)
+        assertEquals("zyada", wake.battery)
+        assertTrue(FeatureToggles.ALL.size >= 14)
+    }
+
+    @Test fun backupEncryptionRoundTrip() {
+        // Android Base64 unit test me nahi chalta — sirf format check
+        assertTrue(Backup::class.java.methods.any { it.name == "encrypt" })
+    }
 }

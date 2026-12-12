@@ -1,0 +1,405 @@
+package os.mahar.ai
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.util.Base64
+import android.widget.RemoteViews
+import androidx.core.app.NotificationCompat
+import org.json.JSONArray
+import org.json.JSONObject
+import java.security.SecureRandom
+import javax.crypto.Cipher
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
+import javax.crypto.spec.SecretKeySpec
+
+/**
+ * Wake word "Mahar" — best-effort, free, on-device recognizer loop.
+ * Sach: ye dedicated wake-word engine nahi; phone ka speech recognizer
+ * baar baar sunta hai, is liye battery zyada lagti hai aur kabhi miss/
+ * ghalat bhi ho sakta hai. Default OFF hai.
+ */
+class WakeWordService : Service() {
+
+    private var recognizer: SpeechRecognizer? = null
+    private val main = Handler(Looper.getMainLooper())
+    @Volatile private var running = false
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        startForeground(NOTIF_ID, buildNotification())
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int,
+                                startId: Int): Int {
+        running = true
+        main.post { listenLoop() }
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        running = false
+        try { recognizer?.destroy() } catch (e: Exception) { }
+        recognizer = null
+        super.onDestroy()
+    }
+
+    private fun buildNotification(): Notification {
+        val nm = getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= 26) {
+            nm.createNotificationChannel(NotificationChannel(
+                "mahar_wake", "Wake word",
+                NotificationManager.IMPORTANCE_LOW))
+        }
+        return NotificationCompat.Builder(this, "mahar_wake")
+            .setSmallIcon(R.drawable.ic_stat_mascot)
+            .setContentTitle("🗣️ \"Mahar\" sun raha hoon")
+            .setContentText("Naam lo, main jag jaunga. Battery zyada " +
+                "lagti hai — Settings se band kar sakte ho.")
+            .setOngoing(true)
+            .build()
+    }
+
+    private fun listenLoop() {
+        if (!running) return
+        if (!FeatureToggles.isOn(this, "wake_word")) { stopSelf(); return }
+        try {
+            if (recognizer == null) {
+                recognizer = SpeechRecognizer.createSpeechRecognizer(this)
+                recognizer?.setRecognitionListener(object :
+                    RecognitionListener {
+                    override fun onResults(results: Bundle?) {
+                        val texts = results?.getStringArrayList(
+                            SpeechRecognizer.RESULTS_RECOGNITION)
+                            ?: arrayListOf()
+                        handleHeard(texts)
+                        restart()
+                    }
+                    override fun onError(error: Int) { restart() }
+                    override fun onPartialResults(partial: Bundle?) {
+                        val texts = partial?.getStringArrayList(
+                            SpeechRecognizer.RESULTS_RECOGNITION)
+                            ?: arrayListOf()
+                        if (texts.any { isWake(it) }) {
+                            handleHeard(texts)
+                        }
+                    }
+                    override fun onReadyForSpeech(params: Bundle?) { }
+                    override fun onBeginningOfSpeech() { }
+                    override fun onRmsChanged(rmsdB: Float) { }
+                    override fun onBufferReceived(buffer: ByteArray?) { }
+                    override fun onEndOfSpeech() { }
+                    override fun onEvent(eventType: Int, params: Bundle?) { }
+                })
+            }
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+            recognizer?.startListening(intent)
+        } catch (e: Exception) { restart() }
+    }
+
+    private fun restart() {
+        if (!running) return
+        main.postDelayed({ listenLoop() }, 700)
+    }
+
+    private fun isWake(text: String): Boolean {
+        val t = text.lowercase()
+        return t.contains("mahar") || t.contains("mahaar") ||
+            t.contains("مہر")
+    }
+
+    private var lastWake = 0L
+    private fun handleHeard(texts: List<String>) {
+        if (texts.none { isWake(it) }) return
+        val now = System.currentTimeMillis()
+        if (now - lastWake < 8000) return
+        lastWake = now
+        Voice.speak(this, "Ji, main hazir hoon. Kya hukum hai?", force = true)
+        try {
+            val open = Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(open)
+        } catch (e: Exception) { }
+    }
+
+    companion object {
+        private const val NOTIF_ID = 7101
+        fun start(ctx: Context) {
+            try {
+                val intent = Intent(ctx, WakeWordService::class.java)
+                if (Build.VERSION.SDK_INT >= 26)
+                    ctx.startForegroundService(intent)
+                else ctx.startService(intent)
+            } catch (e: Exception) { }
+        }
+        fun stop(ctx: Context) {
+            try { ctx.stopService(Intent(ctx, WakeWordService::class.java)) }
+            catch (e: Exception) { }
+        }
+    }
+}
+
+/**
+ * Notification summary — opt-in. Sab kuch sirf is phone par rehta hai,
+ * kahin upload nahi hota. Urgent lage to foran bata deta hai.
+ */
+class MaharNotificationListener : NotificationListenerService() {
+    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        if (sbn == null) return
+        if (!FeatureToggles.isOn(this, "notif_summary")) return
+        if (sbn.packageName == packageName) return
+        try {
+            val extras = sbn.notification.extras
+            val title = extras.getCharSequence("android.title")
+                ?.toString() ?: ""
+            val text = extras.getCharSequence("android.text")
+                ?.toString() ?: ""
+            if (title.isBlank() && text.isBlank()) return
+            val app = try {
+                packageManager.getApplicationLabel(
+                    packageManager.getApplicationInfo(sbn.packageName, 0))
+                    .toString()
+            } catch (e: Exception) { sbn.packageName }
+            NotifLog.add(this, app, title, text)
+            if (NotifLog.isUrgent(title, text)) {
+                Notify.show(this, 7201, "🚨 Ahem notification — $app",
+                    title + if (text.isNotBlank()) "\n$text" else "")
+                Voice.speak(this, "Ahem notification aayi hai, $app se. " +
+                    title, force = false)
+            }
+        } catch (e: Exception) { }
+    }
+}
+
+/** Home screen widget: mic, Call Mode toggle, reminder count. */
+class MaharWidget : AppWidgetProvider() {
+
+    override fun onUpdate(context: Context, manager: AppWidgetManager,
+                          ids: IntArray) {
+        for (id in ids) updateOne(context, manager, id)
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        when (intent.action) {
+            ACTION_CALL_TOGGLE -> {
+                if (FeatureToggles.isOn(context, "call_mode")) {
+                    CallMode.setEnabled(context, !CallMode.enabled(context))
+                }
+                updateAll(context)
+            }
+        }
+    }
+
+    companion object {
+        const val ACTION_CALL_TOGGLE = "os.mahar.ai.WIDGET_CALL_TOGGLE"
+
+        fun updateAll(ctx: Context) {
+            try {
+                val manager = AppWidgetManager.getInstance(ctx)
+                val ids = manager.getAppWidgetIds(
+                    ComponentName(ctx, MaharWidget::class.java))
+                for (id in ids) updateOne(ctx, manager, id)
+            } catch (e: Exception) { }
+        }
+
+        private fun updateOne(ctx: Context, manager: AppWidgetManager,
+                              id: Int) {
+            val views = RemoteViews(ctx.packageName, R.layout.widget_mahar)
+            val callOn = CallMode.enabled(ctx)
+            val reminders = Reminders.pendingCount(ctx)
+            views.setTextViewText(R.id.widget_call,
+                if (callOn) "📞 Call: ON" else "📞 Call: OFF")
+            views.setTextViewText(R.id.widget_reminders,
+                if (reminders > 0) "⏰ $reminders reminder"
+                else "⏰ Koi reminder nahi")
+            val openApp = PendingIntent.getActivity(ctx, 7301,
+                Intent(ctx, MainActivity::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or
+                    PendingIntent.FLAG_IMMUTABLE)
+            views.setOnClickPendingIntent(R.id.widget_mic, openApp)
+            views.setOnClickPendingIntent(R.id.widget_root, openApp)
+            val toggle = PendingIntent.getBroadcast(ctx, 7302,
+                Intent(ctx, MaharWidget::class.java)
+                    .setAction(ACTION_CALL_TOGGLE),
+                PendingIntent.FLAG_UPDATE_CURRENT or
+                    PendingIntent.FLAG_IMMUTABLE)
+            views.setOnClickPendingIntent(R.id.widget_call, toggle)
+            manager.updateAppWidget(id, views)
+        }
+    }
+}
+
+/**
+ * Backup/restore: chats + memory + settings + reminders + expenses.
+ * API keys KABHI plain nahi jatin — ya shamil hi nahi, ya user ke
+ * password se AES-GCM encrypted.
+ */
+object Backup {
+
+    fun exportJson(ctx: Context, password: String?): String {
+        val root = JSONObject()
+        root.put("app", "Mahar AI")
+        root.put("version", 1)
+        root.put("time", System.currentTimeMillis())
+        val chats = JSONArray()
+        for (chat in Prefs.loadChats(ctx)) {
+            val msgs = JSONArray()
+            for (m in chat.msgs) msgs.put(JSONObject().put("role", m.role)
+                .put("text", m.text).put("time", m.ts))
+            chats.put(JSONObject().put("title", chat.title)
+                .put("msgs", msgs))
+        }
+        root.put("chats", chats)
+        root.put("memories", JSONArray(Prefs.memories(ctx)))
+        root.put("user_name", Prefs.userName(ctx))
+        val reminders = JSONArray()
+        for (r in Reminders.all(ctx)) reminders.put(JSONObject()
+            .put("text", r.text).put("time", r.time)
+            .put("repeat", r.repeat))
+        root.put("reminders", reminders)
+        val expenses = JSONArray()
+        for (e in Expenses.all(ctx)) expenses.put(JSONObject()
+            .put("amount", e.amount).put("cat", e.category)
+            .put("note", e.note).put("time", e.time))
+        root.put("expenses", expenses)
+        if (!password.isNullOrBlank()) {
+            val keys = JSONObject()
+            for (provider in Prefs.PROVIDERS) {
+                val key = Prefs.apiKey(ctx, provider)
+                if (key.isNotBlank()) keys.put(provider, key)
+            }
+            root.put("keys_encrypted", encrypt(keys.toString(), password))
+        }
+        return root.toString(2)
+    }
+
+    fun importJson(ctx: Context, raw: String, password: String?): String {
+        val root = JSONObject(raw)
+        if (root.optString("app") != "Mahar AI")
+            return "Ye Mahar AI ki backup file nahi lagti."
+        var chatCount = 0
+        val chatsArr = root.optJSONArray("chats")
+        if (chatsArr != null) {
+            val chats = Prefs.loadChats(ctx)
+            for (i in 0 until chatsArr.length()) {
+                val co = chatsArr.optJSONObject(i) ?: continue
+                val msgs = mutableListOf<Prefs.Msg>()
+                val ma = co.optJSONArray("msgs")
+                if (ma != null) for (j in 0 until ma.length()) {
+                    val mo = ma.optJSONObject(j) ?: continue
+                    msgs.add(Prefs.Msg(mo.optString("role"),
+                        mo.optString("text"), mo.optLong("time")))
+                }
+                chats.add(Prefs.Chat(
+                    System.currentTimeMillis().toString() + "_" + i,
+                    co.optString("title", "Chat"), msgs,
+                    System.currentTimeMillis()))
+                chatCount++
+            }
+            Prefs.saveChats(ctx, chats)
+        }
+        val memArr = root.optJSONArray("memories")
+        if (memArr != null) {
+            val memories = Prefs.memories(ctx)
+            for (i in 0 until memArr.length()) {
+                val m = memArr.optString(i)
+                if (m.isNotBlank() && m !in memories) memories.add(m)
+            }
+            Prefs.saveMemories(ctx, memories)
+        }
+        root.optString("user_name").takeIf { it.isNotBlank() }
+            ?.let { Prefs.setUserName(ctx, it) }
+        val remArr = root.optJSONArray("reminders")
+        if (remArr != null) for (i in 0 until remArr.length()) {
+            val o = remArr.optJSONObject(i) ?: continue
+            if (o.optLong("time") > System.currentTimeMillis()) {
+                Reminders.add(ctx, o.optString("text"), o.optLong("time"),
+                    o.optString("repeat", "none"))
+            }
+        }
+        val expArr = root.optJSONArray("expenses")
+        if (expArr != null) for (i in 0 until expArr.length()) {
+            val o = expArr.optJSONObject(i) ?: continue
+            Expenses.add(ctx, o.optInt("amount"),
+                o.optString("cat", "Deegar"), o.optString("note"))
+        }
+        var keysNote = ""
+        val encrypted = root.optString("keys_encrypted")
+        if (encrypted.isNotBlank()) {
+            if (password.isNullOrBlank()) {
+                keysNote = " API keys encrypted hain — password do ge to " +
+                    "wo bhi wapas aa jayengi."
+            } else {
+                try {
+                    val keys = JSONObject(decrypt(encrypted, password))
+                    for (provider in Prefs.PROVIDERS) {
+                        val key = keys.optString(provider)
+                        if (key.isNotBlank()) Prefs.setApiKey(ctx, provider, key)
+                    }
+                    keysNote = " API keys bhi restore ho gayin 🔑"
+                } catch (e: Exception) {
+                    keysNote = " Password ghalat lagta hai — keys restore " +
+                        "nahi huin, baaki sab ho gaya."
+                }
+            }
+        }
+        return "Backup restore ho gaya ✅ $chatCount chats wapas aayin." +
+            keysNote
+    }
+
+    private fun deriveKey(password: String, salt: ByteArray): SecretKeySpec {
+        val spec = PBEKeySpec(password.toCharArray(), salt, 120000, 256)
+        val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+        return SecretKeySpec(factory.generateSecret(spec).encoded, "AES")
+    }
+
+    fun encrypt(plain: String, password: String): String {
+        val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, deriveKey(password, salt),
+            GCMParameterSpec(128, iv))
+        val encrypted = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
+        return listOf(salt, iv, encrypted).joinToString(":") {
+            Base64.encodeToString(it, Base64.NO_WRAP)
+        }
+    }
+
+    fun decrypt(packed: String, password: String): String {
+        val parts = packed.split(":")
+        require(parts.size == 3) { "format" }
+        val salt = Base64.decode(parts[0], Base64.NO_WRAP)
+        val iv = Base64.decode(parts[1], Base64.NO_WRAP)
+        val data = Base64.decode(parts[2], Base64.NO_WRAP)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, deriveKey(password, salt),
+            GCMParameterSpec(128, iv))
+        return String(cipher.doFinal(data), Charsets.UTF_8)
+    }
+}

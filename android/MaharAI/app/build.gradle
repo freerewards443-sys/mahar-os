@@ -56,6 +56,8 @@ dependencies {
     implementation(files("libs/sherpa-onnx.aar"))
     // Voice pack tar.bz2 kholne ke liye
     implementation("org.apache.commons:commons-compress:1.26.2")
+    // On-device OCR (ML Kit, free) — screenshot/document text parhne ke liye
+    implementation("com.google.mlkit:text-recognition:16.0.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }
