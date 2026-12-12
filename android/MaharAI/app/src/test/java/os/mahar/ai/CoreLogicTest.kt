@@ -77,6 +77,48 @@ class CoreLogicTest {
         assertFalse(Research.needsResearch("WhatsApp kholo"))
     }
 
+    @Test fun planParsing() {
+        val plan = ToolProtocol.parsePlan(
+            """{"plan":[{"tool":"open_app","name":"YouTube"},{"tool":"tap_text","text":"Create"}]}""")
+        assertNotNull(plan); assertEquals(2, plan!!.size)
+        assertNull(ToolProtocol.parsePlan("""{"tool":"screen_read"}"""))
+        assertNull(ToolProtocol.parsePlan("""{"plan":[{"tool":"delete_everything"}]}"""))
+        // Upload par confirmation nahi (user ka hukum = ijazat), Send par hai
+        assertFalse(ToolProtocol.isDangerousTap("Upload video"))
+        assertFalse(ToolProtocol.isDangerousTap("Post"))
+        assertTrue(ToolProtocol.isDangerousTap("Send"))
+        assertTrue(ToolProtocol.isDangerousTap("Place order"))
+    }
+
+    @Test fun fastPathCommands() {
+        assertTrue(FastPath.parse("YouTube kholo") is FastPath.Action.Tool)
+        assertTrue(FastPath.parse("abhi kya time hai") is FastPath.Action.Time)
+        assertTrue(FastPath.parse("neeche scroll karo") is FastPath.Action.Tool)
+        assertTrue(FastPath.parse("dollar rate search karo") is FastPath.Action.Search)
+        // Bara kaam fast-path nahi — playbook/LLM se jayega
+        assertNull(FastPath.parse("YouTube par video upload karo"))
+        assertNull(FastPath.parse("mujhe kahani sunao"))
+    }
+
+    @Test fun playbookSelection() {
+        assertTrue(Playbooks.select("YouTube par video upload karo")
+            .contains("Upload a video"))
+        assertTrue(Playbooks.select("WhatsApp par message bhejo")
+            .contains("WHATSAPP"))
+        assertEquals("", Playbooks.select("aik kahani sunao"))
+        assertTrue(Playbooks.METHOD.contains("AIK dafa"))
+    }
+
+    @Test fun historyTrimming() {
+        val h = (1..30).map {
+            AiEngine.Turn(if (it % 2 == 0) "assistant" else "user", "msg $it " + "x".repeat(3000))
+        }
+        val trimmed = AiEngine.trimHistory(h)
+        assertTrue(trimmed.size <= 13)
+        assertTrue(trimmed.first().text.contains("khulasa"))
+        assertTrue(trimmed.dropLast(1).all { it.text.length <= 2200 })
+    }
+
     @Test fun voiceYesNoAndMicOff() {
         assertEquals(true, Voice.parseYesNo("haan bhejo"))
         assertEquals(false, Voice.parseYesNo("nahi roko"))

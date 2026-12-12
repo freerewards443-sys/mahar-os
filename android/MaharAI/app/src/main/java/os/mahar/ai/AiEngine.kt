@@ -19,23 +19,69 @@ object AiEngine {
     data class Turn(val role: String, val text: String) // user / assistant
     class AiError(val urdu: String, val retryable: Boolean = true) : Exception(urdu)
 
-    /** Chat jawab. Background thread se call karo. */
-    fun chat(ctx: Context, system: String, history: List<Turn>): String {
+    /**
+     * Chat jawab. Background thread se call karo.
+     * fast=true tool-steps ke liye hai: Groq ka tez model pehle (key ho to),
+     * chhota output, kam temperature — plan JSON jaldi aur saaf aata hai.
+     * Final jawab ke liye fast=false (quality model).
+     */
+    fun chat(ctx: Context, system: String, history: List<Turn>,
+             fast: Boolean = false): String {
         val chain = Prefs.providerChain(ctx)
         if (chain.isEmpty()) throw AiError(
             "API key nahi lagi. Settings mein ja kar Gemini ki free key lagao, phir main kaam shuru karoon ga.",
             retryable = false)
+        val trimmed = trimHistory(history)
         var last: AiError? = null
+        if (fast && "groq" in chain) {
+            try {
+                return openAiCompat("https://api.groq.com/openai/v1/chat/completions",
+                    Prefs.apiKey(ctx, "groq"), FAST_GROQ_MODEL, system, trimmed,
+                    null, 900, temperature = 0.2)
+            } catch (e: AiError) { last = e /* aam chain par gir jao */ }
+        }
         for (provider in chain) {
             try {
                 return callProvider(ctx, provider, Prefs.apiKey(ctx, provider),
-                    Prefs.model(ctx, provider), system, history)
+                    Prefs.model(ctx, provider), system, trimmed,
+                    maxTokensOverride = if (fast) 900 else null,
+                    temperature = if (fast) 0.2 else 0.7)
             } catch (e: AiError) {
                 last = e
                 // Key ghalat ho to dusra provider phir bhi try karo (us ki key sahi ho sakti hai)
             }
         }
         throw last ?: AiError("Jawab nahi mila. Dobara try karo.")
+    }
+
+    const val FAST_GROQ_MODEL = "llama-3.3-70b-versatile"
+
+    /**
+     * History halki rakho: aakhri 12 turns, har turn cap, purani guftagu ka
+     * chhota local khulasa. Tool results sab se bare hote hain — un par sakht cap.
+     */
+    internal fun trimHistory(history: List<Turn>): List<Turn> {
+        if (history.isEmpty()) return history
+        val out = mutableListOf<Turn>()
+        val old = history.dropLast(12)
+        if (old.isNotEmpty()) {
+            val summary = old.joinToString(" | ") {
+                (if (it.role == "assistant") "AI: " else "User: ") +
+                    it.text.replace("\n", " ").take(90)
+            }.take(700)
+            out.add(Turn("user", "[Purani guftagu ka khulasa: $summary]"))
+        }
+        val recent = history.takeLast(12)
+        for ((i, t) in recent.withIndex()) {
+            val isLast = i == recent.lastIndex
+            val cap = when {
+                isLast -> 6000
+                t.text.startsWith("TOOL RESULT") -> 2200
+                else -> 1200
+            }
+            out.add(Turn(t.role, t.text.take(cap)))
+        }
+        return out
     }
 
     /** Key test — onboarding/settings ke liye chhoti si live call. */
@@ -70,7 +116,8 @@ object AiEngine {
     }
 
     internal fun buildGeminiBody(system: String, history: List<Turn>,
-                                 maxTokens: Int): JSONObject {
+                                 maxTokens: Int,
+                                 temperature: Double = 0.7): JSONObject {
         val body = JSONObject()
         body.put("systemInstruction", JSONObject().put("parts",
             JSONArray().put(JSONObject().put("text", system))))
@@ -82,31 +129,36 @@ object AiEngine {
         }
         body.put("contents", contents)
         body.put("generationConfig", JSONObject()
-            .put("temperature", 0.7).put("maxOutputTokens", maxTokens))
+            .put("temperature", temperature).put("maxOutputTokens", maxTokens))
         return body
     }
 
     private fun callProvider(ctx: Context, provider: String, key: String, model: String,
-                             system: String, history: List<Turn>): String {
+                             system: String, history: List<Turn>,
+                             maxTokensOverride: Int? = null,
+                             temperature: Double = 0.7): String {
         return when (provider) {
-            "gemini" -> gemini(key, model, system, history, 3072)
+            "gemini" -> gemini(key, model, system, history,
+                maxTokensOverride ?: 3072, temperature)
             // Groq free TPM sirf 8K hai — output chhota rakho warna 429
             "groq" -> openAiCompat("https://api.groq.com/openai/v1/chat/completions",
-                key, model, system, history, null, 1536)
+                key, model, system, history, null,
+                minOf(maxTokensOverride ?: 1536, 1536), temperature)
             else -> openAiCompat("https://openrouter.ai/api/v1/chat/completions",
                 key, model, system, history,
                 mapOf("HTTP-Referer" to "https://github.com/freerewards443-sys/mahar-os",
-                      "X-Title" to "Mahar AI"), 3072)
+                      "X-Title" to "Mahar AI"), maxTokensOverride ?: 3072, temperature)
         }
     }
 
     // ---------- Gemini ----------
     private fun gemini(key: String, model: String, system: String,
-                       history: List<Turn>, maxTokens: Int): String {
+                       history: List<Turn>, maxTokens: Int,
+                       temperature: Double = 0.7): String {
         val safeModel = model.trim().replace(Regex("[^A-Za-z0-9._-]"), "")
         val url = "https://generativelanguage.googleapis.com/v1beta/models/" +
             safeModel + ":generateContent"
-        val body = buildGeminiBody(system, history, maxTokens)
+        val body = buildGeminiBody(system, history, maxTokens, temperature)
         val resp = post(url, body.toString(), mapOf("x-goog-api-key" to key))
         val json = try { JSONObject(resp) } catch (e: Exception) {
             throw AiError("Gemini ka jawab samajh nahi aya. Dobara try karo.")
@@ -130,7 +182,7 @@ object AiEngine {
     // ---------- Groq / OpenRouter ----------
     private fun openAiCompat(url: String, key: String, model: String, system: String,
                              history: List<Turn>, extraHeaders: Map<String, String>?,
-                             maxTokens: Int): String {
+                             maxTokens: Int, temperature: Double = 0.7): String {
         val msgs = JSONArray()
         msgs.put(JSONObject().put("role", "system").put("content", system))
         for (t in normalizeHistory(history)) {
@@ -139,7 +191,7 @@ object AiEngine {
         val body = JSONObject()
             .put("model", model)
             .put("messages", msgs)
-            .put("temperature", 0.7)
+            .put("temperature", temperature)
             .put("max_tokens", maxTokens)
         val headers = HashMap<String, String>()
         headers["Authorization"] = "Bearer $key"
@@ -163,8 +215,8 @@ object AiEngine {
         try {
             conn = URL(urlStr).openConnection() as HttpURLConnection
             conn.requestMethod = "POST"
-            conn.connectTimeout = 20000
-            conn.readTimeout = 90000
+            conn.connectTimeout = 12000
+            conn.readTimeout = 60000
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/json")
             for ((k, v) in headers) conn.setRequestProperty(k, v)

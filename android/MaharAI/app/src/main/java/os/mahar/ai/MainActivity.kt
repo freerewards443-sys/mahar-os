@@ -1125,47 +1125,99 @@ class MainActivity : Activity() {
 
     private fun agentLoop(chat: Prefs.Chat) {
         try {
+            // FAST-PATH: saade hukum bina LLM call ke foran
+            val fast = FastPath.parse(lastUserText)
+            if (fast is FastPath.Action.Time) {
+                val now = java.text.SimpleDateFormat("h:mm a, EEEE d MMMM yyyy",
+                    java.util.Locale.ENGLISH).format(java.util.Date())
+                finishAnswer(chat, "Abhi waqt hai: $now")
+                return
+            }
+            if (fast is FastPath.Action.Tool) {
+                addStep("⚡ Foran kar raha hoon…")
+                val result = executeTool(fast.json)
+                val answer = fast.doneText.ifBlank {
+                    result.lineSequence().firstOrNull() ?: "Ho gaya."
+                }
+                finishAnswer(chat, answer)
+                return
+            }
+
             // Taaza maloomat wala sawal = research lazmi, toggle OFF ho tab bhi
             val autoResearch = !researchOn && Research.needsResearch(lastUserText)
             if (autoResearch) {
                 addStep("🔎 Taaza maloomat ka sawal hai — pehle online research " +
                     "kar raha hoon, phir jawab doon ga.")
             }
-            val system = Knowledge.systemPrompt(this, researchOn || autoResearch)
+            val system = Knowledge.systemPrompt(this, researchOn || autoResearch,
+                lastUserText)
             val history = mutableListOf<AiEngine.Turn>()
-            for (m in chat.msgs.takeLast(24)) {
+            for (m in chat.msgs.takeLast(16)) {
                 when (m.role) {
                     "user" -> history.add(AiEngine.Turn("user", m.text))
                     "ai" -> history.add(AiEngine.Turn("assistant", m.text))
                 }
             }
+            // Search fast-path: pehli LLM call bacha li, result seedha model ko
+            if (fast is FastPath.Action.Search) {
+                addStep("🔎 Search kar raha hoon: ${fast.query}")
+                showBrowser()
+                val result = loadAndRead(normalizeUrl(fast.query))
+                history.add(AiEngine.Turn("user",
+                    "TOOL RESULT: " + result.take(3500) +
+                    "\nAb is search result se mukammal jawab do, links ke saath."))
+            }
+
             var finalText: String? = null
-            var steps = 0
-            while (steps < 8) {
+            var llmCalls = 0
+            var toolSteps = 0
+            while (llmCalls < 6 && toolSteps < 20) {
                 if (AgentState.waitIfPaused()) {
                     finalText = "Kaam rok diya gaya hai. Jab chaho, phir keh do."
                     break
                 }
                 AgentState.updateStatus("Soch raha hoon…")
-                val reply = AiEngine.chat(this, system, history)
-                val tool = parseTool(reply)
-                if (tool == null) {
+                // App/research kaam tez model se; aam guftagu quality model se
+                // (warna lamba jawab token cap se kat sakta hai)
+                val taskLike = researchOn || autoResearch ||
+                    Playbooks.select(lastUserText).isNotBlank() ||
+                    fast is FastPath.Action.Search
+                val reply = AiEngine.chat(this, system, history,
+                    fast = taskLike || toolSteps > 0)
+                llmCalls++
+                val plan = ToolProtocol.parsePlan(reply)
+                val single = if (plan == null) parseTool(reply) else null
+                if (plan == null && single == null) {
                     finalText = reply
                     break
                 }
-                steps++
+                val steps = plan ?: listOf(single!!)
                 history.add(AiEngine.Turn("assistant", reply))
-                val result = executeTool(tool)
+                val results = StringBuilder()
+                for ((i, step) in steps.withIndex()) {
+                    if (AgentState.stopped) break
+                    toolSteps++
+                    val result = executeTool(step)
+                    val cap = if (step.optString("tool").startsWith("browser"))
+                        3500 else 1800
+                    results.append("STEP ${i + 1} ${step.optString("tool")}: ")
+                        .append(result.take(cap)).append("\n")
+                    if (stepFailed(result)) {
+                        results.append("(Plan yahan ruka — screen umeed se " +
+                            "alag hai ya step fail hua. Naya plan banao.)\n")
+                        break
+                    }
+                }
                 if (AgentState.stopped) {
                     finalText = "Kaam rok diya gaya hai."
                     break
                 }
-                history.add(AiEngine.Turn("user", "TOOL RESULT: " + result.take(5000)))
+                history.add(AiEngine.Turn("user", "TOOL RESULT:\n$results"))
             }
             if (finalText == null) {
-                // Steps khatam — jo mila us se jawab maango
                 history.add(AiEngine.Turn("user",
-                    "Ab tool band. Jo maloomat mili hai usi se mukammal jawab do."))
+                    "Ab tool band. Jo maloomat mili hai usi se mukammal jawab do: " +
+                    "kya ho gaya, kya baaki hai."))
                 finalText = try {
                     AiEngine.chat(this, system, history)
                 } catch (e: Exception) {
@@ -1173,17 +1225,7 @@ class MainActivity : Activity() {
                     "Sawal chhota kar ke phir poochho."
                 }
             }
-            val answer = finalText ?: "Jawab nahi ban saka. Dobara try karo."
-            chat.msgs.add(Prefs.Msg("ai", answer, System.currentTimeMillis()))
-            saveCurrent()
-            runOnUiThread {
-                hideTyping()
-                typewriterBubble(answer)
-            }
-            AgentState.updateStatus("Ho gaya ✅ — mic dabao aur agla hukum do")
-            if (OverlayService.isShowing() || Prefs.ttsOn(this)) {
-                Voice.speak(this, answer)
-            }
+            finishAnswer(chat, finalText ?: "Jawab nahi ban saka. Dobara try karo.")
         } catch (e: AiEngine.AiError) {
             runOnUiThread {
                 hideTyping()
@@ -1200,6 +1242,26 @@ class MainActivity : Activity() {
         } finally {
             AgentState.end()
             setBusy(false)
+        }
+    }
+
+    private fun stepFailed(result: String): Boolean {
+        val r = result.lowercase()
+        return listOf("nahi mila", "nahi mili", "nahi hua", "ijazat nahi di",
+            "on nahi hai", "masla aya", "khul nahi sakti", "nahi daba",
+            "jagah nahi mili", "parha nahi gaya").any { r.contains(it) }
+    }
+
+    private fun finishAnswer(chat: Prefs.Chat, answer: String) {
+        chat.msgs.add(Prefs.Msg("ai", answer, System.currentTimeMillis()))
+        saveCurrent()
+        runOnUiThread {
+            hideTyping()
+            typewriterBubble(answer)
+        }
+        AgentState.updateStatus("Ho gaya ✅ — mic dabao aur agla hukum do")
+        if (OverlayService.isShowing() || Prefs.ttsOn(this)) {
+            Voice.speak(this, answer)
         }
     }
 
@@ -1269,8 +1331,8 @@ class MainActivity : Activity() {
                     val down = tool.optString("direction", "down") != "up"
                     addStep(if (down) "⬇ Scroll kar raha hoon…" else "⬆ Scroll kar raha hoon…")
                     if (svc.scroll(down)) {
-                        Thread.sleep(700)
-                        "Scroll ho gaya. Nayi screen:\n" + svc.screenText().take(3000)
+                        Thread.sleep(450)
+                        "Scroll ho gaya. Nayi screen:\n" + svc.screenText().take(1800)
                     } else "Scroll nahi hua — shayad screen scroll nahi hoti."
                 }
                 "press" -> {
@@ -1282,8 +1344,8 @@ class MainActivity : Activity() {
                     val key = tool.optString("key", "back")
                     addStep("🔘 $key dab raha hoon…")
                     if (svc.press(key)) {
-                        Thread.sleep(900)
-                        "Ho gaya. Screen:\n" + svc.screenText().take(3000)
+                        Thread.sleep(600)
+                        "Ho gaya. Screen:\n" + svc.screenText().take(1800)
                     } else "Ye button nahi daba."
                 }
                 "remember" -> {
@@ -1316,12 +1378,12 @@ class MainActivity : Activity() {
         addStep("👆 \"$target\" daba raha hoon…")
         OverlayService.show(this)
         val ok = svc.tapText(target)
-        Thread.sleep(1100)
+        Thread.sleep(750)
         return if (ok) {
-            "Daba diya. Nayi screen:\n" + svc.screenText().take(3000)
+            "Daba diya. Nayi screen:\n" + svc.screenText().take(1800)
         } else {
             "\"$target\" screen par nahi mila. Screen par ye hai:\n" +
-                svc.screenText().take(3000)
+                svc.screenText().take(1800)
         }
     }
 
@@ -1334,8 +1396,8 @@ class MainActivity : Activity() {
         addStep("⌨️ Likh raha hoon: ${text.take(60)}")
         OverlayService.show(this)
         val ok = svc.typeText(text)
-        Thread.sleep(600)
-        return if (ok) "Likh diya. Screen:\n" + svc.screenText().take(2500)
+        Thread.sleep(400)
+        return if (ok) "Likh diya. Screen:\n" + svc.screenText().take(1800)
         else "Likhne ki jagah nahi mili. Pehle us field par tap_text karo."
     }
 
@@ -1359,17 +1421,24 @@ class MainActivity : Activity() {
         } catch (e: Exception) { pkg }
     }
 
+    private var cachedApps: List<Pair<String, String>>? = null
+
     private fun openApp(name: String): String {
         if (name.isBlank()) return "App ka naam nahi mila."
         val pm = packageManager
-        val mainIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val apps = pm.queryIntentActivities(mainIntent, 0)
+        // App list cache — har dafa package manager scan slow hota hai
+        val apps = cachedApps ?: run {
+            val mainIntent = Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_LAUNCHER)
+            val list = pm.queryIntentActivities(mainIntent, 0)
+                .map { it.loadLabel(pm).toString() to it.activityInfo.packageName }
+                .filter { it.second != packageName }
+            cachedApps = list
+            list
+        }
         val needle = name.lowercase().trim()
         var best: Pair<String, String>? = null // label to package
-        for (ri in apps) {
-            val label = ri.loadLabel(pm).toString()
-            val pkg = ri.activityInfo.packageName
-            if (pkg == packageName) continue
+        for ((label, pkg) in apps) {
             val l = label.lowercase()
             if (l == needle) { best = label to pkg; break }
             if (best == null && (l.contains(needle) || needle.contains(l))) {
@@ -1393,10 +1462,10 @@ class MainActivity : Activity() {
         OverlayService.show(this) // pehle bar, phir app — warna Android rok sakta hai
         Thread.sleep(350)
         startActivity(launch)
-        Thread.sleep(2800)
+        Thread.sleep(1800)
         val svc = MaharAccessibilityService.instance
         return if (svc != null) {
-            "$label khul gayi. Screen:\n" + svc.screenText().take(3000)
+            "$label khul gayi. Screen:\n" + svc.screenText().take(1800)
         } else {
             "$label khul gayi, lekin App Control ON nahi hai is liye screen parh nahi sakta. " +
             "User ko Settings se Accessibility on karne ko kaho."
@@ -1436,7 +1505,7 @@ class MainActivity : Activity() {
         pageLatch = latch
         runOnUiThread { web.loadUrl(url) }
         latch.await(25, TimeUnit.SECONDS)
-        Thread.sleep(800)
+        Thread.sleep(400)
         return readPage()
     }
 

@@ -158,6 +158,16 @@ object Prefs {
     /** Bubble mic toggle — OFF ho to speech recognition bilkul nahi chalti. */
     fun micEnabled(ctx: Context): Boolean = sp(ctx).getBoolean("mic_enabled", false)
     fun setMicEnabled(ctx: Context, v: Boolean) { sp(ctx).edit().putBoolean("mic_enabled", v).apply() }
+    /** Upload defaults — autonomy: sawal kam, kaam zyada. Settings se badlo. */
+    fun defaultVisibility(ctx: Context): String =
+        sp(ctx).getString("upload_visibility", "Public") ?: "Public"
+    fun setDefaultVisibility(ctx: Context, v: String) {
+        sp(ctx).edit().putString("upload_visibility", v).apply()
+    }
+    fun madeForKids(ctx: Context): Boolean = sp(ctx).getBoolean("made_for_kids", false)
+    fun setMadeForKids(ctx: Context, v: Boolean) {
+        sp(ctx).edit().putBoolean("made_for_kids", v).apply()
+    }
     fun userName(ctx: Context): String = sp(ctx).getString("user_name", "") ?: ""
     fun setUserName(ctx: Context, v: String) { sp(ctx).edit().putString("user_name", v.trim()).apply() }
 

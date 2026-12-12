@@ -269,6 +269,17 @@ class SettingsActivity : Activity() {
             "Har sawal se pehle online search + sources parh kar jawab.",
             Prefs.researchDefault(this)) { Prefs.setResearchDefault(this, it) })
         card.addView(Ui.space(this, 14))
+        card.addView(switchRow("Upload default: Public",
+            "Video/post upload karte waqt bina poochhe Public rakhoon. " +
+            "OFF karo to Unlisted rakhoon ga. Title/description main khud likhta hoon.",
+            Prefs.defaultVisibility(this) == "Public") {
+            Prefs.setDefaultVisibility(this, if (it) "Public" else "Unlisted")
+        })
+        card.addView(Ui.space(this, 14))
+        card.addView(switchRow("Upload audience: bachon ke liye (made for kids)",
+            "Aam tor par OFF rakho. ON ho to har upload par \"made for kids\" chunoonga.",
+            Prefs.madeForKids(this)) { Prefs.setMadeForKids(this, it) })
+        card.addView(Ui.space(this, 14))
         val micState = if (Prefs.micEnabled(this)) "ON 🎙️" else "OFF 🔇"
         card.addView(Ui.text(this, "Bubble mic toggle: $micState", 15f, p.text, bold = true))
         card.addView(Ui.space(this, 4))

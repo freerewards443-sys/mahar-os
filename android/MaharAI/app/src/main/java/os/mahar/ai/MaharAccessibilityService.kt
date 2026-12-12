@@ -35,7 +35,7 @@ class MaharAccessibilityService : AccessibilityService() {
         val root = rootInActiveWindow ?: return ""
         val lines = LinkedHashSet<String>()
         collectText(root, lines, 0)
-        return lines.joinToString("\n").take(6000)
+        return lines.joinToString("\n").take(3500)
     }
 
     private fun collectText(node: AccessibilityNodeInfo?, out: LinkedHashSet<String>, depth: Int) {
@@ -92,7 +92,7 @@ class MaharAccessibilityService : AccessibilityService() {
         node.getBoundsInScreen(rect)
         if (!rect.isEmpty) {
             OverlayService.showTapRing(rect.centerX(), rect.centerY())
-            try { Thread.sleep(450) } catch (e: InterruptedException) { }
+            try { Thread.sleep(250) } catch (e: InterruptedException) { }
         }
         val clicked = node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         if (clicked) return true

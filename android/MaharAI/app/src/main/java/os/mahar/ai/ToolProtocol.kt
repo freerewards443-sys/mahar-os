@@ -37,9 +37,54 @@ object ToolProtocol {
         } catch (e: Exception) { null }
     }
 
+    /**
+     * Multi-step plan: {"plan":[{tool...},{tool...}]} — model aik hi jawab me
+     * poora plan deta hai, app locally chalati hai. Har step ki screen verify
+     * hoti hai; step fail ho to plan ruk kar model dobara sochta hai.
+     * Is se LLM round-trips 6-8 se ghat kar 1-2 reh jate hain.
+     */
+    fun parsePlan(reply: String): List<JSONObject>? {
+        val obj = extractObject(reply) ?: return null
+        val arr = obj.optJSONArray("plan") ?: return null
+        if (arr.length() == 0) return null
+        val out = mutableListOf<JSONObject>()
+        for (i in 0 until minOf(arr.length(), 10)) {
+            val step = arr.optJSONObject(i) ?: return null
+            val tool = step.optString("tool")
+            if (tool.isBlank() || tool !in KNOWN) return null
+            out.add(step)
+        }
+        return out
+    }
+
+    internal fun extractObject(reply: String): JSONObject? {
+        var t = reply.trim()
+        if (t.startsWith("```")) {
+            t = t.removePrefix("```json").removePrefix("```").trim()
+            if (t.endsWith("```")) t = t.dropLast(3).trim()
+        }
+        val start = t.indexOf('{')
+        if (start < 0) return null
+        var depth = 0; var inStr = false; var esc = false; var end = -1
+        for (i in start until t.length) {
+            val c = t[i]
+            when {
+                esc -> esc = false
+                c == '\\' && inStr -> esc = true
+                c == '"' -> inStr = !inStr
+                !inStr && c == '{' -> depth++
+                !inStr && c == '}' -> { depth--; if (depth == 0) { end = i; break } }
+            }
+        }
+        if (end < 0) return null
+        return try { JSONObject(t.substring(start, end + 1)) } catch (e: Exception) { null }
+    }
+
+    // Sirf paisa / kisi shakhs ko message / delete par confirmation.
+    // Upload/Post user ke hukum ki ijazat se hai — yahan NAHI hai.
     private val DANGER = listOf("send", "bhejo", "bhej", "pay", "payment",
-        "delete", "buy", "khareed", "order", "confirm", "transfer",
-        "remove", "uninstall", "place order", "checkout", "submit")
+        "delete", "buy", "khareed", "place order", "checkout", "transfer",
+        "remove", "uninstall")
 
     fun isDangerousTap(target: String): Boolean {
         val lower = target.lowercase()
