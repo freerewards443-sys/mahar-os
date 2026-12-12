@@ -90,11 +90,14 @@ object AiEngine {
         val recent = history.takeLast(12)
         for ((i, t) in recent.withIndex()) {
             val isLast = i == recent.lastIndex
-            val cap = when {
-                isLast -> 6000
-                t.text.startsWith("TOOL RESULT") -> 2200
-                else -> 1200
+            // Purani screens ka one-line digest (OpenPhoneUse pattern):
+            // sirf aakhri tool result poora, purane digest ban jate hain
+            if (!isLast && t.text.startsWith("TOOL RESULT")) {
+                val digest = PhoneHarness.digest("purani", t.text)
+                out.add(Turn(t.role, "TOOL RESULT (digest): $digest"))
+                continue
             }
+            val cap = if (isLast) 6000 else 1200
             out.add(Turn(t.role, t.text.take(cap)))
         }
         return out

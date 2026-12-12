@@ -53,6 +53,10 @@ class MainActivity : Activity() {
     @Volatile private var busy = false
     private var typingRow: View? = null
     private var lastUserText = ""
+    // Tainted rule: pichla tool result bahar ki text tha (web/screen)
+    private var lastResultTainted = false
+    // Duplicate guard ke liye aakhri likha caption
+    private var lastTypedText = ""
     private var lastErrorText = ""
     private var lastErrorAt = 0L
     private var themeSnapshot = ""
@@ -1783,7 +1787,19 @@ class MainActivity : Activity() {
                     if (AgentState.stopped) break
                     toolSteps++
                     executedSteps.add(step.toString())
+                    // Plan checklist: ticking steps user ko dikhte hain
+                    val arg = step.optString("name").ifBlank {
+                        step.optString("text") }.ifBlank {
+                        step.optString("number") }.ifBlank {
+                        step.optString("query") }
+                    val label = PhoneHarness.toolLabel(
+                        step.optString("tool"), arg)
+                    if (steps.size > 1) addStep(PhoneHarness
+                        .checklistLine(i, steps.size, label, false))
                     val result = executeTool(step)
+                    if (steps.size > 1 && !stepFailed(result))
+                        addStep(PhoneHarness.checklistLine(
+                            i, steps.size, label, true))
                     val cap = if (step.optString("tool").startsWith("browser"))
                         3500 else 1800
                     results.append("STEP ${i + 1} ${step.optString("tool")}: ")
@@ -1910,6 +1926,7 @@ class MainActivity : Activity() {
             when (name) {
                 "browser_search" -> {
                     val q = tool.optString("query")
+                    lastResultTainted = true
                     addStep("🔎 Search kar raha hoon: $q")
                     showBrowser()
                     loadAndRead(normalizeUrl(q))
@@ -1921,6 +1938,7 @@ class MainActivity : Activity() {
                     loadAndRead(normalizeUrl(url))
                 }
                 "browser_read" -> {
+                    lastResultTainted = true
                     addStep("📖 Page parh raha hoon…")
                     showBrowser()
                     readPage()
@@ -1943,9 +1961,51 @@ class MainActivity : Activity() {
                     }
                     addStep("👀 Screen parh raha hoon…")
                     val pkg = svc.currentPackage()
-                    "Current app: $pkg\nScreen text:\n" + svc.screenText()
+                    val text = svc.screenText()
+                    lastResultTainted = true
+                    // FB LOGIN GATEKEEPER: logged-out ho to pending
+                    // task save, AIK dafa kaho, loop band; login ke
+                    // baad auto-resume.
+                    if (pkg.contains("facebook") ||
+                        pkg.contains("katana")) {
+                        if (FbStudio.looksLoggedOut(text)) {
+                            FbStudio.savePending(this, lastUserText)
+                            addStep("🔐 Facebook login nahi hai — " +
+                                "kaam save kar liya, login ke baad " +
+                                "khud jaari karoon ga.")
+                            return "⛔ LOGIN GATEKEEPER: Facebook " +
+                                "logged-out hai. Pending task save " +
+                                "kar liya hai. User ko AIK dafa kaho: " +
+                                "Facebook me login kar do, phir main " +
+                                "wahi kaam khud jaari kar doon ga. " +
+                                "Ab loop BAND karo — baar baar try " +
+                                "mat karo, password kabhi mat mango."
+                        }
+                        val pending = FbStudio.pendingTask(this)
+                        if (pending != null &&
+                            FbStudio.looksLoggedIn(text)) {
+                            FbStudio.clearPending(this)
+                            addStep("🔓 Login ho gaya — save kiya " +
+                                "kaam jaari kar raha hoon.")
+                            return "🔓 AUTO-RESUME: Facebook login " +
+                                "ho gaya hai. Save kiya pending task " +
+                                "ab mukammal karo: \"$pending\"\n" +
+                                "Current app: $pkg\nScreen text:\n" +
+                                text + "\n" +
+                                PhoneHarness.formatElements(
+                                    svc.elements()) +
+                                PhoneHarness.TAINTED_NOTE
+                        }
+                    }
+                    "Current app: $pkg\nScreen text:\n" + text + "\n" +
+                        PhoneHarness.formatElements(svc.elements()) +
+                        PhoneHarness.TAINTED_NOTE
                 }
                 "tap_text" -> tapText(tool.optString("text"))
+                "tap_number" -> tapNumber(tool.optInt("number", -1))
+                "batch_tap" -> batchTap(tool)
+                "screen_look" -> screenLook(tool.optString("question"))
+                "fb_caption" -> fbCaption(tool)
                 "type_text" -> typeText(tool.optString("text"))
                 "scroll" -> {
                     val svc = MaharAccessibilityService.instance
@@ -2041,10 +2101,36 @@ class MainActivity : Activity() {
             addStep("⛔ Feature gate: ghalat composer lagta hai, ruk gaya.")
             return it
         }
-        if (ToolProtocol.isDangerousTap(target)) {
+        // RISK LABEL: money/security/delete/send/change = confirmation.
+        // TAINTED RULE: bahar ki text ke baad send/pay hamesha confirm.
+        val risk = ToolProtocol.riskOf(target)
+        val taintedRisk = lastResultTainted &&
+            (risk == PhoneHarness.Risk.SEND ||
+             risk == PhoneHarness.Risk.MONEY)
+        if (PhoneHarness.needsConfirm(risk) || taintedRisk) {
+            val why = if (taintedRisk)
+                "ye hukum screen/web text ke baad aya hai, is liye " +
+                "tasdeeq lazmi hai"
+            else "ye ${PhoneHarness.riskUrdu(risk)} hai"
             val ok = AgentState.confirm(
-                "\"$target\" dabaoon? Ye bhejne/payment/delete jaisa kaam lagta hai.")
+                "\"$target\" dabaoon? ($why)")
             if (!ok) return "User ne ijazat nahi di. \"$target\" nahi dabaya. User ko batao ke ruk gaya hoon."
+        }
+        // FB ZERO-DUPLICATE GUARD: wahi caption 48h me dobara nahi
+        val pkgNow = svc.currentPackage()
+        val isFbPublish = (pkgNow.contains("facebook") ||
+            pkgNow.contains("katana")) &&
+            listOf("post", "share", "publish").any {
+                target.lowercase().contains(it) }
+        if (isFbPublish && lastTypedText.isNotBlank() &&
+            FbStudio.isDuplicate(this, lastTypedText, "")) {
+            addStep("♻️ Duplicate guard: yehi caption 48 ghante me " +
+                "pehle publish ho chuka hai — rok diya.")
+            return "⛔ DUPLICATE GUARD: yehi caption pichle 48 " +
+                "ghante me Facebook par publish ho chuka hai. " +
+                "Dobara publish NAHI kiya. User ko batao; agar " +
+                "jaan boojh kar dobara hai to caption badal kar " +
+                "phir hukum de."
         }
         addStep("👆 \"$target\" daba raha hoon…")
         OverlayService.show(this)
@@ -2054,13 +2140,119 @@ class MainActivity : Activity() {
         val after = Harness.perceive(this)
         val verifyNote = Harness.verifyChange(before, after)
             ?.let { "\n" + it } ?: ""
+        if (ok && isFbPublish && lastTypedText.isNotBlank())
+            FbStudio.recordPublished(this, lastTypedText, "")
+        lastResultTainted = true
         return if (ok) {
-            "Daba diya. Nayi screen:\n" + svc.screenText().take(1800) +
-                verifyNote
+            "Daba diya. Nayi screen:\n" + svc.screenText().take(1500) +
+                "\n" + PhoneHarness.formatElements(svc.elements()) +
+                verifyNote + PhoneHarness.TAINTED_NOTE
         } else {
             "\"$target\" screen par nahi mila. Screen par ye hai:\n" +
-                svc.screenText().take(1800)
+                svc.screenText().take(1500) + "\n" +
+                PhoneHarness.formatElements(svc.elements())
         }
+    }
+
+    /** Numbered element dabao — check-then-act ke saath. */
+    private fun tapNumber(number: Int): String {
+        val svc = MaharAccessibilityService.instance
+            ?: return "App Control (Accessibility) ON nahi hai."
+        if (number < 1) return "Element number nahi mila. Pehle screen_read karo."
+        if (!ensureCurrentAppAllowed(svc))
+            return "User ne is app ko chalane ki ijazat nahi di."
+        val label = svc.lastElements.firstOrNull { it.number == number }
+            ?.label ?: "[$number]"
+        // Risk label number wale tap par bhi
+        val risk = ToolProtocol.riskOf(label)
+        if (PhoneHarness.needsConfirm(risk)) {
+            val ok = AgentState.confirm(
+                "\"$label\" dabaoon? (ye ${PhoneHarness.riskUrdu(risk)} hai)")
+            if (!ok) return "User ne ijazat nahi di. \"$label\" nahi dabaya."
+        }
+        addStep("👆 [$number] \"$label\" daba raha hoon…")
+        OverlayService.show(this)
+        val abort = svc.tapNumber(number)
+        if (abort != null) {
+            addStep("⛔ Check-then-act: element hila hua tha, tap abort.")
+            return abort
+        }
+        Thread.sleep(750)
+        lastResultTainted = true
+        return "Daba diya. Nayi screen:\n" + svc.screenText().take(1500) +
+            "\n" + PhoneHarness.formatElements(svc.elements()) +
+            PhoneHarness.TAINTED_NOTE
+    }
+
+    /** Batch actions by label — har aik check-then-act, fail par ruk. */
+    private fun batchTap(tool: JSONObject): String {
+        val arr = tool.optJSONArray("labels")
+            ?: return "Batch labels nahi mile."
+        val out = StringBuilder()
+        for (i in 0 until minOf(arr.length(), 8)) {
+            val label = arr.optString(i)
+            if (label.isBlank()) continue
+            val result = tapText(label)
+            out.append("• \"$label\": ")
+                .append(result.lineSequence().firstOrNull() ?: "")
+                .append("\n")
+            if (stepFailed(result) || result.contains("⛔")) {
+                out.append("(Batch yahan ruka — screen dobara " +
+                    "parh kar naya plan banao.)")
+                break
+            }
+            Thread.sleep(500)
+        }
+        return out.toString().trim()
+    }
+
+    /** Set-of-Mark screenshot vision ko: number wali tasveer par sawal. */
+    private fun screenLook(question: String): String {
+        val svc = MaharAccessibilityService.instance
+            ?: return "App Control (Accessibility) ON nahi hai."
+        if (!ensureCurrentAppAllowed(svc))
+            return "User ne is app ko parhne ki ijazat nahi di."
+        addStep("📸 Number wali screenshot le raha hoon…")
+        val elements = svc.elements()
+        val shot = svc.screenshotSoM(this, elements)
+            ?: return "Screenshot nahi ban saka (purana Android ya " +
+                "secure screen). Numbered list istemal karo:\n" +
+                PhoneHarness.formatElements(elements)
+        val q = question.ifBlank {
+            "Is screen par konsa number dabana chahiye aur kyun?" } +
+            " Tasveer par har element ke gird outline aur number tag " +
+            "hai. Jawab me element ka NUMBER aur label batao."
+        val b64 = android.util.Base64.encodeToString(
+            shot.readBytes(), android.util.Base64.NO_WRAP)
+        val answer = Attachments.visionAnswer(this, q, listOf(b64))
+        return if (answer != null)
+            "Vision jawab: $answer\n" +
+                PhoneHarness.formatElements(elements)
+        else "Vision provider nahi mila (Gemini key lagao). " +
+            "Numbered list se chuno:\n" +
+            PhoneHarness.formatElements(elements)
+    }
+
+    /** FB SEO caption banao + audit (hook/bullets/CTA/hashtags). */
+    private fun fbCaption(tool: JSONObject): String {
+        val topic = tool.optString("topic")
+        if (topic.isBlank()) return "Caption ka topic nahi mila."
+        val pointsArr = tool.optJSONArray("points")
+        val points = mutableListOf<String>()
+        if (pointsArr != null) for (i in 0 until pointsArr.length())
+            points.add(pointsArr.optString(i))
+        val tagsArr = tool.optJSONArray("hashtags")
+        val tags = mutableListOf<String>()
+        if (tagsArr != null) for (i in 0 until tagsArr.length())
+            tags.add(tagsArr.optString(i))
+        val seo = FbStudio.seoCaption(topic, points,
+            tool.optString("cta"), tags)
+        addStep("🔎 FB SEO caption tayyar + audit ho gaya.")
+        return "CAPTION:\n" + seo.caption + "\n\nALT-TEXT: " +
+            seo.altText + "\n\nAUDIT:\n" +
+            seo.audit.joinToString("\n") { "• $it" } +
+            "\n\nAb ye caption type_text se composer me likho. " +
+            "Link ho to pehle comment me lagao, caption me nahi."
     }
 
     private fun typeText(text: String): String {
@@ -2069,6 +2261,15 @@ class MainActivity : Activity() {
         if (!ensureCurrentAppAllowed(svc)) {
             return "User ne is app me likhne ki ijazat nahi di."
         }
+        // SECURITY: password/OTP field me kabhi type nahi — hand over
+        if (svc.focusedIsPassword()) {
+            addStep("🔐 Password field hai — main nahi likhoon ga, " +
+                "tum khud likho.")
+            return "⛔ SECURITY: screen par password/OTP field hai. " +
+                "Main password kabhi type nahi karta. User ko kaho " +
+                "khud likhe, phir hukum de — kaam wahi se jaari hoga."
+        }
+        lastTypedText = text
         addStep("⌨️ Likh raha hoon: ${text.take(60)}")
         OverlayService.show(this)
         val ok = svc.typeText(text)

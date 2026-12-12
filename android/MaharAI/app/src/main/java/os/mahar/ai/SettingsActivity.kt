@@ -963,7 +963,11 @@ class SettingsActivity : Activity() {
             "MIT license. OCR: ML Kit. Harness patterns in open-source " +
             "projects se seekhe gaye (code copy nahi, apna likha hai): " +
             "droidrun/mobilerun (MIT), droidrun/mobile-harness (MIT), " +
-            "Aelindra/mobile-agent-harness, Tencent AppAgent (MIT). " +
+            "Aelindra/mobile-agent-harness, Tencent AppAgent (MIT), " +
+            "joungminsung/OpenPhoneUse (MIT — numbered elements, " +
+            "check-then-act, risk labels, tainted-text rule), " +
+            "dipeshkrydv/antigem_plugins facebook-automation (MIT — " +
+            "FB login gatekeeper, SEO studio, duplicate guard). " +
             "Muse ki asal awaaz app me nahi hai.",
             12f, p.muted))
         root.addView(card)

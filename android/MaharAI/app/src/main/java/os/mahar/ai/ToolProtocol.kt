@@ -5,8 +5,9 @@ import org.json.JSONObject
 /** Model ke tool JSON ki parsing — pure logic, unit test hoti hai. */
 object ToolProtocol {
     val KNOWN = setOf("browser_search", "browser_open", "browser_read",
-        "open_app", "screen_read", "tap_text", "type_text", "scroll",
-        "press", "remember", "share_latest_video")
+        "browser_click", "open_app", "screen_read", "tap_text",
+        "tap_number", "batch_tap", "screen_look", "fb_caption",
+        "type_text", "scroll", "press", "remember", "share_latest_video")
 
     fun parse(reply: String): JSONObject? {
         var t = reply.trim()
@@ -103,14 +104,12 @@ object ToolProtocol {
         return try { JSONObject(t.substring(start, end + 1)) } catch (e: Exception) { null }
     }
 
-    // Sirf paisa / kisi shakhs ko message / delete par confirmation.
-    // Upload/Post user ke hukum ki ijazat se hai — yahan NAHI hai.
-    private val DANGER = listOf("send", "bhejo", "bhej", "pay", "payment",
-        "delete", "buy", "khareed", "place order", "checkout", "transfer",
-        "remove", "uninstall")
+    // Risk label (OpenPhoneUse pattern): money/security/delete/send/
+    // change = confirmation. Upload/Post user ke hukum ki ijazat se
+    // hai — SAFE hai, confirmation NAHI.
+    fun riskOf(target: String): PhoneHarness.Risk =
+        PhoneHarness.riskOf(target)
 
-    fun isDangerousTap(target: String): Boolean {
-        val lower = target.lowercase()
-        return DANGER.any { lower.contains(it) }
-    }
+    fun isDangerousTap(target: String): Boolean =
+        PhoneHarness.needsConfirm(PhoneHarness.riskOf(target))
 }
