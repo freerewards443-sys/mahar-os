@@ -62,6 +62,71 @@ return "VERIFY: screen nahi badli — tap shayad nahi laga. " +
 return null
 }
 
+/**
+* supports() check (mobile-harness pattern): kaam shuru karne se pehle
+* dekho salahiyat maujood hai ya nahi — accessibility, feature toggle,
+* skill toggle. Na ho to andaze se agay mat barho, saaf batao.
+*/
+fun supports(ctx: Context, featureId: String? = null,
+skillId: String? = null): String? {
+if (!MaharAccessibilityService.isOn()) {
+return "App Control (Accessibility) ON nahi hai — screen " +
+"parh/daba nahi sakta. Settings > Accessibility > " +
+"Downloaded apps > Mahar AI ON karo."
+}
+if (featureId != null && !FeatureToggles.isOn(ctx, featureId)) {
+return "Ye feature Settings > Features me OFF hai — pehle " +
+"ON karo, phir hukum do."
+}
+if (skillId != null && !Skills.isOn(ctx, skillId)) {
+return "Ye skill Settings > Skills me OFF hai."
+}
+return null
+}
+
+/**
+* Pre/postcondition (mobile-agent-harness pattern): step se pehle
+* expected element screen par hona chahiye (pre), step ke baad
+* expected nateeja dikhna chahiye (post). Post fail = flow stale,
+* seekha note update karo taake agli dafa naya layout istemal ho.
+*/
+fun checkPrecondition(perception: Perception?,
+expectedOnScreen: String): String? {
+if (perception == null || expectedOnScreen.isBlank()) return null
+if (perception.screenText.contains(expectedOnScreen,
+ignoreCase = true)) return null
+return "PRECONDITION FAIL: '$expectedOnScreen' screen par nahi " +
+"hai (${perception.appName}/${perception.screenName}). " +
+"Scroll karo, menu kholo, ya sahi screen par jao — phir step karo."
+}
+
+fun checkPostcondition(ctx: Context, before: Perception?,
+after: Perception?, expectedOnScreen: String): String? {
+val fail = verifyChange(before, after, expectedOnScreen)
+if (fail != null && after != null) {
+markStale(ctx, after.appName,
+"Layout badla lagta hai: '${after.screenName}' screen par " +
+"expected '$expectedOnScreen' nahi mila. Agli dafa pehle " +
+"screen gaur se parho.")
+}
+return fail
+}
+
+/** Stale marking: purana map ghalat nikla to note seekh lo. */
+fun markStale(ctx: Context, appName: String, note: String) {
+PlatformAtlas.learnLayout(ctx, appName, note)
+}
+
+/**
+* Exploration note (AppAgent pattern): nayi app/screen explore kar ke
+* jo seekha wo knowledge base me likh do, agli dafa wahi kaam ayega.
+*/
+fun recordExploration(ctx: Context, appName: String,
+screenName: String, note: String) {
+PlatformAtlas.learnLayout(ctx, appName,
+"Screen '$screenName': $note")
+}
+
 val LOOP_PROMPT = """
 HARNESS LOOP (har kaam isi tartib se):
 1. PERCEIVE: pehle screen_read se dekho kis app/screen par ho, kya dikh raha hai.

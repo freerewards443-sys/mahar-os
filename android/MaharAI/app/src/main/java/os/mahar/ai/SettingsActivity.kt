@@ -877,8 +877,13 @@ class SettingsActivity : Activity() {
         card.addView(update, Ui.lp())
         card.addView(Ui.space(this, 12))
         card.addView(Ui.text(this,
-            "Credits: Pyari Urdu awaaz Piper (ur_PK-fasih) + sherpa-onnx, " +
-            "MIT license. Muse ki asal awaaz app me nahi hai.",
+            "Credits: Neural awaazein Piper (Aegis female Urdu — " +
+            "mahwizzzz, Fasih male Urdu, Jenny English) + sherpa-onnx, " +
+            "MIT license. OCR: ML Kit. Harness patterns in open-source " +
+            "projects se seekhe gaye (code copy nahi, apna likha hai): " +
+            "droidrun/mobilerun (MIT), droidrun/mobile-harness (MIT), " +
+            "Aelindra/mobile-agent-harness, Tencent AppAgent (MIT). " +
+            "Muse ki asal awaaz app me nahi hai.",
             12f, p.muted))
         root.addView(card)
     }
