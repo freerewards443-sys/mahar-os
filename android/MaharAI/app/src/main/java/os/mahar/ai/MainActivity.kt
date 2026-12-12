@@ -84,6 +84,9 @@ class MainActivity : Activity() {
     private lateinit var clickRing: View
     private lateinit var webFrame: FrameLayout
     private lateinit var callChip: TextView
+    // v1.7: slim status line (steps jawab ko nahi dabate)
+    private lateinit var statusLine: TextView
+    private val stepHistory = mutableListOf<String>()
     // v1.6 attachments + features
     private val pendingAtts = mutableListOf<Attachments.Att>()
     private lateinit var attachRow: LinearLayout
@@ -240,12 +243,34 @@ class MainActivity : Activity() {
 
         // Chat
         chatScroll = ScrollView(this)
+        chatScroll.isFillViewport = true
         chatBox = Ui.col(this)
+        chatBox.gravity = Gravity.BOTTOM
         chatBox.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 10))
         chatScroll.addView(chatBox)
         root.addView(chatScroll, Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        // Research chip + key banner
+        // v1.7 slim live status line — steps yahan, jawab ke upar nahi
+        statusLine = Ui.text(this, "", 12f, p.muted)
+        statusLine.maxLines = 1
+        statusLine.ellipsize = android.text.TextUtils.TruncateAt.END
+        statusLine.setPadding(Ui.dp(this, 16), Ui.dp(this, 3),
+            Ui.dp(this, 16), Ui.dp(this, 3))
+        statusLine.visibility = View.GONE
+        statusLine.setOnClickListener {
+            if (stepHistory.isNotEmpty()) {
+                AlertDialog.Builder(this)
+                    .setTitle("⚙️ Kaam ke steps")
+                    .setMessage(stepHistory.takeLast(30).joinToString("\n"))
+                    .setPositiveButton("Band karo", null).show()
+            }
+        }
+        root.addView(statusLine)
+
+        // Research chip + key banner — horizontal scroll, composer ke
+        // bilkul upar fixed (beech screen me nahi latkegi)
+        val chipScroll = android.widget.HorizontalScrollView(this)
+        chipScroll.isHorizontalScrollBarEnabled = false
         val chipRow = Ui.row(this)
         chipRow.setPadding(Ui.dp(this, 14), Ui.dp(this, 4), Ui.dp(this, 14), Ui.dp(this, 4))
         researchChip = Ui.chip(this, p, "")
@@ -283,7 +308,7 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams.WRAP_CONTENT)
         clp.leftMargin = Ui.dp(this, 8)
         callChip.setOnClickListener {
-            startActivity(Intent(this, CallSettingsActivity::class.java))
+            startActivity(Intent(this, CallModeActivity::class.java))
         }
         callChip.setOnLongClickListener {
             CallMode.setEnabled(this, !CallMode.enabled(this))
@@ -325,7 +350,8 @@ class MainActivity : Activity() {
             }
             chipRow.addView(banner, blp)
         }
-        root.addView(chipRow)
+        chipScroll.addView(chipRow)
+        root.addView(chipScroll)
         updateResearchChip()
 
         // Attachment preview chips (composer ke upar)
@@ -818,13 +844,15 @@ class MainActivity : Activity() {
             showEmptyState()
             return
         }
+        stepHistory.clear()
         for (m in c.msgs) {
             when (m.role) {
                 "user" -> addBubble("user", m.text, animate = false)
                 "ai" -> addBubble("ai", m.text, animate = false)
-                "step" -> addStepView(m.text)
+                "step" -> stepHistory.add(m.text)
             }
         }
+        if (stepHistory.isNotEmpty()) showStatus(stepHistory.last())
         scrollToBottom()
     }
 
@@ -952,7 +980,7 @@ class MainActivity : Activity() {
         }
         drawerAction("📞  Call Mode") {
             closeDrawer()
-            startActivity(Intent(this, CallSettingsActivity::class.java))
+            startActivity(Intent(this, CallModeActivity::class.java))
         }
         drawerAction("📞  Call reports") {
             closeDrawer()
@@ -1225,19 +1253,15 @@ class MainActivity : Activity() {
         return b
     }
 
+    private fun showStatus(text: String) {
+        if (!::statusLine.isInitialized) return
+        statusLine.text = "⚙️ $text  (tap = saare steps)"
+        statusLine.visibility = View.VISIBLE
+    }
+
     private fun addStepView(text: String) {
-        val t = Ui.text(this, text, 13f, p.muted)
-        t.gravity = Gravity.CENTER
-        t.background = Ui.rounded(p.surface2, 14f, this)
-        t.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6))
-        val wrap = Ui.row(this)
-        wrap.gravity = Gravity.CENTER
-        wrap.addView(t)
-        val lp = Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT)
-        lp.topMargin = Ui.dp(this, 6)
-        chatBox.addView(wrap, lp)
-        scrollToBottom()
+        stepHistory.add(text)
+        showStatus(text)
     }
 
     private fun addStep(text: String) {
@@ -1294,6 +1318,7 @@ class MainActivity : Activity() {
     // Wahi mic toggle jo bubble badge par hai — dono sync rehte hain.
     private var cancelChatListen: (() -> Unit)? = null
     private var chatListening = false
+    private var micTimeout: Runnable? = null
 
     private fun updateSpeakerIcon() {
         if (!::speakerBtn.isInitialized) return
@@ -1334,11 +1359,25 @@ class MainActivity : Activity() {
         if (!Prefs.micEnabled(this) || chatListening || busy) return
         Voice.stopSpeaking()
         chatListening = true
+        micTimeout?.let { main.removeCallbacks(it) }
+        micTimeout = Runnable {
+            if (chatListening) {
+                cancelChatListen?.invoke(); cancelChatListen = null
+                chatListening = false
+                micBtn.animate().scaleX(1f).scaleY(1f).setDuration(300).start()
+                input.hint = "Mahar AI ko hukum do… (mic dobara dabao)"
+                Toast.makeText(this,
+                    "Kuch suna nahi — mic band kar diya, dobara dabao 🎙️",
+                    Toast.LENGTH_SHORT).show()
+            }
+        }
+        main.postDelayed(micTimeout!!, 20000)
         micBtn.animate().scaleX(1.3f).scaleY(1.3f).setDuration(300).start()
         input.hint = "Sun raha hoon… bolo"
         cancelChatListen = Voice.listenOnce(this,
             onState = { state ->
                 if (state == "listening") return@listenOnce
+                micTimeout?.let { main.removeCallbacks(it) }
                 chatListening = false
                 micBtn.animate().scaleX(1f).scaleY(1f).setDuration(300).start()
                 input.hint = if (Prefs.micEnabled(this)) "Mahar AI ko hukum do…"

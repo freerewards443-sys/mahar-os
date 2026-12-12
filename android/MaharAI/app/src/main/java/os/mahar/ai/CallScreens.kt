@@ -354,3 +354,120 @@ class CallReportsActivity : Activity() {
         setContentView(scroll)
     }
 }
+
+/**
+ * 📞 CALL MODE — ALAG MODE, alag screen (v1.7).
+ * Switch ON karte hi ye dedicated full screen khulti hai, chat se mili
+ * hui nahi: bara mascot, mode status, schedule, hidayat, reports,
+ * aur test-call simulation.
+ */
+class CallModeActivity : Activity() {
+    private lateinit var p: Ui.Palette
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        p = Ui.palette(this)
+        Ui.applyWindow(this, p)
+        build()
+    }
+
+    override fun onResume() { super.onResume(); build() }
+
+    private fun build() {
+        val scroll = ScrollView(this)
+        scroll.setBackgroundColor(p.bg)
+        val root = Ui.col(this)
+        root.setPadding(Ui.dp(this, 20), Ui.dp(this, 20),
+            Ui.dp(this, 20), Ui.dp(this, 32))
+        scroll.addView(root)
+
+        val head = Ui.row(this)
+        val back = Ui.text(this, "← Chat", 16f, p.text, bold = true)
+        back.setPadding(Ui.dp(this, 8), Ui.dp(this, 6),
+            Ui.dp(this, 12), Ui.dp(this, 6))
+        back.setOnClickListener { finish() }
+        head.addView(back)
+        head.addView(Ui.text(this, "📞 Call Mode", 24f, p.text, bold = true))
+        root.addView(head)
+        root.addView(Ui.space(this, 16))
+
+        val mascot = MascotView(this)
+        val mlp = LinearLayout.LayoutParams(Ui.dp(this, 170), Ui.dp(this, 170))
+        mlp.gravity = android.view.Gravity.CENTER_HORIZONTAL
+        root.addView(mascot, mlp)
+        root.addView(Ui.space(this, 12))
+
+        val on = CallMode.enabled(this)
+        val status = Ui.text(this,
+            if (on) "🟢 Call Mode ON hai\nCall aye to main attend kar ke " +
+                "asal bande ki tarah baat karoon ga."
+            else "⚪ Call Mode OFF hai\nON karo to call aane par main " +
+                "tumhara assistant ban kar baat karoon ga.",
+            17f, p.text, bold = true)
+        status.gravity = android.view.Gravity.CENTER
+        root.addView(status)
+        root.addView(Ui.space(this, 16))
+
+        val toggle = Ui.primaryButton(this, p,
+            if (on) "⏹ Call Mode band karo" else "▶️ Call Mode ON karo")
+        toggle.setOnClickListener {
+            CallMode.setEnabled(this, !on)
+            Toast.makeText(this,
+                if (!on) "Call Mode ON 📞" else "Call Mode OFF",
+                Toast.LENGTH_SHORT).show()
+            build()
+        }
+        root.addView(toggle, Ui.lp())
+        root.addView(Ui.space(this, 18))
+
+        fun info(label: String, value: String) {
+            root.addView(Ui.text(this, label, 13f, p.muted, bold = true))
+            root.addView(Ui.text(this,
+                value.ifBlank { "— set nahi hai" }, 15f, p.text))
+            root.addView(Ui.space(this, 12))
+        }
+        info("🕐 Schedule", CallMode.schedule(this)
+            .ifBlank { "Har waqt (schedule set nahi)" })
+        info("👥 Kis ki call attend karoon",
+            when (CallMode.contactsFilter(this)) {
+                "unknown" -> "Sirf unknown numbers"
+                "saved" -> "Sirf saved contacts"
+                else -> "Sab ki calls"
+            } + " • ${CallMode.ringDelaySec(this)} second baad uthaoon ga")
+        info("📝 Tumhari hidayat", CallMode.instructions(this))
+        info("👋 Greeting",
+            CallMode.fill(CallMode.greeting(this), CallMode.ownerName(this)))
+
+        val unseen = try { CallMode.unseenCount(this) } catch (e: Exception) { 0 }
+        val reportsBtn = Ui.ghostButton(this, p,
+            "📞 Call reports" + if (unseen > 0) " ($unseen nayi)" else "")
+        reportsBtn.setOnClickListener {
+            startActivity(Intent(this, CallReportsActivity::class.java))
+        }
+        root.addView(reportsBtn, Ui.lp())
+        root.addView(Ui.space(this, 10))
+
+        val testBtn = Ui.ghostButton(this, p, "🧪 Test call — suno main kya kahoon ga")
+        testBtn.setOnClickListener {
+            val line = CallMode.fill(CallMode.greeting(this),
+                CallMode.ownerName(this))
+            Voice.speak(this, line)
+            Toast.makeText(this, line, Toast.LENGTH_LONG).show()
+        }
+        root.addView(testBtn, Ui.lp())
+        root.addView(Ui.space(this, 10))
+
+        val settingsBtn = Ui.ghostButton(this, p, "⚙️ Call Mode settings")
+        settingsBtn.setOnClickListener {
+            startActivity(Intent(this, CallSettingsActivity::class.java))
+        }
+        root.addView(settingsBtn, Ui.lp())
+        root.addView(Ui.space(this, 16))
+        root.addView(Ui.text(this,
+            "Sach: Android call ki awaaz par pabandi lagata hai. " +
+            "Default phone app ki ijazat ho to speaker par baat hogi, " +
+            "warna polite SMS + report banegi. Har phone par test lazmi hai.",
+            13f, p.muted))
+        setContentView(scroll)
+    }
+}

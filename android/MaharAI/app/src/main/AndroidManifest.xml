@@ -189,6 +189,10 @@
 
         <!-- Call Mode: settings + reports -->
         <activity
+            android:name=".CallModeActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+        <activity
             android:name=".CallSettingsActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden" />

@@ -395,9 +395,24 @@ class CallModeTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        CallMode.setEnabled(applicationContext,
-            !CallMode.enabled(applicationContext))
+        val turningOn = !CallMode.enabled(applicationContext)
+        CallMode.setEnabled(applicationContext, turningOn)
         refresh()
+        if (turningOn) {
+            val i = Intent(applicationContext, CallModeActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            try {
+                if (Build.VERSION.SDK_INT >= 34) {
+                    val pi = android.app.PendingIntent.getActivity(
+                        applicationContext, 7, i,
+                        android.app.PendingIntent.FLAG_UPDATE_CURRENT or
+                            android.app.PendingIntent.FLAG_IMMUTABLE)
+                    startActivityAndCollapse(pi)
+                } else {
+                    @Suppress("DEPRECATION") startActivityAndCollapse(i)
+                }
+            } catch (e: Exception) { }
+        }
     }
 
     private fun refresh() {

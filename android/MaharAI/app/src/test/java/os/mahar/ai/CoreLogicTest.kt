@@ -369,4 +369,36 @@ class CoreLogicTest {
         val b = Harness.signature("com.x", "Subscriptions Home Shorts")
         assertEquals(a, b)
     }
+
+    @Test fun skillsExpandedAndSelection() {
+        assertTrue("skills count " + Skills.ALL.size, Skills.ALL.size >= 40)
+        // Poll hukum par poll skill text-post skill se upar
+        val poll = Skills.ALL.maxByOrNull {
+            Skills.score(it, "facebook group me poll lagao") }!!
+        assertTrue(poll.id.contains("poll"))
+        val wa = Skills.ALL.maxByOrNull {
+            Skills.score(it, "whatsapp poll banao") }!!
+        assertEquals("wa_poll", wa.id)
+        val alarm = Skills.ALL.maxByOrNull {
+            Skills.score(it, "alarm lagao subah 6 baje") }!!
+        assertEquals("clock_alarm", alarm.id)
+        // Har skill mukammal hai
+        for (s in Skills.ALL) {
+            assertTrue(s.id, s.structure.isNotBlank() &&
+                s.steps.isNotBlank() && s.verification.isNotBlank() &&
+                s.recovery.isNotBlank() && s.triggers.isNotEmpty())
+        }
+    }
+
+    @Test fun harnessConfidenceAndRanking() {
+        assertEquals(0, Harness.confidence(null))
+        val p = Harness.Perception("com.google.android.youtube",
+            "YouTube", "Home", "Home Shorts Subscriptions Create Library",
+            "sig")
+        assertTrue(Harness.confidence(p) >= 80)
+        assertEquals("Poll", Harness.rankElement("poll",
+            listOf("Photo", "Poll", "Live video")))
+        assertEquals(null, Harness.rankElement("poll",
+            listOf("Photo", "Video")))
+    }
 }

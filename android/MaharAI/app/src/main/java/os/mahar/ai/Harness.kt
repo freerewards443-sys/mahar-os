@@ -127,6 +127,31 @@ PlatformAtlas.learnLayout(ctx, appName,
 "Screen '$screenName': $note")
 }
 
+fun confidence(p: Perception?): Int {
+if (p == null) return 0
+var c = 20
+if (p.appName != p.pkg) c += 30
+if (p.screenName != "unknown") c += 30
+if (p.screenText.length > 80) c += 20
+return c.coerceAtMost(100)
+}
+/** Element ranking: exact label > contains > Urdu synonym > position hint. */
+fun rankElement(label: String, candidates: List<String>): String? {
+val l = label.lowercase().trim()
+return candidates.maxByOrNull { cand ->
+val c = cand.lowercase()
+when {
+c == l -> 100
+c.startsWith(l) -> 80
+c.contains(l) -> 60
+l.split(" ").any { it.length > 2 && c.contains(it) } -> 30
+else -> 0
+}
+}?.takeIf { cand ->
+val c = cand.lowercase()
+c.contains(l) || l.split(" ").any { it.length > 2 && c.contains(it) }
+}
+
 val LOOP_PROMPT = """
 HARNESS LOOP (har kaam isi tartib se):
 1. PERCEIVE: pehle screen_read se dekho kis app/screen par ho, kya dikh raha hai.
@@ -153,7 +178,7 @@ val steps: String, val verification: String,
 val recovery: String, val defaultOn: Boolean = true
 )
 
-val ALL = listOf(
+val CORE = listOf(
 Skill("poll", "📊 Poll banana",
 "User poll/raye shumaari mange — text post NAHI, asal poll feature",
 listOf("poll", "raye", "vote", "option do", "sawal poochho logo se"),
@@ -255,6 +280,8 @@ listOf("settings", "permission", "accessibility", "battery", "wifi"),
 "Restricted setting: popup OK → App info → ⋮ → Allow restricted settings → wapas Accessibility."),
 )
 
+val ALL: List<Skill> get() = CORE + SkillsExtra.ALL
+
 private fun sp(ctx: Context) =
 ctx.getSharedPreferences("mahar_skills", Context.MODE_PRIVATE)
 
@@ -268,13 +295,17 @@ sp(ctx).edit().putBoolean("skill_$id", on).apply()
 }
 
 /** Hukum ke mutabiq sirf mutaliqa skill(s) chuno (max 2). */
-fun select(ctx: Context, userText: String): List<Skill> {
+fun score(skill: Skill, userText: String): Int {
 val t = userText.lowercase()
-return ALL.filter { skill ->
-isOn(ctx, skill.id) &&
-skill.triggers.any { t.contains(it)}
-}.take(2)
+var sc = 0
+for (tr in skill.triggers) if (t.contains(tr)) sc += tr.length
+// Poll hamesha text-post skill se jeete
+if (skill.id.contains("poll") && t.contains("poll")) sc += 100
+return sc
 }
+fun select(ctx: Context, userText: String): List<Skill> =
+ALL.filter { isOn(ctx, it.id) && score(it, userText) > 0 }
+.sortedByDescending { score(it, userText) }.take(2)
 
 fun promptFor(ctx: Context, userText: String): String {
 val skills = select(ctx, userText)
