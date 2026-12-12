@@ -415,67 +415,105 @@ class SettingsActivity : Activity() {
         card.addView(rateBar)
         card.addView(Ui.text(this, "Dheere ← → Tez (beech wali sab se natural hai)",
             12f, p.muted))
+        card.addView(Ui.space(this, 12))
+        card.addView(Ui.text(this, "Awaaz ki unchai (pitch)", 15f, p.text,
+            bold = true))
+        val pitchBar = SeekBar(this)
+        pitchBar.max = 70
+        pitchBar.progress = ((Prefs.ttsPitch(this) - 0.7f) * 100).toInt()
+        pitchBar.setOnSeekBarChangeListener(
+            object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, progress: Int,
+                                               fromUser: Boolean) {
+                    if (fromUser) Voice.setPitch(this@SettingsActivity,
+                        0.7f + progress / 100f)
+                }
+                override fun onStartTrackingTouch(bar: SeekBar?) { }
+                override fun onStopTrackingTouch(bar: SeekBar?) {
+                    Voice.speak(this@SettingsActivity,
+                        "Assalam-o-Alaikum, ye meri awaaz hai.")
+                }
+            })
+        card.addView(pitchBar)
+        card.addView(Ui.text(this,
+            "Neeche ← → Unchi (Google awaaz par asar; Piper neural awaaz " +
+            "apni asal unchai par rehti hai)", 12f, p.muted))
         card.addView(Ui.space(this, 16))
-        card.addView(Ui.text(this, "🌸 Pyari Urdu awaaz (Piper, offline)",
+        card.addView(Ui.text(this, "🌸 Neural awaazein (Piper, offline)",
             15f, p.text, bold = true))
         card.addView(Ui.space(this, 4))
-        val piperStatus = Ui.text(this, "", 13f, p.muted)
-        card.addView(piperStatus)
+        card.addView(Ui.text(this,
+            "Insaan jaisi natural awaazein. Jo pasand aye download karo " +
+            "(aik dafa, phir bina internet), ▶ se suno, ✅ wali meri " +
+            "default awaaz banegi. Numbers aur waqt bhi alfaaz me " +
+            "parhoon ga, jumlon me natural waqfa hoga.",
+            13f, p.muted))
         card.addView(Ui.space(this, 8))
         val piperBox = Ui.col(this)
         card.addView(piperBox)
         fun renderPiper() {
             piperBox.removeAllViews()
-            if (PiperTts.isDownloaded(this)) {
-                piperStatus.text = "Download ho chuki hai — yehi meri " +
-                    "default awaaz hai, bilkul offline chalti hai. " +
-                    "Bolte hue \"ruko\" kaho to foran chup ho jata hoon."
-                val preview = Ui.ghostButton(this, p, "▶ Pyari awaaz suno")
-                preview.setOnClickListener {
-                    Voice.speak(this, "Assalam-o-Alaikum, main Mahar AI " +
-                        "hoon. Ye meri pyari Urdu awaaz hai, kaisi lagi?")
+            for (pack in PiperTts.PACKS) {
+                val downloaded = PiperTts.isDownloaded(this, pack.id)
+                val chosen = Prefs.piperVoice(this) == pack.id && downloaded
+                val mark = if (chosen) "✅ " else ""
+                piperBox.addView(Ui.text(this, mark + pack.label, 14f,
+                    p.text, bold = true))
+                piperBox.addView(Ui.text(this,
+                    pack.desc + " Download: " + pack.sizeLabel, 12f, p.muted))
+                piperBox.addView(Ui.space(this, 6))
+                if (downloaded) {
+                    val row = Ui.row(this)
+                    val preview = Ui.ghostButton(this, p, "▶ Suno")
+                    preview.setOnClickListener {
+                        Prefs.setPiperVoice(this, pack.id)
+                        Prefs.setPiperDefault(this, true)
+                        Voice.speak(this, "Assalam-o-Alaikum, main Mahar AI " +
+                            "hoon. Ye meri awaaz hai, kaisi lagi?")
+                        renderPiper()
+                    }
+                    row.addView(preview, Ui.lp(0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                    val del = Ui.ghostButton(this, p, "🗑 Delete")
+                    del.setTextColor(p.danger)
+                    del.setOnClickListener {
+                        PiperTts.deletePack(this, pack.id)
+                        Toast.makeText(this, "Awaaz delete ho gayi.",
+                            Toast.LENGTH_SHORT).show()
+                        renderPiper()
+                    }
+                    row.addView(del, Ui.lp(0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                    piperBox.addView(row)
+                } else {
+                    val dl = Ui.primaryButton(this, p,
+                        "⬇ Download karo (" + pack.sizeLabel + ")")
+                    dl.setOnClickListener {
+                        dl.isEnabled = false
+                        dl.text = "Download ho raha hai… 0%"
+                        PiperTts.downloadPack(this, pack.id,
+                            onProgress = { pct ->
+                                runOnUiThread {
+                                    dl.text = if (pct < 0)
+                                        "Files tayyar ho rahi hain… sabar"
+                                    else "Download ho raha hai… $pct%"
+                                }
+                            },
+                            onDone = { ok, msg ->
+                                runOnUiThread {
+                                    Toast.makeText(this, msg,
+                                        Toast.LENGTH_LONG).show()
+                                    if (ok) Voice.speak(this,
+                                        "Assalam-o-Alaikum, main Mahar AI " +
+                                        "hoon. Ye meri nayi awaaz hai, " +
+                                        "kaisi lagi?")
+                                    renderPiper()
+                                }
+                            })
+                    }
+                    piperBox.addView(dl, Ui.lp())
                 }
-                piperBox.addView(preview, Ui.lp())
-                piperBox.addView(Ui.space(this, 8))
-                val del = Ui.ghostButton(this, p, "🗑 Awaaz delete karo")
-                del.setTextColor(p.danger)
-                del.setOnClickListener {
-                    PiperTts.delete(this)
-                    Toast.makeText(this, "Pyari awaaz delete ho gayi — " +
-                        "Google awaaz chalegi.", Toast.LENGTH_LONG).show()
-                    renderPiper()
-                }
-                piperBox.addView(del, Ui.lp())
-            } else {
-                piperStatus.text = "Neural Urdu awaaz, insaan jaisi natural. " +
-                    "Aik dafa ${PiperTts.MODEL_SIZE_LABEL} download hogi, phir " +
-                    "bina internet ke chalegi. APK me shamil nahi hai taake " +
-                    "app halki rahe."
-                val dl = Ui.primaryButton(this, p,
-                    "⬇ Pyari Urdu awaaz download karo (${PiperTts.MODEL_SIZE_LABEL})")
-                dl.setOnClickListener {
-                    dl.isEnabled = false
-                    dl.text = "Download ho raha hai… 0%"
-                    PiperTts.download(this,
-                        onProgress = { pct ->
-                            runOnUiThread {
-                                dl.text = if (pct < 0)
-                                    "Files khul rahi hain… thoda sabar"
-                                else "Download ho raha hai… $pct%"
-                            }
-                        },
-                        onDone = { ok, msg ->
-                            runOnUiThread {
-                                Toast.makeText(this, msg,
-                                    Toast.LENGTH_LONG).show()
-                                if (ok) Voice.speak(this,
-                                    "Assalam-o-Alaikum, main Mahar AI hoon. " +
-                                    "Ye meri pyari Urdu awaaz hai.")
-                                renderPiper()
-                            }
-                        })
-                }
-                piperBox.addView(dl, Ui.lp())
+                piperBox.addView(Ui.space(this, 14))
             }
         }
         renderPiper()

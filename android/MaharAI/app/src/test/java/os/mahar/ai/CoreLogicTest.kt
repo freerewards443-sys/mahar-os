@@ -281,4 +281,21 @@ class CoreLogicTest {
         // Aam baat par modules nahi — prompt halka
         assertEquals("", Training.select("salam, kya haal hai"))
     }
+
+    @Test fun speechTextNumbersAndPauses() {
+        val s = SpeechText.prepare("Rs 1500 mile, 50% discount! Time 14:30 hai...")
+        assertTrue(s.contains("hazaar"))
+        assertTrue(s.contains("rupay"))
+        assertTrue(s.contains("feesad"))
+        assertTrue(s.contains("baj kar"))
+        assertEquals("ninaanway", SpeechText.numberWords(99))
+        assertEquals("do sau", SpeechText.numberWords(200))
+    }
+
+    @Test fun tokensFromPiperJson() {
+        val json = "{\"phoneme_id_map\":{\"_\":[0],\"a\":[7],\" \":[3]}}"
+        val tokens = PiperTts.tokensFromJson(json)
+        assertTrue(tokens.startsWith("_ 0"))
+        assertTrue(tokens.contains("a 7"))
+    }
 }

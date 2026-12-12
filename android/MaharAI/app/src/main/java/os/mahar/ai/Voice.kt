@@ -96,7 +96,7 @@ object Voice {
     private fun applyBestVoice(ctx: Context) {
         val engine = tts ?: return
         try {
-            engine.setPitch(1.0f)
+            engine.setPitch(Prefs.ttsPitch(ctx))
             engine.setSpeechRate(Prefs.ttsRate(ctx))
             val voices = try { engine.voices?.toList() ?: emptyList() }
                 catch (e: Exception) { emptyList() }
@@ -183,6 +183,11 @@ object Voice {
         try { tts?.setSpeechRate(rate) } catch (e: Exception) { }
     }
 
+    fun setPitch(ctx: Context, pitch: Float) {
+        Prefs.setTtsPitch(ctx, pitch)
+        try { tts?.setPitch(pitch) } catch (e: Exception) { }
+    }
+
     /** Jumlon me todo — har jumla alag, darmiyan halka waqfa (robotic nahi). */
     fun chunkSentences(text: String): List<String> =
         text.split(Regex("(?<=[.!?۔])\\s+"))
@@ -211,7 +216,7 @@ object Voice {
             }
             var waited = 0
             while (!ttsReady && waited < 3000) { Thread.sleep(200); waited += 200 }
-            val chunks = chunkSentences(clean)
+            val chunks = chunkSentences(SpeechText.prepare(clean))
             chunks.forEachIndexed { i, chunk ->
                 val mode = if (i == 0) TextToSpeech.QUEUE_FLUSH
                     else TextToSpeech.QUEUE_ADD
@@ -219,7 +224,7 @@ object Voice {
                     else "mahar_ai_$i"
                 tts?.speak(chunk, mode, null, id)
                 if (i < chunks.size - 1 && Build.VERSION.SDK_INT >= 21) {
-                    tts?.playSilentUtterance(180, TextToSpeech.QUEUE_ADD,
+                    tts?.playSilentUtterance(230, TextToSpeech.QUEUE_ADD,
                         "pause_$i")
                 }
             }

@@ -163,6 +163,17 @@ object Prefs {
     fun setPiperDefault(ctx: Context, v: Boolean) {
         sp(ctx).edit().putBoolean("piper_default", v).apply()
     }
+    /** Chuni hui Piper awaaz: aegis (aurat Urdu) / fasih (mard Urdu) / jenny (English) */
+    fun piperVoice(ctx: Context): String =
+        sp(ctx).getString("piper_voice", "aegis") ?: "aegis"
+    fun setPiperVoice(ctx: Context, v: String) {
+        sp(ctx).edit().putString("piper_voice", v).apply()
+    }
+    fun ttsPitch(ctx: Context): Float =
+        sp(ctx).getFloat("tts_pitch", 1.0f).coerceIn(0.7f, 1.4f)
+    fun setTtsPitch(ctx: Context, v: Float) {
+        sp(ctx).edit().putFloat("tts_pitch", v.coerceIn(0.7f, 1.4f)).apply()
+    }
     /** Blocklist: user jin apps ko rokna chahe, sirf wahi band. Baaki sab khuli. */
     fun blocklist(ctx: Context): MutableSet<String> =
         HashSet(sp(ctx).getStringSet("blocklist", emptySet()) ?: emptySet())
