@@ -75,6 +75,15 @@ class MainActivity : Activity() {
     private var drawerOverlay: FrameLayout? = null
     private var browserFullscreen = false
     private var browserHeightDp = 360
+    // v1.6 full-window browser
+    private var desktopMode = false
+    private var takeoverMode = false
+    private val browserTabs = mutableListOf<String>()
+    private var currentTab = 0
+    private lateinit var tabBtn: TextView
+    private lateinit var clickRing: View
+    private lateinit var webFrame: FrameLayout
+    private lateinit var callChip: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -113,6 +122,9 @@ class MainActivity : Activity() {
         if (::micBtn.isInitialized) updateMicIcon()
         updateOfflineChip()
         updateSpeakerIcon()
+        if (::callChip.isInitialized) updateCallChip()
+        // Wapsi par call report (boli + notification)
+        try { CallMode.announcePendingReports(this) } catch (e: Exception) { }
         // Mic ON chhoda tha aur bubble nahi hai to chat me hi sunna jaari rakho
         if (Prefs.micEnabled(this) && Perms.micOn(this) && !busy &&
             !OverlayService.isShowing()) {
@@ -261,8 +273,28 @@ class MainActivity : Activity() {
         glp.leftMargin = Ui.dp(this, 8)
         gamesChip.setOnClickListener { Offline.openGames(this) }
         chipRow.addView(gamesChip, glp)
+        callChip = Ui.chip(this, p, "📞 Call Mode")
+        val clp = Ui.lp(LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT)
+        clp.leftMargin = Ui.dp(this, 8)
+        callChip.setOnClickListener {
+            startActivity(Intent(this, CallSettingsActivity::class.java))
+        }
+        callChip.setOnLongClickListener {
+            CallMode.setEnabled(this, !CallMode.enabled(this))
+            updateCallChip()
+            Toast.makeText(this,
+                if (CallMode.enabled(this)) "Call Mode ON"
+                else "Call Mode OFF", Toast.LENGTH_SHORT).show()
+            true
+        }
+        chipRow.addView(callChip, clp)
+        updateCallChip()
         updateOfflineChip()
         updateSpeakerIcon()
+        if (::callChip.isInitialized) updateCallChip()
+        // Wapsi par call report (boli + notification)
+        try { CallMode.announcePendingReports(this) } catch (e: Exception) { }
         if (!Prefs.hasAnyKey(this)) {
             val banner = Ui.chip(this, p, "🔑 API key lagao")
             val blp = Ui.lp(LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -383,19 +415,32 @@ class MainActivity : Activity() {
         researchChip.setTextColor(if (researchOn) p.onAccent else p.text)
     }
 
+    private fun updateCallChip() {
+        if (!::callChip.isInitialized) return
+        val on = CallMode.enabled(this)
+        val unseen = try { CallMode.unseenCount(this) } catch (e: Exception) { 0 }
+        callChip.text = "📞 Call Mode: " + if (on) "ON" else "OFF" +
+            if (unseen > 0) " ($unseen report)" else ""
+        callChip.background = if (on) Ui.rounded(p.accent, 20f, this)
+            else Ui.rounded(p.surface, 20f, this, p.border, 1)
+        callChip.setTextColor(if (on) p.onAccent else p.text)
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private fun buildBrowserPanel(): LinearLayout {
-        // Muse preview jaisi frame wali browser khirki
+        // v1.6: FULL-WINDOW browser (Muse takeover jaisa) — poori screen
+        // page, upar patli toolbar, neeche patli step patti.
         val panel = Ui.col(this)
-        panel.background = Ui.rounded(p.surface, 20f, this, p.border, 1)
-        panel.elevation = Ui.dp(this, 6).toFloat()
+        panel.setBackgroundColor(p.surface)
         panel.clipToOutline = true
-        // Toolbar: lock + address + fullscreen + band karo
+        // Slim toolbar: back/forward/reload + address + tabs + desktop + chat
         val bar = Ui.row(this)
-        bar.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 2))
-        bar.addView(Ui.text(this, "🔒", 14f, p.muted))
+        bar.setPadding(Ui.dp(this, 4), Ui.dp(this, 6), Ui.dp(this, 4), Ui.dp(this, 2))
+        bar.addView(smallBtn("←") { if (::web.isInitialized && web.canGoBack()) web.goBack() })
+        bar.addView(smallBtn("→") { if (::web.isInitialized && web.canGoForward()) web.goForward() })
+        bar.addView(smallBtn("⟳") { if (::web.isInitialized) web.reload() })
         addrInput = EditText(this)
-        addrInput.hint = "Mahar Browser — website ya search likho"
+        addrInput.hint = "Website ya search likho"
         addrInput.setHintTextColor(p.muted)
         addrInput.setTextColor(p.text)
         addrInput.textSize = 14f
@@ -408,21 +453,20 @@ class MainActivity : Activity() {
             true
         }
         val alp = Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        alp.leftMargin = Ui.dp(this, 6); alp.rightMargin = Ui.dp(this, 2)
+        alp.leftMargin = Ui.dp(this, 2); alp.rightMargin = Ui.dp(this, 2)
         bar.addView(addrInput, alp)
-        bar.addView(smallBtn("⛶") { setBrowserFullscreen(!browserFullscreen) })
-        bar.addView(smallBtn("✕") { showBrowserPanel(false) })
+        tabBtn = smallBtn("▣1") { showTabsMenu() }
+        bar.addView(tabBtn)
+        bar.addView(smallBtn("🖥") { toggleDesktopMode() })
+        bar.addView(smallBtn("💬") { showBrowserPanel(false) })
         panel.addView(bar)
-        // Nav row: back/forward/reload + agent controls
+        // Slim step strip: step + Pause/Stop/Takeover (tap se chhota/bada)
         val nav = Ui.row(this)
-        nav.setPadding(Ui.dp(this, 6), 0, Ui.dp(this, 10), Ui.dp(this, 4))
-        nav.addView(smallBtn("←") { if (::web.isInitialized && web.canGoBack()) web.goBack() })
-        nav.addView(smallBtn("→") { if (::web.isInitialized && web.canGoForward()) web.goForward() })
-        nav.addView(smallBtn("⟳") { if (::web.isInitialized) web.reload() })
+        nav.setPadding(Ui.dp(this, 8), 0, Ui.dp(this, 8), Ui.dp(this, 4))
         stepText = Ui.text(this, "● Live Browser — tayyar hai", 12f, p.muted, bold = true)
-        stepText.maxLines = 2
+        stepText.maxLines = 1
         val stLp = Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        stLp.leftMargin = Ui.dp(this, 4); stLp.rightMargin = Ui.dp(this, 6)
+        stLp.rightMargin = Ui.dp(this, 6)
         nav.addView(stepText, stLp)
         val pause = Ui.chip(this, p, "⏸")
         pause.setOnClickListener {
@@ -436,15 +480,22 @@ class MainActivity : Activity() {
         slp2.leftMargin = Ui.dp(this, 6)
         stop.setOnClickListener { AgentState.stopped = true; AgentState.paused = false }
         nav.addView(stop, slp2)
-        val takeover = Ui.chip(this, p, "🖐 Main khud")
+        val takeover = Ui.chip(this, p, "🖐 Main khud chalata hoon")
         val tlp2 = Ui.lp(LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT)
         tlp2.leftMargin = Ui.dp(this, 6)
         takeover.setOnClickListener {
-            AgentState.paused = true
-            pause.text = "▶"
-            Toast.makeText(this, "Browser tumhare haath mein hai. Login/OTP khud karo, " +
-                "phir ▶ dabao.", Toast.LENGTH_LONG).show()
+            takeoverMode = !takeoverMode
+            AgentState.paused = takeoverMode
+            pause.text = if (AgentState.paused) "▶" else "⏸"
+            takeover.text = if (takeoverMode) "🤖 AI ko wapas do"
+                else "🖐 Main khud chalata hoon"
+            Toast.makeText(this,
+                if (takeoverMode) "Browser tumhare haath mein hai — page par " +
+                    "tap/type karo, login/OTP khud karo. Ho jaye to " +
+                    "\"AI ko wapas do\" dabao."
+                else "Browser AI ke paas wapas hai.",
+                Toast.LENGTH_LONG).show()
         }
         nav.addView(takeover, tlp2)
         panel.addView(nav)
@@ -462,27 +513,11 @@ class MainActivity : Activity() {
                 14f, p.danger))
             return panel
         }
-        web.settings.javaScriptEnabled = true
-        web.settings.domStorageEnabled = true
-        web.settings.allowFileAccess = false
-        web.settings.allowContentAccess = false
-        @Suppress("DEPRECATION")
-        web.settings.allowFileAccessFromFileURLs = false
-        @Suppress("DEPRECATION")
-        web.settings.allowUniversalAccessFromFileURLs = false
-        if (android.os.Build.VERSION.SDK_INT >= 26)
-            web.settings.safeBrowsingEnabled = true
-        // Poora page frame ke andar saaf — mobile viewport, squeeze nahi
-        web.settings.useWideViewPort = true
-        web.settings.loadWithOverviewMode = true
-        web.settings.textZoom = 100
-        web.settings.setSupportZoom(true)
-        web.settings.builtInZoomControls = true
-        web.settings.displayZoomControls = false
-        web.isVerticalScrollBarEnabled = true
+        applyWebSettings()
         web.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 if (url != null && !addrInput.hasFocus()) addrInput.setText(url)
+                if (url != null) rememberTabUrl(url)
                 pageLatch?.countDown()
             }
         }
@@ -493,8 +528,124 @@ class MainActivity : Activity() {
                     if (newProgress >= 100) View.GONE else View.VISIBLE
             }
         }
-        panel.addView(web, Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        // Page + AI click ring overlay
+        webFrame = FrameLayout(this)
+        webFrame.addView(web, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT))
+        clickRing = View(this)
+        clickRing.background = Ui.rounded(0x00000000, 24f, this, p.accent, 3)
+        clickRing.visibility = View.GONE
+        webFrame.addView(clickRing, FrameLayout.LayoutParams(
+            Ui.dp(this, 48), Ui.dp(this, 48)))
+        panel.addView(webFrame, Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        if (browserTabs.isEmpty()) browserTabs.add("")
+        updateTabBtn()
         return panel
+    }
+
+    /** Viewport theek karo — page daba/kharab na dikhe, width me fit ho. */
+    private fun applyWebSettings() {
+        val s = web.settings
+        s.javaScriptEnabled = true
+        s.domStorageEnabled = true
+        s.allowFileAccess = false
+        s.allowContentAccess = false
+        @Suppress("DEPRECATION")
+        s.allowFileAccessFromFileURLs = false
+        @Suppress("DEPRECATION")
+        s.allowUniversalAccessFromFileURLs = false
+        if (android.os.Build.VERSION.SDK_INT >= 26)
+            s.safeBrowsingEnabled = true
+        // Asal fix: wide viewport ON (meta viewport respect ho) lekin
+        // overview zoom-out OFF — warna poora desktop page chhota/daba
+        // dikhta tha. Page apni mobile width par fit hoga.
+        s.useWideViewPort = true
+        s.loadWithOverviewMode = false
+        s.textZoom = 100
+        s.layoutAlgorithm = android.webkit.WebSettings.LayoutAlgorithm.TEXT_AUTOSIZING
+        s.setSupportZoom(true)
+        s.builtInZoomControls = true
+        s.displayZoomControls = false
+        s.mediaPlaybackRequiresUserGesture = false
+        if (desktopMode) {
+            s.userAgentString = "Mozilla/5.0 (X11; Linux x86_64) " +
+                "AppleWebKit/537.36 (KHTML, like Gecko) " +
+                "Chrome/120.0 Safari/537.36"
+            s.loadWithOverviewMode = true
+        } else {
+            s.userAgentString = null
+        }
+        web.isVerticalScrollBarEnabled = true
+        web.setInitialScale(0)
+    }
+
+    private fun toggleDesktopMode() {
+        desktopMode = !desktopMode
+        if (::web.isInitialized) {
+            applyWebSettings()
+            web.reload()
+        }
+        Toast.makeText(this,
+            if (desktopMode) "Desktop site mode" else "Mobile site mode",
+            Toast.LENGTH_SHORT).show()
+    }
+
+    private fun rememberTabUrl(url: String) {
+        if (browserTabs.isEmpty()) browserTabs.add(url)
+        else if (currentTab in browserTabs.indices) browserTabs[currentTab] = url
+        updateTabBtn()
+    }
+
+    private fun updateTabBtn() {
+        if (::tabBtn.isInitialized)
+            tabBtn.text = "▣" + maxOf(1, browserTabs.size)
+    }
+
+    private fun showTabsMenu() {
+        val labels = browserTabs.mapIndexed { i, url ->
+            (if (i == currentTab) "● " else "○ ") +
+                url.ifBlank { "Naya tab" }.take(48)
+        }.toMutableList()
+        labels.add("＋ Naya tab")
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Tabs (${browserTabs.size})")
+            .setItems(labels.toTypedArray()) { _, which ->
+                if (which == labels.lastIndex) {
+                    browserTabs.add("")
+                    currentTab = browserTabs.lastIndex
+                    if (::web.isInitialized)
+                        web.loadUrl("https://duckduckgo.com/")
+                } else if (which != currentTab) {
+                    currentTab = which
+                    val url = browserTabs[which]
+                    if (::web.isInitialized)
+                        web.loadUrl(url.ifBlank { "https://duckduckgo.com/" })
+                }
+                updateTabBtn()
+            }
+            .show()
+    }
+
+    /** AI jahan click kare wahan ring chamke — user ko dikhe kya ho raha hai. */
+    fun showClickRing(xCss: Float, yCss: Float) {
+        runOnUiThread {
+            if (!::clickRing.isInitialized || !::web.isInitialized)
+                return@runOnUiThread
+            val scale = web.scale
+            val size = Ui.dp(this, 48)
+            val lp = clickRing.layoutParams as FrameLayout.LayoutParams
+            lp.leftMargin = (xCss * scale).toInt() - size / 2
+            lp.topMargin = (yCss * scale).toInt() - size / 2
+            clickRing.layoutParams = lp
+            clickRing.visibility = View.VISIBLE
+            clickRing.alpha = 1f
+            clickRing.scaleX = 0.5f; clickRing.scaleY = 0.5f
+            clickRing.animate().scaleX(1.4f).scaleY(1.4f).alpha(0f)
+                .setDuration(650).withEndAction {
+                    clickRing.visibility = View.GONE
+                }.start()
+        }
     }
 
     /** Frame kholo/band karo — band ho to patli patti reh jati hai. */
@@ -502,6 +653,7 @@ class MainActivity : Activity() {
         runOnUiThread {
             if (show) {
                 browserStrip.visibility = View.GONE
+                if (!browserFullscreen) setBrowserFullscreen(true)
                 if (browserPanel.visibility != View.VISIBLE) {
                     browserPanel.visibility = View.VISIBLE
                     browserDivider.visibility =
@@ -533,7 +685,7 @@ class MainActivity : Activity() {
             composerWrapView.visibility = View.GONE
             browserDivider.visibility = View.GONE
             lp.height = 0; lp.weight = 1f
-            lp.setMargins(Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8))
+            lp.setMargins(0, 0, 0, 0)
         } else {
             headerView.visibility = View.VISIBLE
             chatScroll.visibility = View.VISIBLE
@@ -762,6 +914,14 @@ class MainActivity : Activity() {
         drawerAction("📁  Files inbox") {
             closeDrawer()
             startActivity(Intent(this, FilesActivity::class.java))
+        }
+        drawerAction("📞  Call Mode") {
+            closeDrawer()
+            startActivity(Intent(this, CallSettingsActivity::class.java))
+        }
+        drawerAction("📞  Call reports") {
+            closeDrawer()
+            startActivity(Intent(this, CallReportsActivity::class.java))
         }
         drawerAction("🎮  Offline games") {
             closeDrawer()
@@ -1509,6 +1669,12 @@ class MainActivity : Activity() {
                     showBrowser()
                     readPage()
                 }
+                "browser_click" -> {
+                    val label = tool.optString("text")
+                    addStep("👆 Click kar raha hoon: $label")
+                    showBrowser()
+                    browserClick(label)
+                }
                 "open_app" -> openApp(tool.optString("name"),
                     tool.optString("action"), tool.optString("query"))
                 "share_latest_video" -> shareLatestVideo(tool.optString("target"))
@@ -1821,6 +1987,56 @@ class MainActivity : Activity() {
         latch.await(25, TimeUnit.SECONDS)
         Thread.sleep(400)
         return readPage()
+    }
+
+    /** Page par label wala link/button click karo + ring dikhao. */
+    private fun browserClick(label: String): String {
+        if (!::web.isInitialized)
+            return "Browser engine (WebView) is phone par available nahi hai."
+        val latch = CountDownLatch(1)
+        var result = ""
+        val safe = label.replace("\\", "").replace("'", "")
+        val script = """
+            (function(){
+              var want='${safe}'.toLowerCase();
+              var els=document.querySelectorAll('a,button,[role=button],input[type=submit]');
+              var best=null;
+              for(var i=0;i<els.length;i++){
+                var t=((els[i].innerText||els[i].value||'')+'').trim().toLowerCase();
+                if(t===want){best=els[i];break;}
+                if(!best && t.indexOf(want)>=0) best=els[i];
+              }
+              if(!best) return JSON.stringify({ok:false});
+              best.scrollIntoView({block:'center'});
+              var r=best.getBoundingClientRect();
+              var x=r.left+r.width/2, y=r.top+r.height/2;
+              setTimeout(function(){best.click();},350);
+              return JSON.stringify({ok:true,x:x,y:y,
+                text:(best.innerText||best.value||'').trim().substring(0,60)});
+            })()
+        """.trimIndent()
+        runOnUiThread {
+            web.evaluateJavascript(script) { value ->
+                try {
+                    val decoded = JSONArray("[$value]").getString(0)
+                    val obj = JSONObject(decoded)
+                    if (obj.optBoolean("ok")) {
+                        showClickRing(obj.optDouble("x").toFloat(),
+                            obj.optDouble("y").toFloat())
+                        result = "Click ho gaya: " + obj.optString("text")
+                    } else {
+                        result = "'$label' wala button/link page par nahi " +
+                            "mila. Page parh kar sahi label chuno."
+                    }
+                } catch (e: Exception) {
+                    result = "Click me masla aya."
+                }
+                latch.countDown()
+            }
+        }
+        latch.await(10, TimeUnit.SECONDS)
+        Thread.sleep(900)
+        return result + "\n\n" + readPage().take(3500)
     }
 
     private fun readPage(): String {

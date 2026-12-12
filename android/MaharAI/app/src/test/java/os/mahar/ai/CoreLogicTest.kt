@@ -227,4 +227,58 @@ class CoreLogicTest {
         // Urdu script waisi ki waisi
         assertEquals("سلام", PiperTts.transliterate("سلام"))
     }
+
+    @Test fun callModeScheduleAndFilter() {
+        assertTrue(CallMode.inSchedule("hamesha", 3))
+        assertTrue(CallMode.inSchedule("22-8", 23))
+        assertTrue(CallMode.inSchedule("22-8", 7))
+        assertFalse(CallMode.inSchedule("22-8", 12))
+        assertTrue(CallMode.inSchedule("9-17", 10))
+        assertFalse(CallMode.inSchedule("9-17", 18))
+        assertTrue(CallMode.filterAllows("sab", true))
+        assertTrue(CallMode.filterAllows("unknown", false))
+        assertFalse(CallMode.filterAllows("unknown", true))
+        assertTrue(CallMode.filterAllows("saved", true))
+        assertFalse(CallMode.shouldHandle(false, "hamesha", 10, "sab", true))
+        assertTrue(CallMode.shouldHandle(true, "22-8", 23, "unknown", false))
+    }
+
+    @Test fun callModeUrgentSensitiveLanguage() {
+        assertTrue(CallMode.isUrgent("Bhai hospital me hai, urgent hai"))
+        assertFalse(CallMode.isUrgent("Kal chai peene ana"))
+        assertTrue(CallMode.asksSensitive("OTP code bata do"))
+        assertTrue(CallMode.asksSensitive("bank account number do"))
+        assertFalse(CallMode.asksSensitive("Rehan kab free hoga"))
+        assertEquals("roman-urdu",
+            CallMode.detectLanguage("Assalam o alaikum, mujhe Rehan se baat karni hai"))
+        assertEquals("english",
+            CallMode.detectLanguage("Hello, I want to talk to Rehan please"))
+    }
+
+    @Test fun callConversationPromptIsConversational() {
+        val prompt = CallMode.conversationPrompt("Rehan",
+            "Main meeting me hoon", "Shaam ko free hoon ga", "Ali")
+        assertTrue(prompt.contains("fix"))
+        assertTrue(prompt.contains("natural guftagu"))
+        assertTrue(prompt.contains("Main meeting me hoon"))
+        assertTrue(prompt.contains("Shaam ko free"))
+        assertTrue(prompt.contains("[CALL_KHATAM]"))
+        assertEquals("Assalam, main Rehan ka assistant",
+            CallMode.fill("Assalam, main {name} ka assistant", "Rehan"))
+        val fb = CallMode.fallbackSummary("Ali",
+            listOf("caller" to "Kal 5 baje ana hai"), false)
+        assertTrue(fb.contains("Kal 5 baje"))
+    }
+
+    @Test fun trainingModulesSelectedPerTask() {
+        assertTrue(Training.select("aaj ki khabar batao").contains("RESEARCH"))
+        assertTrue(Training.select("video ka title SEO likho")
+            .contains("SEO"))
+        assertTrue(Training.select("YouTube par upload karo")
+            .contains("APPS"))
+        assertTrue(Training.CORE.contains("Verify") ||
+            Training.CORE.contains("Saboot"))
+        // Aam baat par modules nahi — prompt halka
+        assertEquals("", Training.select("salam, kya haal hai"))
+    }
 }

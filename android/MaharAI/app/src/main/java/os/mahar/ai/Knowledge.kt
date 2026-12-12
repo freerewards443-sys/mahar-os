@@ -20,6 +20,8 @@ object Knowledge {
             sb.append("\nUser ke baare me yaad rakhi hui baatein (memory):\n")
             mem.take(40).forEach { sb.append("- ").append(it).append("\n") }
         }
+        sb.append(Training.CORE)
+        sb.append(Training.select(userText))
         sb.append("\n").append(Playbooks.METHOD)
         sb.append(Playbooks.UI_LITERACY)
         // Self-learning: user ki sikhai baatein + pehle kamyab tareeqa
@@ -99,6 +101,7 @@ Aik tool bhi bhej sakte ho:
 {"tool":"browser_search","query":"..."}
 {"tool":"browser_open","url":"https://..."}
 {"tool":"browser_read"}
+{"tool":"browser_click","text":"page par likha button/link ka naam"}
 {"tool":"open_app","name":"WhatsApp"}
 {"tool":"screen_read"}
 {"tool":"tap_text","text":"Send"}

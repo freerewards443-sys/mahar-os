@@ -57,6 +57,7 @@ class SettingsActivity : Activity() {
         root.addView(Ui.space(this, 18))
 
         providersSection()
+        callModeSection()
         themeSection()
         voiceSection()
         memorySection()
@@ -73,6 +74,38 @@ class SettingsActivity : Activity() {
         root.addView(Ui.space(this, 20))
         root.addView(Ui.text(this, title, 18f, p.text, bold = true))
         root.addView(Ui.space(this, 10))
+    }
+
+    // ---------- Call Mode ----------
+    private fun callModeSection() {
+        sectionTitle("📞 Call Mode")
+        val card = Ui.card(this, p)
+        card.addView(Ui.text(this,
+            if (CallMode.enabled(this))
+                "Call Mode ON hai — call aye to Mahar AI asal bande ki " +
+                "tarah baat kar ke report dega."
+            else "Call Mode OFF hai. ON karo to masroof waqt me calls " +
+                "Mahar AI attend kar ke paigham le lega.",
+            14f, p.text))
+        val unseen = try { CallMode.unseenCount(this) } catch (e: Exception) { 0 }
+        if (unseen > 0) {
+            card.addView(Ui.space(this, 6))
+            card.addView(Ui.text(this, "$unseen nayi call report(s) hain.",
+                13f, p.accent, bold = true))
+        }
+        card.addView(Ui.space(this, 12))
+        val btn = Ui.primaryButton(this, p, "📞 Call Mode settings")
+        btn.setOnClickListener {
+            startActivity(Intent(this, CallSettingsActivity::class.java))
+        }
+        card.addView(btn, Ui.lp())
+        card.addView(Ui.space(this, 10))
+        val reports = Ui.ghostButton(this, p, "Call reports dekho")
+        reports.setOnClickListener {
+            startActivity(Intent(this, CallReportsActivity::class.java))
+        }
+        card.addView(reports, Ui.lp())
+        root.addView(card)
     }
 
     // ---------- Providers ----------

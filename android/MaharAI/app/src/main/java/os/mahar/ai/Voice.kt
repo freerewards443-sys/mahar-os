@@ -189,9 +189,9 @@ object Voice {
             .map { it.trim() }.filter { it.isNotBlank() }
             .ifEmpty { listOf(text.trim()) }
 
-    fun speak(ctx: Context, text: String) {
-        // Speaker OFF = bilkul khamosh, sirf text
-        if (!Prefs.ttsOn(ctx)) return
+    fun speak(ctx: Context, text: String, force: Boolean = false) {
+        // Speaker OFF = bilkul khamosh, sirf text (call mode force kar sakta hai)
+        if (!force && !Prefs.ttsOn(ctx)) return
         initTts(ctx)
         val clean = summarizeForVoice(
             text.replace(Regex("[*#`>_\\[\\]]"), "")
