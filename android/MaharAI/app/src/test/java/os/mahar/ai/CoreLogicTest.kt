@@ -62,9 +62,9 @@ class CoreLogicTest {
         assertEquals(-18, OverlayService.snapX(100, 1080, 92, 18))
         assertEquals(1080 - 92 + 18, OverlayService.snapX(900, 1080, 92, 18))
         // Neeche beech = X target; upar = nahi
-        assertTrue(OverlayService.isOverClose(540f, 2200f, 1080, 2400, 64))
+        assertTrue(OverlayService.isOverClose(540f, 2280f, 1080, 2400, 64))
         assertFalse(OverlayService.isOverClose(540f, 400f, 1080, 2400, 64))
-        assertFalse(OverlayService.isOverClose(80f, 2200f, 1080, 2400, 64))
+        assertFalse(OverlayService.isOverClose(80f, 2280f, 1080, 2400, 64))
     }
 
     @Test fun voiceYesNoAndMicOff() {
