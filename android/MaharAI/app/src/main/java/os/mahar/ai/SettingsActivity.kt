@@ -326,8 +326,14 @@ class SettingsActivity : Activity() {
             "Ye sirf pehli dafa mangi jati hain. Koi band ho jaye to yahan se on kar lo.",
             13f, p.muted))
         card.addView(Ui.space(this, 12))
+        card.addView(Ui.text(this,
+            "App Control on karte hue \"Restricted setting\" aye to neeche wali " +
+            "row dabao — Roman Urdu steps aur direct buttons milenge " +
+            "(App Info > ⋮ > Allow restricted settings).",
+            13f, p.muted))
+        card.addView(Ui.space(this, 4))
         card.addView(permRow("accessibility", "📱 App Control (Accessibility)") {
-            Perms.openAccessibilitySettings(this)
+            Perms.showAccessibilityGuide(this)
         })
         card.addView(permRow("overlay", "🫧 Floating Bar (Overlay)") {
             Perms.openOverlaySettings(this)

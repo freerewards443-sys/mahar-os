@@ -2,6 +2,7 @@ package os.mahar.ai
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -25,6 +26,56 @@ object Perms {
     fun openAccessibilitySettings(ctx: Context) {
         try { ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
         catch (e: Exception) { }
+    }
+
+    fun openAppInfo(ctx: Context) {
+        try {
+            ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:" + ctx.packageName)))
+        } catch (e: Exception) {
+            try { ctx.startActivity(Intent(Settings.ACTION_SETTINGS)) }
+            catch (e2: Exception) { }
+        }
+    }
+
+    /**
+     * Android 13+ par APK se install ki hui app ke liye Accessibility on
+     * karne par "Restricted setting" dialog aata hai. Pehle Roman-Urdu
+     * steps dikhao taake user khud allow kar sake, phir direct buttons.
+     */
+    fun showAccessibilityGuide(act: Activity) {
+        val alreadyOn = accessibilityOn()
+        val msg = StringBuilder()
+        if (alreadyOn) {
+            msg.append("App Control pehle se ON hai ✅\n\n")
+        } else {
+            msg.append("Agar \"Restricted setting\" wala message aye to ghabrana nahi — " +
+                "ye Android ki security hai kyun ke app APK se install hui hai. " +
+                "Sirf aik dafa ye steps karne hain:\n\n")
+        }
+        msg.append(
+            "1) Neeche \"App Info kholo\" dabao\n" +
+            "   (ya khud jao: Settings > Apps > Mahar AI)\n\n" +
+            "2) Upar dayein kone par ⋮ (teen nuqte) dabao > " +
+            "\"Allow restricted settings\" chuno\n\n" +
+            "3) Fingerprint ya PIN se confirm karo\n\n" +
+            "4) Phir wapas aao aur neeche \"Accessibility settings\" dabao > " +
+            "Downloaded apps > Mahar AI > ON kar do\n\n" +
+            "Bas, ye sirf pehli dafa karna hai. Us ke baad main tumhari " +
+            "allowlist wali apps chala sakoon ga, aur bhejne se pehle hamesha poochhoon ga.")
+        try {
+            AlertDialog.Builder(act)
+                .setTitle("📱 App Control ON kaisay karoon?")
+                .setMessage(msg.toString())
+                .setPositiveButton("App Info kholo") { _, _ -> openAppInfo(act) }
+                .setNeutralButton("Accessibility settings") { _, _ ->
+                    openAccessibilitySettings(act)
+                }
+                .setNegativeButton("Band karo", null)
+                .show()
+        } catch (e: Exception) {
+            openAccessibilitySettings(act)
+        }
     }
 
     fun openOverlaySettings(ctx: Context) {

@@ -191,7 +191,8 @@ class OnboardingActivity : Activity() {
 
         root.addView(permCard("accessibility", "📱  App Control (Accessibility)",
             "WhatsApp, YouTube waghera chalane ke liye. Sirf allowlist wali apps, " +
-            "bhejne se pehle tum se poochhoon ga.") { Perms.openAccessibilitySettings(this) })
+            "bhejne se pehle tum se poochhoon ga. \"Restricted setting\" aye to " +
+            "dabane par steps milenge.") { Perms.showAccessibilityGuide(this) })
         root.addView(Ui.space(this, 12))
         root.addView(permCard("overlay", "🫧  Floating Bar (dusri apps ke upar)",
             "Jab main dusri app chala raha hoon, chhoti patti se tum mujhe dekh " +
