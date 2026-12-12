@@ -45,7 +45,9 @@ object Conversation {
              t.contains("phir se"))) return Intent.FOLLOWUP
         val isQ = raw.contains("?") ||
             QUESTION_WORDS.any { t.contains(" $it ") || t.contains(" $it?") }
-        val isCmd = COMMAND_WORDS.any { t.contains(" $it") }
+        val isCmd = COMMAND_WORDS.any {
+            t.contains(" $it ") || t.contains(" $it?") ||
+                t.trimEnd().endsWith(" $it") }
         return when {
             isCmd && !isQ -> Intent.COMMAND
             isQ && !isCmd -> Intent.QUESTION

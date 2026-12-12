@@ -17,7 +17,7 @@ import android.os.Looper
 object WhatsAppCall {
 
     @Volatile private var handling = false
-    private val handler = Handler(Looper.getMainLooper())
+    private val handler by lazy { Handler(Looper.getMainLooper()) }
 
     fun isWhatsApp(pkg: String): Boolean =
         pkg == "com.whatsapp" || pkg == "com.whatsapp.w4b"

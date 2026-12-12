@@ -640,8 +640,19 @@ class MainActivity : Activity() {
         }
         applyWebSettings()
         web.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView?, url: String?,
+                                       favicon: android.graphics.Bitmap?) {
+                if (url != null && url != "about:blank" &&
+                    !addrInput.hasFocus()) addrInput.setText(url)
+            }
+            override fun doUpdateVisitedHistory(view: WebView?,
+                    url: String?, isReload: Boolean) {
+                if (url != null && url != "about:blank" &&
+                    !addrInput.hasFocus()) addrInput.setText(url)
+            }
             override fun onPageFinished(view: WebView?, url: String?) {
-                if (url != null && !addrInput.hasFocus()) addrInput.setText(url)
+                if (url != null && url != "about:blank" &&
+                    !addrInput.hasFocus()) addrInput.setText(url)
                 if (url != null) rememberTabUrl(url)
                 pageLatch?.countDown()
             }
@@ -1396,15 +1407,19 @@ class MainActivity : Activity() {
 
     private fun updateSpeakerIcon() {
         if (!::speakerBtn.isInitialized) return
-        speakerBtn.text = if (Prefs.ttsOn(this)) "🔊" else "🔇"
-        speakerBtn.alpha = if (Prefs.ttsOn(this)) 1f else 0.55f
+        val on = Prefs.ttsOn(this)
+        speakerBtn.text = if (on) "🔊" else "🔇"
+        speakerBtn.alpha = if (on) 1f else 0.5f
+        speakerBtn.background =
+            if (on) Ui.circle(p.surface2) else null
     }
 
     private fun updateMicIcon() {
         val on = Prefs.micEnabled(this)
         micBtn.text = if (on) "🎙️" else "🔇"
         micBtn.alpha = if (on) 1f else 0.55f
-        micBtn.background = if (on) Ui.circle(p.surface2) else null
+        micBtn.background = if (on) Ui.gradientCircle() else null
+        micBtn.setTextColor(if (on) p.onAccent else p.text)
     }
 
     private fun voiceInput() {
@@ -1518,22 +1533,47 @@ class MainActivity : Activity() {
 
     // ================= Attachments (📎) =================
     private fun showAttachMenu() {
-        val options = arrayOf(
-            "📷 Camera se tasveer", "🖼️ Gallery photo/screenshot",
-            "🎬 Video", "📄 Document (PDF/DOC/TXT)", "🎧 Audio/voice note")
-        AlertDialog.Builder(this)
-            .setTitle("📎 Kya bhejna hai?")
-            .setMessage("File sirf tumhare apne AI provider ko jayegi " +
-                "(Gemini/OpenRouter), kahin aur nahi.")
-            .setItems(options) { _, i ->
-                when (i) {
-                    0 -> openCamera()
-                    1 -> pickAttachment("image/*")
-                    2 -> pickAttachment("video/*")
-                    3 -> pickAttachment("*/*")
-                    4 -> pickAttachment("audio/*")
-                }
-            }.show()
+        // Premium attach dialog — har option saaf nazar aye, Cancel +
+        // bahir tap se band. (setMessage+setItems items chhupa deta
+        // tha, wahi purana bug tha.)
+        val box = Ui.col(this)
+        box.setPadding(Ui.dp(this, 20), Ui.dp(this, 18),
+            Ui.dp(this, 20), Ui.dp(this, 12))
+        box.addView(Ui.text(this, "📎 Kya bhejna hai?", 19f, p.text,
+            bold = true))
+        box.addView(Ui.space(this, 4))
+        box.addView(Ui.text(this,
+            "File sirf tumhare apne AI provider ko jayegi. Tasveer/" +
+                "video samajhne ke liye Gemini sab se best hai.",
+            13f, p.muted))
+        box.addView(Ui.space(this, 12))
+        val dialog = AlertDialog.Builder(this).setView(box).create()
+        val options = listOf(
+            "📷  Camera se tasveer" to { openCamera() },
+            "🖼️  Gallery photo / screenshot" to
+                { pickAttachment("image/*") },
+            "🎬  Video" to { pickAttachment("video/*") },
+            "📄  Document (PDF/DOC/TXT)" to { pickAttachment("*/*") },
+            "🎧  Audio / voice note" to { pickAttachment("audio/*") })
+        for ((label, action) in options) {
+            val row = Ui.text(this, label, 16f, p.text)
+            row.background = Ui.rounded(p.surface2, 16f, this, p.border, 1)
+            row.setPadding(Ui.dp(this, 16), Ui.dp(this, 14),
+                Ui.dp(this, 16), Ui.dp(this, 14))
+            Ui.pressAnim(row)
+            row.setOnClickListener { dialog.dismiss(); action() }
+            box.addView(row)
+            box.addView(Ui.space(this, 8))
+        }
+        val cancel = Ui.text(this, "Cancel", 15f, p.muted, bold = true)
+        cancel.gravity = Gravity.CENTER
+        cancel.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 6))
+        cancel.setOnClickListener { dialog.dismiss() }
+        box.addView(cancel)
+        dialog.setCanceledOnTouchOutside(true)
+        dialog.show()
+        dialog.window?.setBackgroundDrawable(
+            Ui.rounded(p.surface, 24f, this, p.border, 1))
     }
 
     private fun pickAttachment(mime: String) {
