@@ -2,4 +2,5 @@
 <paths>
     <files-path name="inbox" path="inbox/" />
     <cache-path name="shared" path="shared/" />
+    <cache-path name="update" path="update/" />
 </paths>

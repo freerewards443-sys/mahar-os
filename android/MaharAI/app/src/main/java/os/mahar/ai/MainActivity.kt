@@ -1678,6 +1678,17 @@ class MainActivity : Activity() {
                 return
             }
             ClaudeReport.noteTask(lastUserText)
+            // "update check karo" = in-app update (v1.9)
+            val lowUpd = lastUserText.lowercase()
+            if (lowUpd.contains("update check") ||
+                lowUpd.contains("naya version") ||
+                lowUpd == "update karo") {
+                AppUpdater.check(this) { msg ->
+                    addBubble("ai", msg, animate = true)
+                }
+                finishAnswer(chat, "🔄 Update check kar raha hoon…")
+                return
+            }
             // "report bhejo" = Muse ko report (v1.9)
             val lowRep = lastUserText.lowercase()
             if (lowRep.contains("report bhejo") ||

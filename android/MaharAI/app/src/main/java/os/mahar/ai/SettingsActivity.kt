@@ -67,10 +67,27 @@ class SettingsActivity : Activity() {
         chatsSection()
         permissionsSection()
         allowlistSection()
+        updateSection()
         reportSection()
         aboutSection()
         setContentView(scroll)
         refreshPerms()
+    }
+
+    private fun updateSection() {
+        sectionTitle("🔄 App update")
+        val card = Ui.card(this, p)
+        card.addView(Ui.text(this,
+            "Naya version app ke andar hi download hoga (Chrome nahi " +
+                "khulega), progress nazar ayega. Install ka tap Android " +
+                "ki pabandi ki wajah se tumhein dabana parega — data " +
+                "mehfooz rahega. Size takreeban 50 MB hai.",
+            14f, p.muted))
+        card.addView(Ui.space(this, 10))
+        val btn = Ui.primaryButton(this, p, "🔄 Update check karo")
+        btn.setOnClickListener { AppUpdater.check(this) }
+        card.addView(btn)
+        root.addView(card)
     }
 
     private fun reportSection() {

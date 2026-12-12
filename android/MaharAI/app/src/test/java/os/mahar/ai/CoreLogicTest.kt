@@ -534,4 +534,29 @@ class CoreLogicTest {
         assertEquals("Mahar AI Report", ClaudeReport.SUBJECT)
         assertTrue(ClaudeReport.TELL_USER.contains("Send daba do"))
     }
+
+    @Test fun appUpdaterParse() {
+        assertEquals(10, AppUpdater.codeFromTag("ai-android-10"))
+        assertEquals(null, AppUpdater.codeFromTag("browser-android-15"))
+        val json = "[{\"tag_name\":\"ai-android-9\",\"name\":\"v1.8\"," +
+            "\"assets\":[{\"name\":\"MaharAI.apk\",\"size\":100," +
+            "\"browser_download_url\":\"https://x/9.apk\"}]}," +
+            "{\"tag_name\":\"ai-android-10\",\"name\":\"v1.9\"," +
+            "\"assets\":[{\"name\":\"MaharAI.apk\",\"size\":200," +
+            "\"browser_download_url\":\"https://x/10.apk\"}]}]"
+        val latest = AppUpdater.latestFromJson(json)
+        assertEquals(10, latest?.code)
+        assertEquals(200L, latest?.sizeBytes)
+    }
+
+    @Test fun whatsappCallDetect() {
+        assertTrue(WhatsAppCall.isWhatsApp("com.whatsapp"))
+        assertTrue(WhatsAppCall.looksLikeIncomingCall(
+            "Ali", "Incoming voice call", null))
+        assertTrue(!WhatsAppCall.looksLikeIncomingCall(
+            "Ali", "Missed voice call", null))
+        assertEquals("Ali",
+            WhatsAppCall.callerFrom("Ali", "Incoming voice call"))
+        assertTrue(FeatureToggles.ALL.any { it.id == "whatsapp_call" })
+    }
 }

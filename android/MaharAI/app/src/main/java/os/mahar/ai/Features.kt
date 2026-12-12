@@ -40,6 +40,10 @@ object FeatureToggles {
         Feature("call_mode", "📞 Call Mode",
             "Call aye to main attend kar ke baat karoon", "Call",
             "kam", true),
+        Feature("whatsapp_call", "📞 WhatsApp Call Mode (best-effort)",
+            "WhatsApp call uthane ki koshish — har phone par chale, " +
+                "guarantee nahi; Call Mode ON hona bhi lazmi hai",
+            "Call", "medium", false),
         Feature("wake_word", "🗣️ Wake word \"Mahar\"",
             "Naam sun kar jagna — mic hamesha sunta hai", "Awaaz",
             "zyada", false),

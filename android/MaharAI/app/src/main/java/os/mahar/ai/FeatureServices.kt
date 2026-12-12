@@ -171,6 +171,14 @@ class WakeWordService : Service() {
 class MaharNotificationListener : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn == null) return
+        // WhatsApp call detection notif_summary se alag hai
+        try {
+            val ex = sbn.notification.extras
+            WhatsAppCall.onIncoming(this, sbn.packageName,
+                ex.getCharSequence("android.title")?.toString() ?: "",
+                ex.getCharSequence("android.text")?.toString() ?: "",
+                sbn.notification.category)
+        } catch (e: Exception) { }
         if (!FeatureToggles.isOn(this, "notif_summary")) return
         if (sbn.packageName == packageName) return
         try {
