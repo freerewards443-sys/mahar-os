@@ -54,32 +54,35 @@ object Perms {
                 "Sirf aik dafa ye steps karne hain:\n\n")
         }
         msg.append(
-            "1) Neeche \"App Info kholo\" dabao\n" +
-            "   (ya khud jao: Settings > Apps > Mahar AI)\n\n" +
-            "2) Upar dayein kone par ⋮ (teen nuqte) dabao > " +
-            "\"Allow restricted settings\" chuno\n\n" +
-            "3) Fingerprint ya PIN se confirm karo\n\n" +
-            "4) Phir wapas aao aur neeche \"Accessibility settings\" dabao > " +
-            "Downloaded apps > Mahar AI > ON kar do\n\n" +
-            "Agar Settings se na ho raha ho to ye bhi try karo:\n" +
-            "• Home screen par Mahar AI icon ko lamba dabao (long-press) > " +
-            "App info > ⋮ > Allow restricted settings\n" +
-            "• ⋮ wala option aksar tabhi aata hai jab pehle aik dafa " +
-            "Accessibility ON karne ki koshish kar chuke ho — pehle wahan " +
-            "ja kar Mahar AI dabao, \"Restricted setting\" aye to wapas " +
-            "App Info me ⋮ dekho\n" +
-            "• Kuch phones par ye option App Info ke upar dayein kone me ya " +
-            "\"Advanced\" ke andar hota hai\n\n" +
+            "SAHI TARTIB ye hai (order ulta karne se ⋮ nahi aata):\n\n" +
+            "1) Pehle neeche \"Accessibility settings\" dabao > " +
+            "Downloaded apps > \"Mahar AI — App Control\" par tap karo\n" +
+            "   \"Restricted setting\" popup aayega — OK dabao. " +
+            "Ye popup aana lazmi hai, isi se agla option khulta hai.\n\n" +
+            "2) Foran wapas aa kar neeche \"App Info kholo\" dabao " +
+            "(ya Mahar AI icon lamba dabao > App info)\n\n" +
+            "3) Ab upar dayein kone par ⋮ (teen nuqte) aana chahiye > " +
+            "\"Allow restricted settings\" chuno\n" +
+            "   (⋮ sirf step 1 wala popup aane ke BAAD aata hai. " +
+            "Nayi version install karne par ye dobara karna parta hai.)\n\n" +
+            "4) Fingerprint ya PIN se confirm karo\n\n" +
+            "5) Wapas Accessibility > Downloaded apps > " +
+            "\"Mahar AI — App Control\" > switch ON > Allow\n\n" +
+            "Infinix/Tecno/itel phones par itna aur kar lo, warna phone " +
+            "service band kar deta hai:\n" +
+            "• Phone Master > Auto-start management > Mahar AI ON\n" +
+            "• App Info > Battery > Unrestricted (ya Don't optimize)\n\n" +
             "Bas, ye sirf pehli dafa karna hai. Us ke baad main tumhari " +
-            "allowlist wali apps chala sakoon ga, aur bhejne se pehle hamesha poochhoon ga.")
+            "allowlist wali apps chala sakoon ga, aur bhejne se pehle " +
+            "hamesha poochhoon ga.")
         try {
             AlertDialog.Builder(act)
                 .setTitle("📱 App Control ON kaisay karoon?")
                 .setMessage(msg.toString())
-                .setPositiveButton("App Info kholo") { _, _ -> openAppInfo(act) }
-                .setNeutralButton("Accessibility settings") { _, _ ->
+                .setPositiveButton("1) Accessibility settings") { _, _ ->
                     openAccessibilitySettings(act)
                 }
+                .setNeutralButton("2) App Info kholo") { _, _ -> openAppInfo(act) }
                 .setNegativeButton("Band karo", null)
                 .show()
         } catch (e: Exception) {

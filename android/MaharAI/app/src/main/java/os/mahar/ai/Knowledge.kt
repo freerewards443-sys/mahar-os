@@ -13,6 +13,8 @@ object Knowledge {
         val mem = Prefs.memories(ctx)
         val sb = StringBuilder()
         sb.append(BASE)
+        val now = Research.nowContext()
+        if (now.isNotBlank()) sb.append("\n").append(now).append("\n")
         if (name.isNotBlank()) sb.append("\nUser ka naam: ").append(name).append(".\n")
         if (mem.isNotEmpty()) {
             sb.append("\nUser ke baare me yaad rakhi hui baatein (memory):\n")
@@ -23,7 +25,7 @@ object Knowledge {
     }
 
     private const val RESEARCH_FORCED = """
-RESEARCH MODE ON hai: jawab se pehle lazmi browser_search se search karo, kam az kam 2 sources browser_open + browser_read se parho, tariq check karo, phir jawab links ke saath do. Bina parhe jawab mat do.
+RESEARCH LAZMI HAI (Muse ki tarah research kar ke jawab do): pehle browser_search se search karo, phir kam az kam 2 sources browser_open se khol kar browser_read se asal text parho, tariq/source check karo, phir jawab links ke saath do aur batao ke kab check kiya. Sirf time/date ka sawal ho to phone ki ghari wala waqt do aur aik online source se confirm kar lo. Bina parhe taaza maloomat par jawab mat do, andaza bilkul nahi.
 """
 
     private const val BASE = """

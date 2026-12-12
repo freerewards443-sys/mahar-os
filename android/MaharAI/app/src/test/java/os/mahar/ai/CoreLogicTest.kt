@@ -67,6 +67,16 @@ class CoreLogicTest {
         assertFalse(OverlayService.isOverClose(80f, 2280f, 1080, 2400, 64))
     }
 
+    @Test fun researchTriggerCurrentInfo() {
+        assertTrue(Research.needsResearch("abhi kya time hai"))
+        assertTrue(Research.needsResearch("aaj ki khabar batao"))
+        assertTrue(Research.needsResearch("dollar ka rate kya hai"))
+        assertTrue(Research.needsResearch("Pakistan ka match score"))
+        assertTrue(Research.needsResearch("weather kaisa hai"))
+        assertFalse(Research.needsResearch("mujhe aik kahani sunao"))
+        assertFalse(Research.needsResearch("WhatsApp kholo"))
+    }
+
     @Test fun voiceYesNoAndMicOff() {
         assertEquals(true, Voice.parseYesNo("haan bhejo"))
         assertEquals(false, Voice.parseYesNo("nahi roko"))

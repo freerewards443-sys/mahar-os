@@ -12,7 +12,9 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.text.InputType
+import android.net.Uri
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.webkit.WebChromeClient
 import android.webkit.WebView
@@ -58,6 +60,17 @@ class MainActivity : Activity() {
     private lateinit var stepText: TextView
     private lateinit var browserProgress: ProgressBar
     @Volatile private var pageLatch: CountDownLatch? = null
+    // v1.3: drawer + framed browser
+    private lateinit var rootFrame: FrameLayout
+    private lateinit var contentCol: LinearLayout
+    private lateinit var headerView: LinearLayout
+    private lateinit var chipRowView: LinearLayout
+    private lateinit var composerWrapView: FrameLayout
+    private lateinit var browserStrip: TextView
+    private lateinit var browserDivider: View
+    private var drawerOverlay: FrameLayout? = null
+    private var browserFullscreen = false
+    private var browserHeightDp = 360
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -72,6 +85,8 @@ class MainActivity : Activity() {
         intent?.getStringExtra("voice_cmd")?.let { cmd ->
             main.postDelayed({ sendMessage(cmd) }, 700)
         }
+        handleAttach(intent)
+        handleIncomingIntent(intent)
         if (intent?.getBooleanExtra("show_bubble", false) == true) {
             OverlayService.show(this)
         }
@@ -79,7 +94,10 @@ class MainActivity : Activity() {
 
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
+        setIntent(intent)
         intent?.getStringExtra("voice_cmd")?.let { sendMessage(it) }
+        handleAttach(intent)
+        handleIncomingIntent(intent)
         if (intent?.getBooleanExtra("show_bubble", false) == true) {
             OverlayService.show(this)
         }
@@ -124,7 +142,10 @@ class MainActivity : Activity() {
     // ================= UI =================
     @SuppressLint("SetJavaScriptEnabled")
     private fun buildUi() {
+        rootFrame = FrameLayout(this)
+        rootFrame.setBackgroundColor(p.bg)
         val root = Ui.col(this)
+        contentCol = root
         root.setBackgroundColor(p.bg)
 
         // Header
@@ -144,18 +165,41 @@ class MainActivity : Activity() {
         val tlp = Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         tlp.leftMargin = Ui.dp(this, 10)
         header.addView(titleCol, tlp)
+        headerView = header
         header.addView(headerBtn("🌐") { toggleBrowser() })
-        header.addView(headerBtn("☰") { showChatsDialog() })
+        header.addView(headerBtn("☰") { openDrawer() })
         header.addView(headerBtn("＋") { newChat() })
         header.addView(headerBtn("⚙") {
             startActivity(Intent(this, SettingsActivity::class.java))
         })
         root.addView(header)
 
-        // Browser live preview panel (chhupa hua shuru me)
+        // Browser live preview — frame wali khirki (chhupi hui shuru me)
         browserPanel = buildBrowserPanel()
         browserPanel.visibility = View.GONE
-        root.addView(browserPanel, Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 330)))
+        val bpLp = Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, browserHeightDp))
+        bpLp.setMargins(Ui.dp(this, 12), Ui.dp(this, 4), Ui.dp(this, 12), 0)
+        root.addView(browserPanel, bpLp)
+        // Divider — ghaseet kar browser bada/chhota karo
+        browserDivider = View(this)
+        browserDivider.background = Ui.rounded(p.border, 3f, this)
+        browserDivider.visibility = View.GONE
+        val divLp = Ui.lp(Ui.dp(this, 64), Ui.dp(this, 6))
+        divLp.gravity = Gravity.CENTER_HORIZONTAL
+        divLp.topMargin = Ui.dp(this, 6); divLp.bottomMargin = Ui.dp(this, 2)
+        root.addView(browserDivider, divLp)
+        attachDividerDrag()
+        // Band browser ki patli patti
+        browserStrip = Ui.text(this, "🌐  Live Browser — kholne ke liye dabao", 13f, p.muted, bold = true)
+        browserStrip.gravity = Gravity.CENTER
+        browserStrip.background = Ui.rounded(p.surface, 16f, this, p.border, 1)
+        browserStrip.setPadding(Ui.dp(this, 12), Ui.dp(this, 8), Ui.dp(this, 12), Ui.dp(this, 8))
+        browserStrip.visibility = View.GONE
+        browserStrip.setOnClickListener { showBrowserPanel(true) }
+        val stripLp = Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT)
+        stripLp.setMargins(Ui.dp(this, 12), Ui.dp(this, 4), Ui.dp(this, 12), 0)
+        root.addView(browserStrip, stripLp)
 
         // Chat
         chatScroll = ScrollView(this)
@@ -175,7 +219,16 @@ class MainActivity : Activity() {
                 if (researchOn) "Research mode ON — pehle search, phir jawab links ke saath"
                 else "Research mode OFF", Toast.LENGTH_SHORT).show()
         }
+        chipRowView = chipRow
         chipRow.addView(researchChip)
+        val filesChip = Ui.chip(this, p, "📁 Files")
+        val flp = Ui.lp(LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT)
+        flp.leftMargin = Ui.dp(this, 8)
+        filesChip.setOnClickListener {
+            startActivity(Intent(this, FilesActivity::class.java))
+        }
+        chipRow.addView(filesChip, flp)
         if (!Prefs.hasAnyKey(this)) {
             val banner = Ui.chip(this, p, "🔑 API key lagao")
             val blp = Ui.lp(LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -235,8 +288,12 @@ class MainActivity : Activity() {
         }
         composer.addView(sendBtn)
         composerWrap.addView(composer)
+        composerWrapView = composerWrap
         root.addView(composerWrap)
-        setContentView(root)
+        rootFrame.addView(root, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT))
+        setContentView(rootFrame)
     }
 
     private fun headerBtn(label: String, onClick: () -> Unit): TextView {
@@ -267,14 +324,15 @@ class MainActivity : Activity() {
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun buildBrowserPanel(): LinearLayout {
+        // Muse preview jaisi frame wali browser khirki
         val panel = Ui.col(this)
-        panel.background = Ui.rounded(p.surface, 0f, this, p.border, 1)
-        // Address bar
+        panel.background = Ui.rounded(p.surface, 20f, this, p.border, 1)
+        panel.elevation = Ui.dp(this, 6).toFloat()
+        panel.clipToOutline = true
+        // Toolbar: lock + address + fullscreen + band karo
         val bar = Ui.row(this)
-        bar.setPadding(Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 8), Ui.dp(this, 6))
-        bar.addView(smallBtn("←") { if (::web.isInitialized && web.canGoBack()) web.goBack() })
-        bar.addView(smallBtn("→") { if (::web.isInitialized && web.canGoForward()) web.goForward() })
-        bar.addView(smallBtn("⟳") { if (::web.isInitialized) web.reload() })
+        bar.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 2))
+        bar.addView(Ui.text(this, "🔒", 14f, p.muted))
         addrInput = EditText(this)
         addrInput.hint = "Mahar Browser — website ya search likho"
         addrInput.setHintTextColor(p.muted)
@@ -289,10 +347,46 @@ class MainActivity : Activity() {
             true
         }
         val alp = Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        alp.leftMargin = Ui.dp(this, 6); alp.rightMargin = Ui.dp(this, 6)
+        alp.leftMargin = Ui.dp(this, 6); alp.rightMargin = Ui.dp(this, 2)
         bar.addView(addrInput, alp)
-        bar.addView(smallBtn("✕") { browserPanel.visibility = View.GONE })
+        bar.addView(smallBtn("⛶") { setBrowserFullscreen(!browserFullscreen) })
+        bar.addView(smallBtn("✕") { showBrowserPanel(false) })
         panel.addView(bar)
+        // Nav row: back/forward/reload + agent controls
+        val nav = Ui.row(this)
+        nav.setPadding(Ui.dp(this, 6), 0, Ui.dp(this, 10), Ui.dp(this, 4))
+        nav.addView(smallBtn("←") { if (::web.isInitialized && web.canGoBack()) web.goBack() })
+        nav.addView(smallBtn("→") { if (::web.isInitialized && web.canGoForward()) web.goForward() })
+        nav.addView(smallBtn("⟳") { if (::web.isInitialized) web.reload() })
+        stepText = Ui.text(this, "● Live Browser — tayyar hai", 12f, p.muted, bold = true)
+        stepText.maxLines = 2
+        val stLp = Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        stLp.leftMargin = Ui.dp(this, 4); stLp.rightMargin = Ui.dp(this, 6)
+        nav.addView(stepText, stLp)
+        val pause = Ui.chip(this, p, "⏸")
+        pause.setOnClickListener {
+            AgentState.paused = !AgentState.paused
+            pause.text = if (AgentState.paused) "▶" else "⏸"
+        }
+        nav.addView(pause)
+        val stop = Ui.chip(this, p, "⏹")
+        val slp2 = Ui.lp(LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT)
+        slp2.leftMargin = Ui.dp(this, 6)
+        stop.setOnClickListener { AgentState.stopped = true; AgentState.paused = false }
+        nav.addView(stop, slp2)
+        val takeover = Ui.chip(this, p, "🖐 Main khud")
+        val tlp2 = Ui.lp(LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT)
+        tlp2.leftMargin = Ui.dp(this, 6)
+        takeover.setOnClickListener {
+            AgentState.paused = true
+            pause.text = "▶"
+            Toast.makeText(this, "Browser tumhare haath mein hai. Login/OTP khud karo, " +
+                "phir ▶ dabao.", Toast.LENGTH_LONG).show()
+        }
+        nav.addView(takeover, tlp2)
+        panel.addView(nav)
 
         browserProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
         browserProgress.max = 100
@@ -301,7 +395,6 @@ class MainActivity : Activity() {
         try {
             web = WebView(this)
         } catch (t: Throwable) {
-            // Is phone par WebView provider kharab/missing hai — chat phir bhi chale
             panel.addView(Ui.text(this,
                 "⚠️ Is phone par browser engine (WebView) available nahi hai. " +
                 "Play Store se Android System WebView update karo.",
@@ -318,11 +411,17 @@ class MainActivity : Activity() {
         web.settings.allowUniversalAccessFromFileURLs = false
         if (android.os.Build.VERSION.SDK_INT >= 26)
             web.settings.safeBrowsingEnabled = true
-        web.settings.loadWithOverviewMode = true
+        // Poora page frame ke andar saaf — mobile viewport, squeeze nahi
         web.settings.useWideViewPort = true
+        web.settings.loadWithOverviewMode = true
+        web.settings.textZoom = 100
+        web.settings.setSupportZoom(true)
+        web.settings.builtInZoomControls = true
+        web.settings.displayZoomControls = false
+        web.isVerticalScrollBarEnabled = true
         web.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
-                if (url != null) addrInput.setText(url)
+                if (url != null && !addrInput.hasFocus()) addrInput.setText(url)
                 pageLatch?.countDown()
             }
         }
@@ -334,40 +433,83 @@ class MainActivity : Activity() {
             }
         }
         panel.addView(web, Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-
-        // Agent controls: Pause / Stop / Takeover + live step
-        val controls = Ui.row(this)
-        controls.setPadding(Ui.dp(this, 10), Ui.dp(this, 6), Ui.dp(this, 10), Ui.dp(this, 8))
-        stepText = Ui.text(this, "● Live Browser — tayyar hai", 13f, p.muted, bold = true)
-        stepText.maxLines = 2
-        controls.addView(stepText, Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        val pause = Ui.chip(this, p, "⏸ Pause")
-        pause.setOnClickListener {
-            AgentState.paused = !AgentState.paused
-            pause.text = if (AgentState.paused) "▶ Chalao" else "⏸ Pause"
-        }
-        controls.addView(pause)
-        val stop = Ui.chip(this, p, "⏹ Stop")
-        val slp2 = Ui.lp(LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT)
-        slp2.leftMargin = Ui.dp(this, 6)
-        stop.setOnClickListener {
-            AgentState.stopped = true; AgentState.paused = false
-        }
-        controls.addView(stop, slp2)
-        val takeover = Ui.chip(this, p, "🖐 Main khud")
-        val tlp2 = Ui.lp(LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT)
-        tlp2.leftMargin = Ui.dp(this, 6)
-        takeover.setOnClickListener {
-            AgentState.paused = true
-            pause.text = "▶ Chalao"
-            Toast.makeText(this, "Browser tumhare haath mein hai. Login/OTP khud karo, " +
-                "phir ▶ Chalao dabao.", Toast.LENGTH_LONG).show()
-        }
-        controls.addView(takeover, tlp2)
-        panel.addView(controls)
         return panel
+    }
+
+    /** Frame kholo/band karo — band ho to patli patti reh jati hai. */
+    private fun showBrowserPanel(show: Boolean) {
+        runOnUiThread {
+            if (show) {
+                browserStrip.visibility = View.GONE
+                if (browserPanel.visibility != View.VISIBLE) {
+                    browserPanel.visibility = View.VISIBLE
+                    browserDivider.visibility =
+                        if (browserFullscreen) View.GONE else View.VISIBLE
+                    browserPanel.alpha = 0f
+                    browserPanel.translationY = -Ui.dp(this, 16).toFloat()
+                    browserPanel.animate().alpha(1f).translationY(0f)
+                        .setDuration(260).start()
+                }
+                if (::web.isInitialized && web.url.isNullOrBlank()) {
+                    web.loadUrl("https://duckduckgo.com/")
+                }
+            } else {
+                if (browserFullscreen) setBrowserFullscreen(false)
+                browserPanel.visibility = View.GONE
+                browserDivider.visibility = View.GONE
+                browserStrip.visibility = View.VISIBLE
+            }
+        }
+    }
+
+    private fun setBrowserFullscreen(full: Boolean) {
+        browserFullscreen = full
+        val lp = browserPanel.layoutParams as LinearLayout.LayoutParams
+        if (full) {
+            headerView.visibility = View.GONE
+            chatScroll.visibility = View.GONE
+            chipRowView.visibility = View.GONE
+            composerWrapView.visibility = View.GONE
+            browserDivider.visibility = View.GONE
+            lp.height = 0; lp.weight = 1f
+            lp.setMargins(Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8))
+        } else {
+            headerView.visibility = View.VISIBLE
+            chatScroll.visibility = View.VISIBLE
+            chipRowView.visibility = View.VISIBLE
+            composerWrapView.visibility = View.VISIBLE
+            browserDivider.visibility =
+                if (browserPanel.visibility == View.VISIBLE) View.VISIBLE else View.GONE
+            lp.height = Ui.dp(this, browserHeightDp); lp.weight = 0f
+            lp.setMargins(Ui.dp(this, 12), Ui.dp(this, 4), Ui.dp(this, 12), 0)
+        }
+        browserPanel.layoutParams = lp
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun attachDividerDrag() {
+        var startY = 0f
+        var startH = 0
+        browserDivider.setOnTouchListener { _, ev ->
+            when (ev.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    startY = ev.rawY
+                    startH = browserPanel.height
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val maxH = (resources.displayMetrics.heightPixels * 0.72f).toInt()
+                    val newH = (startH + (ev.rawY - startY)).toInt()
+                        .coerceIn(Ui.dp(this, 200), maxH)
+                    val lp = browserPanel.layoutParams as LinearLayout.LayoutParams
+                    lp.height = newH
+                    browserPanel.layoutParams = lp
+                    browserHeightDp = newH * 160 / resources.displayMetrics.densityDpi
+                    true
+                }
+                else -> true
+            }
+        }
     }
 
     private fun smallBtn(label: String, onClick: () -> Unit): TextView {
@@ -379,14 +521,7 @@ class MainActivity : Activity() {
     }
 
     private fun toggleBrowser() {
-        if (browserPanel.visibility == View.VISIBLE) {
-            browserPanel.visibility = View.GONE
-        } else {
-            browserPanel.visibility = View.VISIBLE
-            if (::web.isInitialized && web.url.isNullOrBlank()) {
-                web.loadUrl("https://duckduckgo.com/")
-            }
-        }
+        showBrowserPanel(browserPanel.visibility != View.VISIBLE)
     }
 
     private fun normalizeUrl(q: String): String {
@@ -486,61 +621,273 @@ class MainActivity : Activity() {
         chatBox.addView(wrap)
     }
 
-    private fun showChatsDialog() {
-        if (chats.isEmpty()) { newChat(); return }
-        val titles = chats.map { it.title }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle("Tumhari chats")
-            .setItems(titles) { _, which ->
-                current = chats[which]
+    // ================= Drawer (patli, Muse jaisi) =================
+    private fun openDrawer() {
+        if (drawerOverlay != null) return
+        val overlay = FrameLayout(this)
+        overlay.setBackgroundColor(0x66000000)
+        overlay.setOnClickListener { closeDrawer() }
+        val screenW = resources.displayMetrics.widthPixels
+        val panelW = minOf((screenW * 0.78f).toInt(), Ui.dp(this, 320))
+        val panel = Ui.col(this)
+        panel.background = Ui.rounded(p.surface, 0f, this, p.border, 1)
+        panel.elevation = Ui.dp(this, 12).toFloat()
+        panel.isClickable = true
+        panel.setPadding(Ui.dp(this, 16), Ui.dp(this, 18), Ui.dp(this, 16), Ui.dp(this, 16))
+        // Chhota mascot header
+        val head = Ui.row(this)
+        head.addView(MascotView(this),
+            LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)))
+        val headCol = Ui.col(this)
+        headCol.addView(Ui.text(this, "Mahar AI", 18f, p.text, bold = true))
+        headCol.addView(Ui.text(this, "Tumhari chats", 12f, p.muted))
+        val hlp = Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        hlp.leftMargin = Ui.dp(this, 10)
+        head.addView(headCol, hlp)
+        panel.addView(head)
+        panel.addView(Ui.space(this, 16))
+        // New chat — saaf gradient button
+        val newBtn = Ui.text(this, "＋  Nayi chat", 16f, p.onAccent, bold = true)
+        newBtn.gravity = Gravity.CENTER
+        newBtn.background = Ui.gradient(18f, this)
+        newBtn.setPadding(0, Ui.dp(this, 13), 0, Ui.dp(this, 13))
+        newBtn.setOnClickListener { closeDrawer(); newChat() }
+        panel.addView(newBtn, Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT))
+        panel.addView(Ui.space(this, 14))
+        // Chat list — compact rows, long-press = rename/delete
+        val scroll = ScrollView(this)
+        val list = Ui.col(this)
+        val dateFmt = java.text.SimpleDateFormat("d MMM", java.util.Locale.ENGLISH)
+        for (chat in chats) {
+            val row = Ui.col(this)
+            val isCurrent = chat === current
+            row.background = if (isCurrent) Ui.rounded(p.surface2, 14f, this, p.border, 1)
+                else null
+            row.setPadding(Ui.dp(this, 12), Ui.dp(this, 9), Ui.dp(this, 12), Ui.dp(this, 9))
+            val title = Ui.text(this, chat.title, 15f, p.text, bold = isCurrent)
+            title.maxLines = 1
+            title.ellipsize = android.text.TextUtils.TruncateAt.END
+            row.addView(title)
+            row.addView(Ui.text(this,
+                dateFmt.format(java.util.Date(chat.updated)) + " • " +
+                    chat.msgs.count { it.role == "user" || it.role == "ai" } + " messages",
+                12f, p.muted))
+            row.setOnClickListener {
+                current = chat
                 renderChat()
+                closeDrawer()
             }
-            .setNeutralButton("Chat manage karo") { _, _ -> showManageChatsDialog() }
-            .setNegativeButton("Band karo", null)
+            row.setOnLongClickListener { showChatMenu(chat); true }
+            val rlp = Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT)
+            rlp.bottomMargin = Ui.dp(this, 4)
+            list.addView(row, rlp)
+        }
+        scroll.addView(list)
+        panel.addView(scroll, Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        panel.addView(Ui.space(this, 10))
+        // Neeche: Files / Muse ko bhejo / Settings
+        fun drawerAction(label: String, action: () -> Unit) {
+            val b = Ui.text(this, label, 15f, p.text)
+            b.setPadding(Ui.dp(this, 12), Ui.dp(this, 11), Ui.dp(this, 12), Ui.dp(this, 11))
+            b.background = Ui.rounded(p.surface2, 14f, this)
+            b.setOnClickListener { action() }
+            val blp = Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT)
+            blp.bottomMargin = Ui.dp(this, 8)
+            panel.addView(b, blp)
+        }
+        drawerAction("📁  Files inbox") {
+            closeDrawer()
+            startActivity(Intent(this, FilesActivity::class.java))
+        }
+        drawerAction("📤  Muse ko bhejo (ye chat)") { exportCurrentChat() }
+        drawerAction("⚙  Settings") {
+            closeDrawer()
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
+        val panelLp = FrameLayout.LayoutParams(panelW,
+            FrameLayout.LayoutParams.MATCH_PARENT)
+        panelLp.gravity = Gravity.START
+        overlay.addView(panel, panelLp)
+        rootFrame.addView(overlay, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT))
+        drawerOverlay = overlay
+        panel.translationX = -panelW.toFloat()
+        panel.animate().translationX(0f).setDuration(240)
+            .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+        overlay.alpha = 0f
+        overlay.animate().alpha(1f).setDuration(200).start()
+    }
+
+    private fun closeDrawer() {
+        val overlay = drawerOverlay ?: return
+        drawerOverlay = null
+        val panel = overlay.getChildAt(0)
+        panel.animate().translationX(-panel.width.toFloat()).setDuration(200)
+            .withEndAction { rootFrame.removeView(overlay) }.start()
+        overlay.animate().alpha(0f).setDuration(200).start()
+    }
+
+    private fun showChatMenu(chat: Prefs.Chat) {
+        AlertDialog.Builder(this)
+            .setTitle(chat.title)
+            .setItems(arrayOf("✏️ Naam badlo", "📤 Muse ko bhejo", "🗑 Delete karo")) { _, action ->
+                when (action) {
+                    0 -> {
+                        val edit = EditText(this)
+                        edit.setText(chat.title)
+                        AlertDialog.Builder(this)
+                            .setTitle("Naya naam")
+                            .setView(edit)
+                            .setPositiveButton("Save") { _, _ ->
+                                chat.title = edit.text.toString().ifBlank { chat.title }
+                                saveCurrent()
+                                closeDrawer()
+                            }
+                            .setNegativeButton("Cancel", null)
+                            .show()
+                    }
+                    1 -> {
+                        val file = FileBridge.exportChat(this, chat)
+                        if (file != null) FileBridge.shareFile(this, file,
+                            "Chat kis ko bhejoon?")
+                    }
+                    else -> AlertDialog.Builder(this)
+                        .setTitle("Chat delete karoon?")
+                        .setMessage("\"" + chat.title + "\" hamesha ke liye " +
+                            "delete ho jayegi. Wapas nahi ayegi.")
+                        .setPositiveButton("Delete karo") { _, _ ->
+                            chats.remove(chat)
+                            if (current === chat) current = chats.firstOrNull()
+                                ?: newChatInternal()
+                            Prefs.saveChats(this, chats)
+                            renderChat()
+                            closeDrawer()
+                            Toast.makeText(this, "Chat delete ho gayi.",
+                                Toast.LENGTH_SHORT).show()
+                        }
+                        .setNegativeButton("Nahi", null)
+                        .show()
+                }
+            }
             .show()
     }
 
-    private fun showManageChatsDialog() {
-        val titles = chats.map { it.title }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle("Konsi chat? (naam badlo / delete)")
-            .setItems(titles) { _, which ->
-                val chat = chats[which]
-                AlertDialog.Builder(this)
-                    .setTitle(chat.title)
-                    .setItems(arrayOf("✏️ Naam badlo", "🗑 Delete karo")) { _, action ->
-                        if (action == 0) {
-                            val edit = EditText(this)
-                            edit.setText(chat.title)
-                            AlertDialog.Builder(this)
-                                .setTitle("Naya naam")
-                                .setView(edit)
-                                .setPositiveButton("Save") { _, _ ->
-                                    chat.title = edit.text.toString().ifBlank { chat.title }
-                                    saveCurrent()
-                                }
-                                .setNegativeButton("Cancel", null)
-                                .show()
-                        } else {
-                            AlertDialog.Builder(this)
-                                .setTitle("Chat delete karoon?")
-                                .setMessage("\"" + chat.title + "\" hamesha ke liye " +
-                                    "delete ho jayegi. Wapas nahi ayegi.")
-                                .setPositiveButton("Delete karo") { _, _ ->
-                                    chats.remove(chat)
-                                    if (current === chat) current = chats.firstOrNull()
-                                        ?: newChatInternal()
-                                    Prefs.saveChats(this, chats)
-                                    renderChat()
-                                    Toast.makeText(this, "Chat delete ho gayi.",
-                                        Toast.LENGTH_SHORT).show()
-                                }
-                                .setNegativeButton("Nahi", null)
-                                .show()
+    private fun exportCurrentChat() {
+        val chat = current
+        if (chat == null || chat.msgs.isEmpty()) {
+            Toast.makeText(this, "Ye chat khaali hai — pehle kuch baat karo.",
+                Toast.LENGTH_LONG).show()
+            return
+        }
+        val file = FileBridge.exportChat(this, chat)
+        if (file == null) {
+            Toast.makeText(this, "Chat file nahi ban saki.", Toast.LENGTH_LONG).show()
+            return
+        }
+        FileBridge.shareFile(this, file, "Chat Muse ko bhejo")
+    }
+
+    // ================= File bridge: import =================
+    private fun handleAttach(intent: Intent?) {
+        val name = intent?.getStringExtra("attach_name") ?: return
+        val text = intent.getStringExtra("attach_text") ?: return
+        intent.removeExtra("attach_name"); intent.removeExtra("attach_text")
+        main.postDelayed({
+            if (::input.isInitialized) {
+                input.setText("File \"" + name + "\" parh kar batao:\n\n" + text)
+                input.setSelection(input.text.length)
+                Toast.makeText(this, "📄 $name chat me lag gayi — sawal likh kar bhejo.",
+                    Toast.LENGTH_LONG).show()
+            }
+        }, 400)
+    }
+
+    /** Share-sheet / maharai://import se ayi file inbox me lao. */
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        try {
+            when (intent.action) {
+                Intent.ACTION_SEND -> {
+                    val uri: Uri? = if (android.os.Build.VERSION.SDK_INT >= 33)
+                        intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                    else @Suppress("DEPRECATION")
+                        intent.getParcelableExtra(Intent.EXTRA_STREAM)
+                    val text = intent.getStringExtra(Intent.EXTRA_TEXT)
+                    val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)
+                    when {
+                        uri != null -> importUris(listOf(uri))
+                        !text.isNullOrBlank() -> {
+                            val file = FileBridge.importText(this, text, subject)
+                            toastImported(file?.name)
                         }
                     }
-                    .show()
+                }
+                Intent.ACTION_SEND_MULTIPLE -> {
+                    val uris: ArrayList<Uri>? =
+                        if (android.os.Build.VERSION.SDK_INT >= 33)
+                            intent.getParcelableArrayListExtra(
+                                Intent.EXTRA_STREAM, Uri::class.java)
+                        else @Suppress("DEPRECATION")
+                            intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
+                    if (!uris.isNullOrEmpty()) importUris(uris)
+                }
+                Intent.ACTION_VIEW -> {
+                    val data = intent.data ?: return
+                    if (data.scheme == "maharai" && data.host == "import") {
+                        val url = data.getQueryParameter("url") ?: return
+                        confirmDownload(url)
+                    }
+                }
             }
+        } catch (e: Exception) { }
+    }
+
+    private fun toastImported(name: String?) {
+        main.post {
+            Toast.makeText(this,
+                if (name != null) "📁 $name Files inbox me aa gayi."
+                else "File nahi aa saki — dobara try karo.",
+                Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun importUris(uris: List<Uri>) {
+        Toast.makeText(this, "📥 File la raha hoon…", Toast.LENGTH_SHORT).show()
+        Thread {
+            var last: String? = null
+            for (uri in uris) {
+                FileBridge.importUri(this, uri)?.let { last = it.name }
+            }
+            toastImported(last)
+        }.start()
+    }
+
+    private fun confirmDownload(url: String) {
+        if (!url.startsWith("https://")) {
+            Toast.makeText(this, "Sirf https link se file aati hai.",
+                Toast.LENGTH_LONG).show()
+            return
+        }
+        val host = try { Uri.parse(url).host ?: url } catch (e: Exception) { url }
+        val fileName = url.substringBefore('?').substringAfterLast('/')
+        AlertDialog.Builder(this)
+            .setTitle("📥 File Mahar AI me lao?")
+            .setMessage("File: " + fileName.ifBlank { "(naam nahi)" } +
+                "\nWebsite: " + host +
+                "\n\nDownload kar ke Files inbox me rakh doon?")
+            .setPositiveButton("Download karo") { _, _ ->
+                Toast.makeText(this, "📥 Download ho raha hai…",
+                    Toast.LENGTH_SHORT).show()
+                Thread {
+                    val file = FileBridge.downloadToInbox(this, url)
+                    toastImported(file?.name)
+                }.start()
+            }
+            .setNegativeButton("Nahi", null)
             .show()
     }
 
@@ -778,7 +1125,13 @@ class MainActivity : Activity() {
 
     private fun agentLoop(chat: Prefs.Chat) {
         try {
-            val system = Knowledge.systemPrompt(this, researchOn)
+            // Taaza maloomat wala sawal = research lazmi, toggle OFF ho tab bhi
+            val autoResearch = !researchOn && Research.needsResearch(lastUserText)
+            if (autoResearch) {
+                addStep("🔎 Taaza maloomat ka sawal hai — pehle online research " +
+                    "kar raha hoon, phir jawab doon ga.")
+            }
+            val system = Knowledge.systemPrompt(this, researchOn || autoResearch)
             val history = mutableListOf<AiEngine.Turn>()
             for (m in chat.msgs.takeLast(24)) {
                 when (m.role) {
@@ -1074,13 +1427,7 @@ class MainActivity : Activity() {
     }
 
     // ================= Browser helpers =================
-    private fun showBrowser() {
-        runOnUiThread {
-            if (browserPanel.visibility != View.VISIBLE) {
-                browserPanel.visibility = View.VISIBLE
-            }
-        }
-    }
+    private fun showBrowser() { showBrowserPanel(true) }
 
     private fun loadAndRead(url: String): String {
         if (!::web.isInitialized)
@@ -1142,11 +1489,12 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (browserPanel.visibility == View.VISIBLE &&
-            ::web.isInitialized && web.canGoBack()) {
-            web.goBack()
-        } else {
-            super.onBackPressed()
+        when {
+            drawerOverlay != null -> closeDrawer()
+            browserFullscreen -> setBrowserFullscreen(false)
+            browserPanel.visibility == View.VISIBLE &&
+                ::web.isInitialized && web.canGoBack() -> web.goBack()
+            else -> super.onBackPressed()
         }
     }
 }
