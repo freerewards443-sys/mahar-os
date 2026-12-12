@@ -250,10 +250,13 @@ object CallConversation {
 class MaharInCallService : InCallService() {
     private var currentCall: Call? = null
     private val handler = Handler(Looper.getMainLooper())
+    private var answered = false
 
     override fun onCallAdded(call: Call) {
         super.onCallAdded(call)
         currentCall = call
+        pendingCall = call
+        answered = false
         val number = call.details?.handle?.schemeSpecificPart ?: ""
         val ctx = applicationContext
         val isIncoming = call.state == Call.STATE_RINGING ||
@@ -261,17 +264,79 @@ class MaharInCallService : InCallService() {
                 call.details?.callDirection ==
                     android.telecom.Call.Details.DIRECTION_INCOMING)
         if (!isIncoming) return
-        if (!CallMode.shouldHandleNow(ctx, number)) return
+        CallDiag.log(ctx, "SIM",
+            "Incoming call InCallService tak pohnchi (default dialer rasta).")
+        showIncomingUi(ctx, number)
+        call.registerCallback(object : Call.Callback() {
+            override fun onStateChanged(c: Call, state: Int) {
+                if (state == Call.STATE_DISCONNECTED && !answered &&
+                    CallMode.enabled(ctx)) {
+                    CallDiag.explainMissed(ctx, "SIM",
+                        "Caller ne ring delay " +
+                            "(${CallMode.ringDelaySec(ctx)}s) se pehle " +
+                            "call kaat di. Ring delay kam kar do taake " +
+                            "foran uthaoon.")
+                }
+            }
+        })
+        val gate = CallDiag.gateReason(ctx, number)
+        if (gate != null) {
+            if (CallMode.enabled(ctx))
+                CallDiag.explainMissed(ctx, "SIM", gate)
+            else CallDiag.log(ctx, "SIM", "Mode OFF tha: $gate")
+            return
+        }
         val delay = CallMode.ringDelaySec(ctx) * 1000L
         handler.postDelayed({
             if (call.state == Call.STATE_RINGING &&
-                CallMode.shouldHandleNow(ctx, number)) {
+                CallDiag.gateReason(ctx, number) == null) {
                 try {
                     call.answer(android.telecom.VideoProfile.STATE_AUDIO_ONLY)
+                    answered = true
+                    CallDiag.log(ctx, "SIM", "Call utha li, guftagu shuru.")
                     startConversation(call, number)
-                } catch (e: Exception) { }
+                } catch (e: Exception) {
+                    CallDiag.explainMissed(ctx, "SIM",
+                        "Call uthane par error aya: " +
+                            "${e.javaClass.simpleName}. Setup check dekho.")
+                }
             }
         }, delay)
+    }
+
+    private fun showIncomingUi(ctx: Context, number: String) {
+        // Default dialer ki zimmedari: incoming call screen dikhana.
+        // v1.9 me ye screen thi hi nahi — call ringing invisible thi.
+        try {
+            val i = Intent(ctx, IncomingCallActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra("caller", CallMode.callerLabel(ctx, number))
+            ctx.startActivity(i)
+        } catch (e: Exception) {
+            CallMode.notify(ctx, "📞 Incoming call",
+                "${CallMode.callerLabel(ctx, number)} ki call aa rahi hai" +
+                    if (CallMode.enabled(ctx))
+                        " — Call Mode ${CallMode.ringDelaySec(ctx)}s me " +
+                            "khud uthayega." else ".",
+                urgent = true)
+        }
+    }
+
+    companion object {
+        @Volatile var pendingCall: Call? = null
+        fun answerPending() {
+            try {
+                pendingCall?.answer(
+                    android.telecom.VideoProfile.STATE_AUDIO_ONLY)
+            } catch (e: Exception) { }
+        }
+        fun rejectPending() {
+            try {
+                val c = pendingCall ?: return
+                if (c.state == Call.STATE_RINGING) c.reject(false, null)
+                else c.disconnect()
+            } catch (e: Exception) { }
+        }
     }
 
     private fun startConversation(call: Call, number: String) {
@@ -338,6 +403,7 @@ class MaharInCallService : InCallService() {
         super.onCallRemoved(call)
         if (call == currentCall) {
             currentCall = null
+            if (pendingCall == call) pendingCall = null
             CallConversation.stop()
         }
     }
@@ -350,6 +416,10 @@ class MaharCallScreeningService : CallScreeningService() {
         val ctx = applicationContext
         val incoming = Build.VERSION.SDK_INT < 29 ||
             callDetails.callDirection == Call.Details.DIRECTION_INCOMING
+        if (incoming) CallDiag.log(ctx, "SIM",
+            "Call screening tak pohnchi (dialer=" +
+                "${CallRoutes.isDefaultDialer(ctx)}, mode=" +
+                "${CallMode.enabled(ctx)}).")
         if (!incoming || !CallMode.shouldHandleNow(ctx, number) ||
             CallRoutes.isDefaultDialer(ctx)) {
             respondToCall(callDetails,
@@ -377,6 +447,10 @@ class MaharCallScreeningService : CallScreeningService() {
             "Aapki call ayi thi, $label ki. " +
                 if (sent) "Mahar AI ne polite SMS bhej diya hai."
                 else "SMS nahi gaya, khud rabta karo.")
+        CallDiag.explainMissed(ctx, "SIM",
+            "Call-screening rasta active hai — ye call UTHATA nahi, " +
+                "reject kar ke SMS bhejta hai. Call uthwani hai to " +
+                "Mahar AI ko default phone app banao (Setup check).")
         respondToCall(callDetails, CallResponse.Builder()
             .setDisallowCall(true)
             .setRejectCall(true)

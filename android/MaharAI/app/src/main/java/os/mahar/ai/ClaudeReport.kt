@@ -56,6 +56,7 @@ APP VERSION: Mahar AI $version
 PHONE: ${Build.MANUFACTURER} ${Build.MODEL}
 ANDROID: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})
 APP CONTROL (Accessibility): ${if (MaharAccessibilityService.isOn()) "ON" else "OFF"}
+${CallDiag.reportSection(ctx)}
 
 Note: is report me private chats, API keys ya passwords nahi hain.
 Meherbani kar ke masla theek kar ke naya version de dein.

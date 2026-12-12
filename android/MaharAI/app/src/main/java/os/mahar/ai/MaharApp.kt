@@ -15,6 +15,7 @@ import kotlin.system.exitProcess
 class MaharApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        try { CallWatchService.sync(this) } catch (e: Exception) { }
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             try {

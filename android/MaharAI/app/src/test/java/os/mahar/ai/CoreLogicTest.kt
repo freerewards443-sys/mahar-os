@@ -586,4 +586,23 @@ class CoreLogicTest {
         assertTrue(Jarvis.greeting("Rehan", 8).contains("Rehan"))
         assertTrue(FeatureToggles.ALL.any { it.id == "jarvis" })
     }
+
+    @Test fun callQuestionDiagnoseIntent() {
+        assertTrue(CallDiag.isCallQuestion("Coming calls kyon Nahin utha Rahe"))
+        assertTrue(CallDiag.isCallQuestion("call kyon nahi utha rahe"))
+        assertTrue(CallDiag.isCallQuestion("WhatsApp call attend nahi ho rahi"))
+        assertTrue(CallDiag.isCallQuestion("call mode check karo"))
+        assertFalse(CallDiag.isCallQuestion("YouTube kholo"))
+        assertFalse(CallDiag.isCallQuestion("mujhe call karo kal"))
+    }
+
+    @Test fun callGatesPureLogic() {
+        // Schedule/filter gates — yahi khamosh wajahen thi v1.9 me
+        assertTrue(CallMode.shouldHandle(true, "hamesha", 3, "sab", false))
+        assertFalse(CallMode.shouldHandle(false, "hamesha", 3, "sab", false))
+        assertFalse(CallMode.shouldHandle(true, "22-8", 14, "sab", false))
+        assertTrue(CallMode.shouldHandle(true, "22-8", 23, "sab", false))
+        assertFalse(CallMode.shouldHandle(true, "hamesha", 3, "saved", false))
+        assertFalse(CallMode.shouldHandle(true, "hamesha", 3, "unknown", true))
+    }
 }

@@ -1737,6 +1737,12 @@ class MainActivity : Activity() {
                 finishAnswer(chat, NotifLog.digest(this))
                 return
             }
+            // "call kyon nahi utha rahe" = diagnose intent (v2.0)
+            if (CallDiag.isCallQuestion(lastUserText)) {
+                ClaudeReport.noteTask(lastUserText)
+                finishAnswer(chat, CallDiag.summaryText(this))
+                return
+            }
             ClaudeReport.noteTask(lastUserText)
             Jarvis.recordCommand(this, lastUserText)
             Jarvis.handleLocal(this, lastUserText)?.let { local ->

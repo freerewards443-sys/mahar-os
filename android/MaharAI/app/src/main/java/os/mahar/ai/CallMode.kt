@@ -37,6 +37,19 @@ object CallMode {
     fun enabled(ctx: Context): Boolean = sp(ctx).getBoolean("enabled", false)
     fun setEnabled(ctx: Context, v: Boolean) {
         sp(ctx).edit().putBoolean("enabled", v).commit()
+        // v2.0: teen alag switches ka desync khatam — Call Mode ON karne
+        // ka matlab hai SIM + WhatsApp dono attend karo (WhatsApp toggle
+        // default OFF tha, yahi "call nahi uthi" ki aik bari wajah thi).
+        try {
+            if (v) {
+                FeatureToggles.setOn(ctx, "call_mode", true)
+                FeatureToggles.setOn(ctx, "whatsapp_call", true)
+            }
+            CallWatchService.sync(ctx)
+            CallDiag.log(ctx, "SIM",
+                if (v) "Call Mode ON kiya gaya (WhatsApp toggle bhi ON)."
+                else "Call Mode OFF kiya gaya.")
+        } catch (e: Exception) { }
         if (!v) announcePendingReports(ctx)
     }
 

@@ -43,7 +43,7 @@ object FeatureToggles {
         Feature("whatsapp_call", "📞 WhatsApp Call Mode (best-effort)",
             "WhatsApp call uthane ki koshish — har phone par chale, " +
                 "guarantee nahi; Call Mode ON hona bhi lazmi hai",
-            "Call", "medium", false),
+            "Call", "medium", true),
         Feature("jarvis", "🤖 Jarvis features",
             "Torch, battery/storage, alarm/timer, din ki report, " +
                 "favorites — foran, bina internet", "Rozmarra",
@@ -98,7 +98,8 @@ object FeatureToggles {
         sp(ctx).edit().putBoolean("feat_$id", on).apply()
         // OFF = asal me band: background kaam foran roko
         when (id) {
-            "call_mode" -> if (!on) CallMode.setEnabled(ctx, false)
+            "call_mode" -> if (CallMode.enabled(ctx) != on)
+                CallMode.setEnabled(ctx, on)
             "wake_word" -> if (on) WakeWordService.start(ctx)
                 else WakeWordService.stop(ctx)
             "bubble" -> if (!on) {
@@ -589,6 +590,7 @@ class BootReceiver : BroadcastReceiver() {
             Briefing.schedule(context)
             if (FeatureToggles.isOn(context, "wake_word"))
                 WakeWordService.start(context)
+            CallWatchService.sync(context)
         } catch (e: Exception) { }
     }
 }

@@ -122,6 +122,13 @@ class CallSettingsActivity : Activity() {
         screenBtn.setOnClickListener { CallRoutes.requestCallScreening(this) }
         routeCard.addView(screenBtn, Ui.lp())
         routeCard.addView(Ui.space(this, 10))
+        val setupBtn = Ui.primaryButton(this, p,
+            "✅ Setup check — call kyon nahi uthti, yahan dekho")
+        setupBtn.setOnClickListener {
+            startActivity(Intent(this, CallDiagActivity::class.java))
+        }
+        routeCard.addView(setupBtn, Ui.lp())
+        routeCard.addView(Ui.space(this, 10))
         val permBtn = Ui.ghostButton(this, p, "Zaroori permissions do")
         permBtn.setOnClickListener { ensurePermissions() }
         routeCard.addView(permBtn, Ui.lp())
@@ -418,6 +425,18 @@ class CallModeActivity : Activity() {
             build()
         }
         root.addView(toggle, Ui.lp())
+        root.addView(Ui.space(this, 12))
+        val simBlock = CallDiag.simBlockers(this).size
+        val waBlock = CallDiag.waBlockers(this).size
+        val setupBtn = Ui.primaryButton(this, p,
+            "✅ Setup check — SIM " +
+                (if (simBlock == 0) "tayyar ✅" else "$simBlock rukawat ❌") +
+                " • WhatsApp " +
+                (if (waBlock == 0) "tayyar ✅" else "$waBlock rukawat ❌"))
+        setupBtn.setOnClickListener {
+            startActivity(Intent(this, CallDiagActivity::class.java))
+        }
+        root.addView(setupBtn, Ui.lp())
         root.addView(Ui.space(this, 18))
 
         fun info(label: String, value: String) {

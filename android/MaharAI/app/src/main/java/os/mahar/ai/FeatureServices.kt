@@ -174,10 +174,18 @@ class MaharNotificationListener : NotificationListenerService() {
         // WhatsApp call detection notif_summary se alag hai
         try {
             val ex = sbn.notification.extras
+            val actions = sbn.notification.actions?.toList() ?: emptyList()
+            val answerAction = actions.firstOrNull {
+                val t = it.title?.toString()?.lowercase() ?: ""
+                t.contains("answer") || t.contains("accept") ||
+                    t.contains("jawab")
+            }?.actionIntent
             WhatsAppCall.onIncoming(this, sbn.packageName,
                 ex.getCharSequence("android.title")?.toString() ?: "",
                 ex.getCharSequence("android.text")?.toString() ?: "",
-                sbn.notification.category)
+                sbn.notification.category,
+                answerIntent = answerAction,
+                openIntent = sbn.notification.contentIntent)
         } catch (e: Exception) { }
         if (!FeatureToggles.isOn(this, "notif_summary")) return
         if (sbn.packageName == packageName) return
