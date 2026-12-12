@@ -280,6 +280,21 @@ class OverlayService : Service() {
                       else "Phir se kaam shuru…")
         }
         root.addView(pauseBtn)
+        val speakerBtn = pillButton(ctx,
+            if (Prefs.ttsOn(ctx)) "🔊" else "🔇") { }
+        speakerBtn.setOnClickListener {
+            val nowOn = !Prefs.ttsOn(ctx)
+            Prefs.setTtsOn(ctx, nowOn)
+            if (!nowOn) Voice.stopSpeaking()
+            speakerBtn.text = if (nowOn) "🔊" else "🔇"
+            setStatus(if (nowOn) "Speaker ON 🔊" else "Speaker OFF 🔇 — sirf text")
+            if (nowOn) Voice.speak(ctx, "Speaker on hai.")
+        }
+        speakerBtn.setOnLongClickListener {
+            Voice.speak(ctx, "Assalam-o-Alaikum, main Mahar AI hoon.")
+            true
+        }
+        root.addView(speakerBtn)
         root.addView(pillButton(ctx, "⏹ Stop") {
             AgentState.stopped = true
             AgentState.paused = false

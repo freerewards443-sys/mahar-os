@@ -379,6 +379,70 @@ class SettingsActivity : Activity() {
         card.addView(rateBar)
         card.addView(Ui.text(this, "Dheere ← → Tez (beech wali sab se natural hai)",
             12f, p.muted))
+        card.addView(Ui.space(this, 16))
+        card.addView(Ui.text(this, "🌸 Pyari Urdu awaaz (Piper, offline)",
+            15f, p.text, bold = true))
+        card.addView(Ui.space(this, 4))
+        val piperStatus = Ui.text(this, "", 13f, p.muted)
+        card.addView(piperStatus)
+        card.addView(Ui.space(this, 8))
+        val piperBox = Ui.col(this)
+        card.addView(piperBox)
+        fun renderPiper() {
+            piperBox.removeAllViews()
+            if (PiperTts.isDownloaded(this)) {
+                piperStatus.text = "Download ho chuki hai — yehi meri " +
+                    "default awaaz hai, bilkul offline chalti hai. " +
+                    "Bolte hue \"ruko\" kaho to foran chup ho jata hoon."
+                val preview = Ui.ghostButton(this, p, "▶ Pyari awaaz suno")
+                preview.setOnClickListener {
+                    Voice.speak(this, "Assalam-o-Alaikum, main Mahar AI " +
+                        "hoon. Ye meri pyari Urdu awaaz hai, kaisi lagi?")
+                }
+                piperBox.addView(preview, Ui.lp())
+                piperBox.addView(Ui.space(this, 8))
+                val del = Ui.ghostButton(this, p, "🗑 Awaaz delete karo")
+                del.setTextColor(p.danger)
+                del.setOnClickListener {
+                    PiperTts.delete(this)
+                    Toast.makeText(this, "Pyari awaaz delete ho gayi — " +
+                        "Google awaaz chalegi.", Toast.LENGTH_LONG).show()
+                    renderPiper()
+                }
+                piperBox.addView(del, Ui.lp())
+            } else {
+                piperStatus.text = "Neural Urdu awaaz, insaan jaisi natural. " +
+                    "Aik dafa ${PiperTts.MODEL_SIZE_LABEL} download hogi, phir " +
+                    "bina internet ke chalegi. APK me shamil nahi hai taake " +
+                    "app halki rahe."
+                val dl = Ui.primaryButton(this, p,
+                    "⬇ Pyari Urdu awaaz download karo (${PiperTts.MODEL_SIZE_LABEL})")
+                dl.setOnClickListener {
+                    dl.isEnabled = false
+                    dl.text = "Download ho raha hai… 0%"
+                    PiperTts.download(this,
+                        onProgress = { pct ->
+                            runOnUiThread {
+                                dl.text = if (pct < 0)
+                                    "Files khul rahi hain… thoda sabar"
+                                else "Download ho raha hai… $pct%"
+                            }
+                        },
+                        onDone = { ok, msg ->
+                            runOnUiThread {
+                                Toast.makeText(this, msg,
+                                    Toast.LENGTH_LONG).show()
+                                if (ok) Voice.speak(this,
+                                    "Assalam-o-Alaikum, main Mahar AI hoon. " +
+                                    "Ye meri pyari Urdu awaaz hai.")
+                                renderPiper()
+                            }
+                        })
+                }
+                piperBox.addView(dl, Ui.lp())
+            }
+        }
+        renderPiper()
         root.addView(card)
     }
 
@@ -549,11 +613,12 @@ class SettingsActivity : Activity() {
 
     // ---------- Allowlist ----------
     private fun allowlistSection() {
-        sectionTitle("✅ Allowlist — konsi apps chala sakta hoon")
+        sectionTitle("📱 Apps — konsi apps chala sakta hoon")
         val card = Ui.card(this, p)
         card.addView(Ui.text(this,
-            "Sirf tick wali apps chala sakta hoon. Nayi app kholne se pehle " +
-            "tum se poochhoon ga.", 13f, p.muted))
+            "Saari apps khuli hain — hukum do ge to khud kholoon ga, " +
+            "baar baar ijazat nahi mangoon ga. Jis app ko rokna hai us ka " +
+            "tick hata do, sirf wahi band rahegi.", 13f, p.muted))
         card.addView(Ui.space(this, 12))
         allowSearch = EditText(this)
         allowSearch!!.hint = "App dhoondo…"
@@ -611,7 +676,7 @@ class SettingsActivity : Activity() {
             val check = CheckBox(this)
             check.isChecked = Prefs.isAllowed(this, pkg)
             check.setOnCheckedChangeListener { _, checked ->
-                Prefs.setAllowed(this, pkg, checked)
+                Prefs.setBlocked(this, pkg, !checked)
             }
             row.addView(check)
             box.addView(row)
@@ -650,6 +715,11 @@ class SettingsActivity : Activity() {
             }
         }
         card.addView(update, Ui.lp())
+        card.addView(Ui.space(this, 12))
+        card.addView(Ui.text(this,
+            "Credits: Pyari Urdu awaaz Piper (ur_PK-fasih) + sherpa-onnx, " +
+            "MIT license. Muse ki asal awaaz app me nahi hai.",
+            12f, p.muted))
         root.addView(card)
     }
 }

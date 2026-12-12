@@ -27,6 +27,21 @@
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>
+        <!-- Mashhoor apps ki visibility (Android 11+ package visibility):
+             in apps ko dhoondna/kholna hai, is liye naam se declare kiya.
+             QUERY_ALL_PACKAGES pehle se hai (sideloaded app, Play policy
+             ka masla nahi) taake har installed app mil sake. -->
+        <package android:name="com.google.android.apps.youtube.creator" />
+        <package android:name="com.google.android.youtube" />
+        <package android:name="com.whatsapp" />
+        <package android:name="com.facebook.katana" />
+        <package android:name="com.instagram.android" />
+        <package android:name="com.zhiliaoapp.musically" />
+        <package android:name="com.daraz.android" />
+        <package android:name="com.google.android.gm" />
+        <package android:name="com.android.chrome" />
+        <package android:name="com.android.vending" />
+        <package android:name="com.google.android.tts" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />

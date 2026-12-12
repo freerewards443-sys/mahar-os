@@ -41,14 +41,24 @@ object AiEngine {
             } catch (e: AiError) { last = e /* aam chain par gir jao */ }
         }
         for (provider in chain) {
-            try {
-                return callProvider(ctx, provider, Prefs.apiKey(ctx, provider),
-                    Prefs.model(ctx, provider), system, trimmed,
-                    maxTokensOverride = if (fast) 900 else null,
-                    temperature = if (fast) 0.2 else 0.7)
-            } catch (e: AiError) {
-                last = e
-                // Key ghalat ho to dusra provider phir bhi try karo (us ki key sahi ho sakti hai)
+            var attempt = 0
+            while (true) {
+                try {
+                    return callProvider(ctx, provider, Prefs.apiKey(ctx, provider),
+                        Prefs.model(ctx, provider), system, trimmed,
+                        maxTokensOverride = if (fast) 900 else null,
+                        temperature = if (fast) 0.2 else 0.7)
+                } catch (e: AiError) {
+                    last = e
+                    // Server/limit masla ho to khamoshi se backoff retry —
+                    // user ko wahi error baar baar nahi dikhana
+                    if (e.retryable && attempt < 2) {
+                        attempt++
+                        Thread.sleep(1500L * attempt)
+                        continue
+                    }
+                    break
+                }
             }
         }
         throw last ?: AiError("Jawab nahi mila. Dobara try karo.")
@@ -251,7 +261,7 @@ object AiEngine {
             code == 429 ->
                 AiError("Free limit khatam ho gayi hai is provider ki. Dusra provider try kar raha hoon, warna kuch dair baad/kal dobara hoga.")
             code >= 500 ->
-                AiError("Server ki taraf masla hai ($code). Thodi dair baad dobara try karo.")
+                AiError("Online dimaag ki taraf masla hai. Main ne khud dobara try bhi kiya. Thodi dair baad phir hukum do — tab tak offline kaam (app kholna, time, torch, games) chal sakte hain.")
             else -> AiError("Jawab nahi mila (error $code). Dobara try karo.")
         }
     }

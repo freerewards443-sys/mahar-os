@@ -13,6 +13,11 @@ android {
         targetSdk = 34
         versionCode = 6
         versionName = "1.5"
+        // Sherpa-onnx native libs: phone (arm64) + emulator (x86_64) sirf,
+        // taake APK phoolay nahi
+        ndk {
+            abiFilters "arm64-v8a", "x86_64"
+        }
     }
 
     buildFeatures {
@@ -41,6 +46,11 @@ dependencies {
     // Sirf AndroidX core (notifications/permission helpers). Baaki sab
     // framework APIs hain taake APK halka aur build reliable rahe.
     implementation("androidx.core:core-ktx:1.13.1")
+    // Piper neural Urdu TTS runtime (sherpa-onnx, MIT) — AAR CI me
+    // download hota hai (50MB repo me nahi rakha), model user download karta hai
+    implementation(files("libs/sherpa-onnx.aar"))
+    // Voice pack tar.bz2 kholne ke liye
+    implementation("org.apache.commons:commons-compress:1.26.2")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }

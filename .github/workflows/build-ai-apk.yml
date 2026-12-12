@@ -41,11 +41,23 @@ jobs:
         uses: gradle/actions/setup-gradle@v3
         with:
           gradle-version: 8.7
+      - name: Download sherpa-onnx AAR (Piper TTS runtime)
+        run: |
+          mkdir -p android/MaharAI/app/libs
+          curl -L --fail -o android/MaharAI/app/libs/sherpa-onnx.aar \
+            https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-1.13.8.aar
+          ls -lh android/MaharAI/app/libs/
       - name: Unit tests
         if: matrix.api == 34
         run: |
           cd android/MaharAI
           gradle testDebugUnitTest --no-daemon
+      - name: Download sherpa-onnx AAR (Piper TTS runtime)
+        run: |
+          mkdir -p android/MaharAI/app/libs
+          curl -L --fail -o android/MaharAI/app/libs/sherpa-onnx.aar \
+            https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-1.13.8.aar
+          ls -lh android/MaharAI/app/libs/
       - name: Build debug APK
         run: |
           cd android/MaharAI
@@ -111,6 +123,12 @@ jobs:
           echo "name=$NAME" >> "$GITHUB_OUTPUT"
           echo "versionCode=$CODE versionName=$NAME"
 
+      - name: Download sherpa-onnx AAR (Piper TTS runtime)
+        run: |
+          mkdir -p android/MaharAI/app/libs
+          curl -L --fail -o android/MaharAI/app/libs/sherpa-onnx.aar \
+            https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-1.13.8.aar
+          ls -lh android/MaharAI/app/libs/
       - name: Build release APK (unsigned)
         run: |
           cd android/MaharAI

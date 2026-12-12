@@ -46,12 +46,15 @@ class MainActivity : Activity() {
     private lateinit var input: EditText
     private lateinit var sendBtn: TextView
     private lateinit var micBtn: TextView
+    private lateinit var speakerBtn: TextView
     private lateinit var researchChip: TextView
     private lateinit var offlineChip: TextView
     private var researchOn = false
     @Volatile private var busy = false
     private var typingRow: View? = null
     private var lastUserText = ""
+    private var lastErrorText = ""
+    private var lastErrorAt = 0L
     private var themeSnapshot = ""
 
     // Browser panel
@@ -108,6 +111,7 @@ class MainActivity : Activity() {
         super.onResume()
         if (::micBtn.isInitialized) updateMicIcon()
         updateOfflineChip()
+        updateSpeakerIcon()
         // Mic ON chhoda tha aur bubble nahi hai to chat me hi sunna jaari rakho
         if (Prefs.micEnabled(this) && Perms.micOn(this) && !busy &&
             !OverlayService.isShowing()) {
@@ -244,6 +248,7 @@ class MainActivity : Activity() {
         gamesChip.setOnClickListener { Offline.openGames(this) }
         chipRow.addView(gamesChip, glp)
         updateOfflineChip()
+        updateSpeakerIcon()
         if (!Prefs.hasAnyKey(this)) {
             val banner = Ui.chip(this, p, "🔑 API key lagao")
             val blp = Ui.lp(LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -270,6 +275,27 @@ class MainActivity : Activity() {
         micBtn.layoutParams = LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44))
         micBtn.setOnClickListener { voiceInput() }
         composer.addView(micBtn)
+        speakerBtn = Ui.text(this, "🔊", 19f, p.text)
+        speakerBtn.gravity = Gravity.CENTER
+        speakerBtn.layoutParams = LinearLayout.LayoutParams(
+            Ui.dp(this, 42), Ui.dp(this, 44))
+        speakerBtn.setOnClickListener {
+            val nowOn = !Prefs.ttsOn(this)
+            Prefs.setTtsOn(this, nowOn)
+            if (!nowOn) Voice.stopSpeaking()
+            updateSpeakerIcon()
+            Toast.makeText(this,
+                if (nowOn) "Speaker ON 🔊 — jawab bol kar doon ga"
+                else "Speaker OFF 🔇 — sirf text jawab",
+                Toast.LENGTH_SHORT).show()
+            if (nowOn) Voice.speak(this, "Speaker on hai.")
+        }
+        speakerBtn.setOnLongClickListener {
+            Voice.speak(this, "Assalam-o-Alaikum, main Mahar AI hoon.")
+            true
+        }
+        composer.addView(speakerBtn)
+        updateSpeakerIcon()
 
         input = EditText(this)
         input.hint = "Mahar AI ko hukum do…"
@@ -1055,6 +1081,12 @@ class MainActivity : Activity() {
     private var cancelChatListen: (() -> Unit)? = null
     private var chatListening = false
 
+    private fun updateSpeakerIcon() {
+        if (!::speakerBtn.isInitialized) return
+        speakerBtn.text = if (Prefs.ttsOn(this)) "🔊" else "🔇"
+        speakerBtn.alpha = if (Prefs.ttsOn(this)) 1f else 0.55f
+    }
+
     private fun updateMicIcon() {
         val on = Prefs.micEnabled(this)
         micBtn.text = if (on) "🎙️" else "🔇"
@@ -1365,12 +1397,20 @@ class MainActivity : Activity() {
             }
             finishAnswer(chat, finalText ?: "Jawab nahi ban saka. Dobara try karo.")
         } catch (e: AiEngine.AiError) {
+            // Wahi error baar baar nahi: aik dafa, saaf wajah + hal
+            val now = System.currentTimeMillis()
+            val repeated = e.urdu == lastErrorText && now - lastErrorAt < 120000
+            lastErrorText = e.urdu
+            lastErrorAt = now
             runOnUiThread {
                 hideTyping()
-                addBubble("ai", "⚠️ " + e.urdu, animate = true)
+                if (!repeated) addBubble("ai", "⚠️ " + e.urdu, animate = true)
+                else addStep("⚠️ Wahi masla hai — upar wala hal try karo.")
             }
             AgentState.updateStatus("Masla aya — chat mein tafseel hai")
-            if (OverlayService.isShowing()) Voice.speak(this, e.urdu)
+            if (!repeated && Prefs.ttsOn(this)) {
+                Voice.speak(this, "Masla aya hai, tafseel screen par hai.")
+            }
         } catch (e: Exception) {
             runOnUiThread {
                 hideTyping()
@@ -1398,9 +1438,7 @@ class MainActivity : Activity() {
             typewriterBubble(answer)
         }
         AgentState.updateStatus("Ho gaya ✅ — mic dabao aur agla hukum do")
-        if (OverlayService.isShowing() || Prefs.ttsOn(this)) {
-            Voice.speak(this, answer)
-        }
+        if (Prefs.ttsOn(this)) Voice.speak(this, answer)
     }
 
     private fun typewriterBubble(fullText: String) {
@@ -1512,12 +1550,8 @@ class MainActivity : Activity() {
                 "main wahan se utha kar upload kar doon ga."
         val pkg = AppMastery.knownPackage(target)
         if (pkg != null && !Prefs.isAllowed(this, pkg)) {
-            val label = appLabel(pkg)
-            val ok = AgentState.confirm(
-                "\"$label\" me video bhejoon? Haan kaho ge to allowlist me " +
-                "add ho jayegi aur agli dafa nahi poochhoon ga.")
-            if (!ok) return "User ne \"$label\" me video bhejne ki ijazat nahi di."
-            Prefs.setAllowed(this, pkg, true)
+            return "\"${appLabel(pkg)}\" tum ne Settings me block ki hui " +
+                "hai. Block hatao, phir hukum do."
         }
         addStep("🎬 Folder se video utha raha hoon: ${video.name}")
         val intent = Intent(Intent.ACTION_SEND).apply {
@@ -1587,17 +1621,11 @@ class MainActivity : Activity() {
         else "Likhne ki jagah nahi mili. Pehle us field par tap_text karo."
     }
 
-    /** Current app allowlist me hai? Nahi to user se poochho. */
+    /** Blocklist check: sirf user ki roki hui apps band, baaki sab khuli. */
     private fun ensureCurrentAppAllowed(svc: MaharAccessibilityService): Boolean {
         val pkg = svc.currentPackage()
         if (pkg.isBlank() || pkg == packageName) return true
-        if (Prefs.isAllowed(this, pkg)) return true
-        val label = appLabel(pkg)
-        val ok = AgentState.confirm(
-            "\"$label\" app allowlist mein nahi hai. Kya main isay chala sakta hoon? " +
-            "Haan kaho ge to allowlist mein add kar doon ga.")
-        if (ok) Prefs.setAllowed(this, pkg, true)
-        return ok
+        return Prefs.isAllowed(this, pkg)
     }
 
     private fun appLabel(pkg: String): String {
@@ -1627,17 +1655,30 @@ class MainActivity : Activity() {
             ?: AppMastery.knownPackage(name)?.let { pkg ->
                 apps.firstOrNull { it.second == pkg }
             }
-            ?: return "\"$name\" naam ki app phone mein nahi mili. " +
-                "Phone me ye apps hain: " +
-                apps.take(25).joinToString(", ") { it.first } +
-                ". User se sahi naam poochho ya in me se chuno."
+            ?: run {
+                // App mili hi nahi: wajah saaf + Play Store ka rasta
+                val knownPkg = AppMastery.knownPackage(name)
+                if (knownPkg != null) {
+                    try {
+                        val store = Intent(Intent.ACTION_VIEW,
+                            Uri.parse("market://details?id=$knownPkg"))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        startActivity(store)
+                        return "\"$name\" app is phone me install nahi hai — " +
+                            "Play Store khol diya hai, wahan se install kar lo, " +
+                            "phir hukum do."
+                    } catch (e: Exception) { }
+                }
+                return "\"$name\" naam ki app phone mein nahi mili. " +
+                    "Phone me ye apps hain: " +
+                    apps.take(25).joinToString(", ") { it.first } +
+                    ". User se sahi naam poochho ya in me se chuno."
+            }
         val (label, pkg) = found
         if (!Prefs.isAllowed(this, pkg)) {
-            val ok = AgentState.confirm(
-                "\"$label\" kholoon? Haan kaho ge to allowlist mein add ho jayegi " +
-                "aur agli dafa nahi poochhoon ga.")
-            if (!ok) return "User ne \"$label\" kholne ki ijazat nahi di."
-            Prefs.setAllowed(this, pkg, true)
+            return "\"$label\" tum ne Settings me block ki hui hai, is liye " +
+                "nahi khol sakta. Settings > Apps me ja kar block hatao, " +
+                "phir hukum do."
         }
         addStep("📱 $label khol raha hoon…")
         OverlayService.show(this)
@@ -1653,7 +1694,9 @@ class MainActivity : Activity() {
         }
         if (!opened) {
             val launch = pm.getLaunchIntentForPackage(pkg)
-                ?: return "\"$label\" khul nahi sakti."
+                ?: return "\"$label\" install hai lekin khulne wala rasta " +
+                    "nahi mila (shayad app band/disabled hai). Settings > " +
+                    "Apps > $label me ja kar Enable karo, phir hukum do."
             launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             try {
                 startActivity(launch)

@@ -27,7 +27,7 @@ object Voice {
     @Volatile private var speaking = false
     @Volatile private var spokenText = ""
 
-    fun isSpeaking(): Boolean = speaking || (tts?.isSpeaking == true)
+    fun isSpeaking(): Boolean = speaking || PiperTts.isSpeaking() || (tts?.isSpeaking == true)
     fun currentSpokenText(): String = spokenText
 
     data class VoiceInfo(val name: String, val localeTag: String,
@@ -190,6 +190,8 @@ object Voice {
             .ifEmpty { listOf(text.trim()) }
 
     fun speak(ctx: Context, text: String) {
+        // Speaker OFF = bilkul khamosh, sirf text
+        if (!Prefs.ttsOn(ctx)) return
         initTts(ctx)
         val clean = summarizeForVoice(
             text.replace(Regex("[*#`>_\\[\\]]"), "")
@@ -197,10 +199,18 @@ object Voice {
         if (clean.isBlank()) return
         // TTS ready hone me dair ho to thoda wait kar ke bolo
         Thread {
-            var waited = 0
-            while (!ttsReady && waited < 3000) { Thread.sleep(200); waited += 200 }
             spokenText = clean
             speaking = true
+            // Piper pyari Urdu awaaz download ho to wahi default
+            if (Prefs.piperDefault(ctx) && PiperTts.isDownloaded(ctx)) {
+                if (PiperTts.speak(ctx, clean)) {
+                    speaking = false
+                    return@Thread
+                }
+                // Piper fail = Google fallback, khamoshi nahi
+            }
+            var waited = 0
+            while (!ttsReady && waited < 3000) { Thread.sleep(200); waited += 200 }
             val chunks = chunkSentences(clean)
             chunks.forEachIndexed { i, chunk ->
                 val mode = if (i == 0) TextToSpeech.QUEUE_FLUSH
@@ -220,6 +230,7 @@ object Voice {
     fun stopSpeaking() {
         speaking = false
         spokenText = ""
+        PiperTts.stop()
         try { tts?.stop() } catch (e: Exception) { }
     }
 

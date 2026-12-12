@@ -149,7 +149,7 @@ object Prefs {
     fun setThemeMode(ctx: Context, v: String) { sp(ctx).edit().putString("theme", v).apply() }
     fun accent(ctx: Context): Int = sp(ctx).getInt("accent", Ui.ACCENTS[0].second)
     fun setAccent(ctx: Context, v: Int) { sp(ctx).edit().putInt("accent", v).apply() }
-    fun ttsOn(ctx: Context): Boolean = sp(ctx).getBoolean("tts", false)
+    fun ttsOn(ctx: Context): Boolean = sp(ctx).getBoolean("tts", true)
     fun setTtsOn(ctx: Context, v: Boolean) { sp(ctx).edit().putBoolean("tts", v).apply() }
     fun ttsVoiceName(ctx: Context): String =
         sp(ctx).getString("tts_voice", "") ?: ""
@@ -158,6 +158,19 @@ object Prefs {
     }
     fun ttsRate(ctx: Context): Float =
         sp(ctx).getFloat("tts_rate", 0.97f).coerceIn(0.7f, 1.3f)
+    fun piperDefault(ctx: Context): Boolean =
+        sp(ctx).getBoolean("piper_default", false)
+    fun setPiperDefault(ctx: Context, v: Boolean) {
+        sp(ctx).edit().putBoolean("piper_default", v).apply()
+    }
+    /** Blocklist: user jin apps ko rokna chahe, sirf wahi band. Baaki sab khuli. */
+    fun blocklist(ctx: Context): MutableSet<String> =
+        HashSet(sp(ctx).getStringSet("blocklist", emptySet()) ?: emptySet())
+    fun setBlocked(ctx: Context, pkg: String, blocked: Boolean) {
+        val set = blocklist(ctx)
+        if (blocked) set.add(pkg) else set.remove(pkg)
+        sp(ctx).edit().putStringSet("blocklist", set).apply()
+    }
     fun setTtsRate(ctx: Context, v: Float) {
         sp(ctx).edit().putFloat("tts_rate", v.coerceIn(0.7f, 1.3f)).apply()
     }
@@ -191,7 +204,7 @@ object Prefs {
         sp(ctx).edit().putStringSet("allowlist", set).apply()
     }
 
-    fun isAllowed(ctx: Context, pkg: String): Boolean = allowlist(ctx).contains(pkg)
+    fun isAllowed(ctx: Context, pkg: String): Boolean = !blocklist(ctx).contains(pkg)
 
     // ---------- Memory ----------
     fun memories(ctx: Context): MutableList<String> {

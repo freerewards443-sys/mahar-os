@@ -217,4 +217,14 @@ class CoreLogicTest {
             "Pehla jumla. Dusra jumla! Teesra jumla?").size)
         assertEquals(1, Voice.chunkSentences("Aik hi baat").size)
     }
+
+    @Test fun ytStudioAndTransliteration() {
+        assertEquals("com.google.android.apps.youtube.creator",
+            AppMastery.knownPackage("YT Studio"))
+        val urdu = PiperTts.transliterate("Assalam-o-Alaikum main Mahar AI hoon")
+        assertTrue(urdu.contains("السلام"))
+        assertTrue(urdu.contains("میں"))
+        // Urdu script waisi ki waisi
+        assertEquals("سلام", PiperTts.transliterate("سلام"))
+    }
 }

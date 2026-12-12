@@ -11,6 +11,8 @@ object AppMastery {
     val ALIASES = mapOf(
         "yutub" to "youtube", "youtub" to "youtube", "yu tube" to "youtube",
         "yt" to "youtube", "you tube" to "youtube",
+        "yt studio" to "youtube studio", "studio" to "youtube studio",
+        "creator studio" to "youtube studio",
         "watsap" to "whatsapp", "whatsap" to "whatsapp", "watsapp" to "whatsapp",
         "whats app" to "whatsapp", "wa" to "whatsapp",
         "fesbuk" to "facebook", "facebuk" to "facebook", "fb" to "facebook",
@@ -103,6 +105,7 @@ object AppMastery {
     /** Mashhoor apps ke package — deep link / share target ke liye. */
     val KNOWN_PACKAGES = mapOf(
         "youtube" to "com.google.android.youtube",
+        "youtube studio" to "com.google.android.apps.youtube.creator",
         "whatsapp" to "com.whatsapp",
         "facebook" to "com.facebook.katana",
         "instagram" to "com.instagram.android",
