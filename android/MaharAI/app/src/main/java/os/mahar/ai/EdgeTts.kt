@@ -190,7 +190,8 @@ object EdgeTts {
 
     private fun shaRounds(state: IntArray, words: List<Int>,
                           firstRound: Int): IntArray {
-        var (a, b, c, d, e, f, g, h) = state.toList()
+        var a = state[0]; var b = state[1]; var c = state[2]; var d = state[3]
+        var e = state[4]; var f = state[5]; var g = state[6]; var h = state[7]
         val k = if (firstRound == 14) SHA_K_BLOCK else SHA_K
         for (idx in firstRound until 64) {
             val s1 = rotr(e, 6) xor rotr(e, 11) xor rotr(e, 25)
@@ -471,8 +472,8 @@ object EdgeTts {
                 var length = (b1 and 0x7F).toLong()
                 if (length == 126L) {
                     val ext = readExact(2)
-                    length = ((ext[0].toInt() and 0xFF) shl 8) or
-                        (ext[1].toInt() and 0xFF).toLong()
+                    length = (((ext[0].toInt() and 0xFF) shl 8) or
+                        (ext[1].toInt() and 0xFF)).toLong()
                 } else if (length == 127L) {
                     val ext = readExact(8)
                     length = 0
