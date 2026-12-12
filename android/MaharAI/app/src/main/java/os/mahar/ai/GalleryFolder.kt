@@ -166,6 +166,66 @@ object GalleryFolder {
 
     fun latestVideo(ctx: Context): Video? = listVideos(ctx).firstOrNull()
 
+    data class Media(val uri: Uri, val name: String, val mime: String,
+                     val size: Long, val dateAdded: Long)
+
+    /**
+     * Folder ki photo+video (v1.9 direct share ke liye). Wahi
+     * folder-only privacy: SAF grant wala folder + app ki apni media.
+     */
+    fun listMedia(ctx: Context): List<Media> {
+        val out = LinkedHashMap<String, Media>()
+        safFolderUri(ctx)?.let { treeUri ->
+            try {
+                val docId = DocumentsContract.getTreeDocumentId(treeUri)
+                val childrenUri = DocumentsContract
+                    .buildChildDocumentsUriUsingTree(treeUri, docId)
+                ctx.contentResolver.query(childrenUri, arrayOf(
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    DocumentsContract.Document.COLUMN_MIME_TYPE,
+                    DocumentsContract.Document.COLUMN_SIZE,
+                    DocumentsContract.Document.COLUMN_LAST_MODIFIED
+                ), null, null, null)?.use { c ->
+                    while (c.moveToNext()) {
+                        val name = c.getString(1) ?: continue
+                        val mime = c.getString(2) ?: ""
+                        if (!mime.startsWith("image/") &&
+                            !mime.startsWith("video/")) continue
+                        if (name == WELCOME_NAME) continue
+                        val childUri = DocumentsContract
+                            .buildDocumentUriUsingTree(treeUri, c.getString(0))
+                        out[name] = Media(childUri, name, mime,
+                            c.getLong(3), c.getLong(4) / 1000)
+                    }
+                }
+            } catch (e: Exception) { }
+        }
+        listVideos(ctx).forEach { v ->
+            if (!out.containsKey(v.name))
+                out[v.name] = Media(v.uri, v.name, "video/*",
+                    v.size, v.dateAdded)
+        }
+        return out.values.sortedByDescending { it.dateAdded }
+    }
+
+    /** kind photo/video/any + naam ka hissa — sab se nayi matching file. */
+    fun pickMedia(ctx: Context, kind: String, nameHint: String): Media? {
+        val all = listMedia(ctx).filter {
+            when (kind.lowercase()) {
+                "photo", "image", "tasveer" -> it.mime.startsWith("image/")
+                "video" -> it.mime.startsWith("video/")
+                else -> true
+            }
+        }
+        if (nameHint.isNotBlank()) {
+            all.firstOrNull {
+                it.name.contains(nameHint, ignoreCase = true)
+            }?.let { return it }
+        }
+        return all.firstOrNull()
+    }
+
     /** Prompt ke liye folder ki halat. */
     fun promptContext(ctx: Context): String {
         val videos = listVideos(ctx)

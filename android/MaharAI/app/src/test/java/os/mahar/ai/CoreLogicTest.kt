@@ -466,4 +466,37 @@ class CoreLogicTest {
         assertEquals(FbStudio.contentHash("Salam  Duniya", "a.mp4"),
             FbStudio.contentHash("salam duniya", "A.MP4"))
     }
+
+    @Test fun memoryRulesUpsertAndDetect() {
+        var list = MemoryRules.upsert(emptyList(),
+            "Hamesha poochh kar message bhejo")
+        list = MemoryRules.upsert(list, "Mera naam Rehan hai")
+        // rule badla to purana gaya, sirf naya raha
+        list = MemoryRules.upsert(list,
+            "Ab baghair poochhe message bhej do")
+        assertEquals(2, list.size)
+        assertTrue(list.any { it.contains("baghair poochhe") })
+        assertTrue(list.none { it.contains("Hamesha poochh kar") })
+        assertTrue(MemoryRules.isRule("Hamesha confirm kar ke bhejo"))
+        assertEquals("Hamesha poochh kar bhejna",
+            MemoryRules.detectRuleInCommand("Hamesha poochh kar bhejna"))
+        assertEquals(null,
+            MemoryRules.detectRuleInCommand("YouTube kholo"))
+        val prompt = MemoryRules.promptSection(list)
+        assertTrue(prompt.contains("USER KE RULES"))
+    }
+
+    @Test fun shareMediaToolAndSourceNote() {
+        assertTrue(ToolProtocol.KNOWN.contains("share_media"))
+        val tool = ToolProtocol.parse(
+            "{\"tool\":\"share_media\",\"kind\":\"photo\"," +
+            "\"target\":\"WhatsApp\"}")
+        assertEquals("share_media", tool?.optString("tool"))
+        val note = Research.sourceNote(
+            "https://www.dawn.com/news/123", "Khabar", "2026-12-01")
+        assertTrue(note.contains("dawn.com"))
+        assertTrue(note.contains("2026-12-01"))
+        val noDate = Research.sourceNote("https://example.com/x", "T", "")
+        assertTrue(noDate.contains("tariq page par nahi mili"))
+    }
 }

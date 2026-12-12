@@ -20,7 +20,8 @@ import java.security.MessageDigest
 object PhoneHarness {
 
     data class Element(val number: Int, val label: String,
-        val cx: Int, val cy: Int, val editable: Boolean)
+        val cx: Int, val cy: Int, val editable: Boolean,
+        val pkg: String = "")
 
     /** Numbered list jo model ko jati hai (screen_read ke saath). */
     fun formatElements(elements: List<Element>): String {

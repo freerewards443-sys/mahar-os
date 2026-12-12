@@ -159,7 +159,8 @@ class MaharAccessibilityService : AccessibilityService() {
                 "|" + rect.centerY() / 40
             if (!seen.add(key)) continue
             out.add(PhoneHarness.Element(out.size + 1, shown,
-                rect.centerX(), rect.centerY(), n.isEditable))
+                rect.centerX(), rect.centerY(), n.isEditable,
+                currentPackage()))
         }
         lastElements = out
         return out
@@ -177,6 +178,11 @@ class MaharAccessibilityService : AccessibilityService() {
         val wanted = lastElements.firstOrNull { it.number == number }
             ?: return "Element [$number] pichli list me nahi tha. " +
                 "Pehle screen_read karo.\n" +
+                PhoneHarness.formatElements(elements())
+        if (wanted.pkg.isNotBlank() && wanted.pkg != currentPackage())
+            return "⛔ CHECK-THEN-ACT: app badal gayi hai " +
+                "(${wanted.pkg} → ${currentPackage()}). Tap abort. " +
+                "Nayi screen parho:\n" +
                 PhoneHarness.formatElements(elements())
         val fresh = elements()
         val now = fresh.firstOrNull {

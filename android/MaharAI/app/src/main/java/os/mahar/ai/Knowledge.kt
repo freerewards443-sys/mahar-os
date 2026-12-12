@@ -16,10 +16,7 @@ object Knowledge {
         val now = Research.nowContext()
         if (now.isNotBlank()) sb.append("\n").append(now).append("\n")
         if (name.isNotBlank()) sb.append("\nUser ka naam: ").append(name).append(".\n")
-        if (mem.isNotEmpty()) {
-            sb.append("\nUser ke baare me yaad rakhi hui baatein (memory):\n")
-            mem.take(40).forEach { sb.append("- ").append(it).append("\n") }
-        }
+        sb.append(MemoryRules.promptSection(mem))
         sb.append(Training.CORE)
         sb.append(Training.select(userText))
         // Platform Atlas: abhi kis app/screen par hain + hukum wali app ka map
@@ -123,11 +120,14 @@ Aik tool bhi bhej sakte ho:
 {"tool":"press","key":"back"}   (back / home / recents)
 {"tool":"remember","fact":"user ke baare me yaad rakhne wali baat"}
 {"tool":"share_latest_video","target":"YouTube"}   (gallery "Mahar AI" folder ki sab se nayi video seedha us app me — upload ka sab se tez rasta)
+{"tool":"share_media","kind":"photo","target":"WhatsApp","caption":"..."}   (Mahar AI folder ki sab se nayi photo/video seedha share — kind: photo/video/any, name se khaas file bhi; target khaali ho to share sheet khulti hai)
 {"tool":"open_app","name":"YouTube","action":"search","query":"..."}   (action: search / upload / chat — deep link se seedha wahi screen)
 Tool ka result tumhein "TOOL RESULT:" se milega. Jab kaam mukammal ho jaye ya tool ki zaroorat na ho, aam jawab do (JSON nahi).
 
 MEMORY:
 - User apne baare me koi mustaqil baat bataye (naam, sheher, pasand, kaam) to remember tool se yaad kar lo.
+- User koi RULE de ya purana rule badle ("hamesha poochh kar bhejo" / "ab poochhe baghair bhejo") to foran remember tool se naya rule yaad karo — purana khud badal jayega. Rules har chat me laagu hain.
+- END-TO-END VERIFY: upload/post/message ke baad screen_read se asal screen dekho (Published/Sent/Uploading nazar aye) tab hi "ho gaya" kaho. YouTube upload, WhatsApp message, Facebook post, gallery share — chaaron me skeleton (Platform Atlas) + numbered elements + check-then-act istemal karo, andha tap kabhi nahi.
 - Password/OTP/card jaisi cheez kabhi yaad mat karo.
 
 PLAYBOOKS:

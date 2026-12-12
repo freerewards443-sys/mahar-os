@@ -7,7 +7,8 @@ object ToolProtocol {
     val KNOWN = setOf("browser_search", "browser_open", "browser_read",
         "browser_click", "open_app", "screen_read", "tap_text",
         "tap_number", "batch_tap", "screen_look", "fb_caption",
-        "type_text", "scroll", "press", "remember", "share_latest_video")
+        "type_text", "scroll", "press", "remember", "share_latest_video",
+        "share_media")
 
     fun parse(reply: String): JSONObject? {
         var t = reply.trim()

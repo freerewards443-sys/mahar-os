@@ -257,10 +257,10 @@ object Prefs {
     }
 
     fun addMemory(ctx: Context, fact: String) {
-        val list = memories(ctx)
-        if (fact.isNotBlank() && !list.contains(fact.trim())) {
-            list.add(fact.trim()); saveMemories(ctx, list)
-        }
+        // v1.9: same topic ki nayi baat purani ko badal deti hai
+        // (pasand/rule update), duplicate nahi banta.
+        if (fact.isNotBlank())
+            saveMemories(ctx, MemoryRules.upsert(memories(ctx), fact))
     }
 
     // ---------- Chats ----------

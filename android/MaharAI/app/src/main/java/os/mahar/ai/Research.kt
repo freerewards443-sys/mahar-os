@@ -4,6 +4,7 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.net.URI
 
 /**
  * Research-first jawab (Muse ki tarah): taaza maloomat wala sawal aye to
@@ -48,4 +49,13 @@ object Research {
             ""
         }
     }
+}
+
+/** Source/date check note jo har page-read ke saath model ko jata hai. */
+fun Research.sourceNote(url: String, title: String, published: String): String {
+    val host = try { URI(url).host ?: url } catch (e: Exception) { url }
+    val date = published.ifBlank { "tariq page par nahi mili — purani ho sakti hai, dusra source bhi check karo" }
+    return "SOURCE CHECK: source=$host | title=${title.take(90)} | " +
+        "published=$date | checked=${nowContext().substringAfter(": ").substringBefore(". ")}" +
+        "\nJawab me source ka naam + link do, aur tariq purani ho to saaf batao."
 }

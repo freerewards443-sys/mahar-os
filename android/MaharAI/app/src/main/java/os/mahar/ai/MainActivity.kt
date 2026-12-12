@@ -1643,6 +1643,12 @@ class MainActivity : Activity() {
                 finishAnswer(chat, NotifLog.digest(this))
                 return
             }
+            // User ka rule/pasand hukum me aye to foran yaad (v1.9) —
+            // purana same-topic rule khud badal jata hai.
+            MemoryRules.detectRuleInCommand(lastUserText)?.let { rule ->
+                Prefs.addMemory(this, rule)
+                addStep("🧠 Rule yaad kar liya: $rule")
+            }
             // User ki correction = lesson, hamesha yaad rakho
             Lessons.parseCorrection(lastUserText)?.let { lesson ->
                 Lessons.addLesson(this, lesson)
@@ -1952,10 +1958,12 @@ class MainActivity : Activity() {
                 "open_app" -> openApp(tool.optString("name"),
                     tool.optString("action"), tool.optString("query"))
                 "share_latest_video" -> shareLatestVideo(tool.optString("target"))
+                "share_media" -> shareMedia(tool.optString("kind"),
+                    tool.optString("name"), tool.optString("target"),
+                    tool.optString("caption"))
                 "screen_read" -> {
                     val svc = MaharAccessibilityService.instance
-                        ?: return "App Control (Accessibility) ON nahi hai. User ko Settings " +
-                            "se on karne ko kaho — khud on nahi kar sakte."
+                        ?: return accessibilityOff()
                     if (!ensureCurrentAppAllowed(svc)) {
                         return "User ne is app ko parhne ki ijazat nahi di. Ruk jao."
                     }
@@ -2009,7 +2017,7 @@ class MainActivity : Activity() {
                 "type_text" -> typeText(tool.optString("text"))
                 "scroll" -> {
                     val svc = MaharAccessibilityService.instance
-                        ?: return "App Control ON nahi hai."
+                        ?: return accessibilityOff()
                     if (!ensureCurrentAppAllowed(svc))
                         return "User ne is app ko chalane ki ijazat nahi di."
                     val down = tool.optString("direction", "down") != "up"
@@ -2021,7 +2029,7 @@ class MainActivity : Activity() {
                 }
                 "press" -> {
                     val svc = MaharAccessibilityService.instance
-                        ?: return "App Control ON nahi hai."
+                        ?: return accessibilityOff()
                     if (tool.optString("key", "back") == "back" &&
                         !ensureCurrentAppAllowed(svc))
                         return "User ne is app ko chalane ki ijazat nahi di."
@@ -2044,6 +2052,88 @@ class MainActivity : Activity() {
             }
         } catch (e: Exception) {
             "Tool mein masla aya (${e.javaClass.simpleName}: ${e.message}). Dusra tareeqa try karo."
+        }
+    }
+
+    private var accGuideShown = false
+
+    /**
+     * Accessibility OFF ho to saaf Roman Urdu guide + aik dafa dialog
+     * (buttons ke saath) — har app-control tool yahi jawab deta hai.
+     */
+    private fun accessibilityOff(): String {
+        if (!accGuideShown) {
+            accGuideShown = true
+            runOnUiThread { Perms.showAccessibilityGuide(this) }
+        }
+        return "⛔ App Control (Accessibility) ON nahi hai, is liye screen " +
+            "parh/daba nahi sakta — jhoot-moot ka \"ho gaya\" nahi kahoon ga. " +
+            "User ko ye guide do (dialog bhi khol diya hai):\n" +
+            "1) Settings > Accessibility > Downloaded apps > " +
+            "\"Mahar AI — App Control\" tap karo, \"Restricted setting\" " +
+            "popup aye to OK dabao.\n" +
+            "2) Foran Mahar AI App info kholo > upar ⋮ > " +
+            "\"Allow restricted settings\" > fingerprint/PIN.\n" +
+            "3) Wapas Accessibility > Downloaded apps > Mahar AI — " +
+            "App Control ON > Allow.\n" +
+            "Phir wahi hukum dobara do, kaam wahi se jaari karoon ga."
+    }
+
+    /** Mahar AI folder ki photo/video aik hukum se share (v1.9). */
+    private fun shareMedia(kind: String, name: String, target: String,
+                           caption: String): String {
+        GalleryFolder.ensureFolder(this)
+        val media = GalleryFolder.pickMedia(this, kind, name)
+            ?: return "Gallery ke \"Mahar AI\" folder me " +
+                (if (kind.isBlank()) "koi photo/video" else kind) +
+                " nahi mili. User ko batao: file is folder " +
+                "(Movies/Mahar AI) me daalo aur folder ki ijazat do " +
+                "(Files screen se), phir hukum do — main wahan se " +
+                "utha kar share kar doon ga. Baqi gallery main nahi " +
+                "dekh sakta (privacy)."
+        val pkg = if (target.isBlank()) null
+            else AppMastery.knownPackage(target)
+        if (pkg != null && !Prefs.isAllowed(this, pkg))
+            return "\"${appLabel(pkg)}\" Settings me block hai. " +
+                "Block hatao, phir hukum do."
+        addStep("📤 Folder se share kar raha hoon: ${media.name}")
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = media.mime
+            putExtra(Intent.EXTRA_STREAM, media.uri)
+            if (caption.isNotBlank())
+                putExtra(Intent.EXTRA_TEXT, caption)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (pkg != null) setPackage(pkg)
+        }
+        val intent = if (pkg != null) send else
+            Intent.createChooser(send, "Kahan share karoon?")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return try {
+            OverlayService.show(this)
+            Thread.sleep(350)
+            startActivity(intent)
+            Thread.sleep(2200)
+            val svc = MaharAccessibilityService.instance
+            when {
+                pkg == null ->
+                    "\"${media.name}\" share sheet khol di — user app " +
+                    "chune ga. Caption: ${caption.ifBlank { "(koi nahi)" }}"
+                svc != null ->
+                    "\"${media.name}\" ${target} me bhej di. Ab screen " +
+                    "parh kar caption/SEO likho aur final verify karo " +
+                    "(Sent/Published nazar aye tab hi ho gaya kaho). " +
+                    "Screen:\n" + svc.screenText().take(1800) +
+                    "\n" + PhoneHarness.formatElements(svc.elements())
+                else ->
+                    "\"${media.name}\" ${target} me bhej di, lekin " +
+                    "aage ke steps ke liye Accessibility ON chahiye.\n" +
+                    accessibilityOff()
+            }
+        } catch (e: Exception) {
+            "\"$target\" me share nahi ho saka " +
+                "(${e.javaClass.simpleName}). Share sheet se try karo: " +
+                "target khaali chhod kar share_media dobara bhejo."
         }
     }
 
@@ -2091,7 +2181,7 @@ class MainActivity : Activity() {
 
     private fun tapText(target: String): String {
         val svc = MaharAccessibilityService.instance
-            ?: return "App Control (Accessibility) ON nahi hai. User ko Settings se on karne ko kaho."
+            ?: return accessibilityOff()
         if (target.isBlank()) return "Kya dabana hai, naam nahi mila."
         if (!ensureCurrentAppAllowed(svc)) {
             return "User ne is app ko chalane ki ijazat nahi di. Ruk jao aur user ko batao."
@@ -2157,7 +2247,7 @@ class MainActivity : Activity() {
     /** Numbered element dabao — check-then-act ke saath. */
     private fun tapNumber(number: Int): String {
         val svc = MaharAccessibilityService.instance
-            ?: return "App Control (Accessibility) ON nahi hai."
+            ?: return accessibilityOff()
         if (number < 1) return "Element number nahi mila. Pehle screen_read karo."
         if (!ensureCurrentAppAllowed(svc))
             return "User ne is app ko chalane ki ijazat nahi di."
@@ -2209,7 +2299,7 @@ class MainActivity : Activity() {
     /** Set-of-Mark screenshot vision ko: number wali tasveer par sawal. */
     private fun screenLook(question: String): String {
         val svc = MaharAccessibilityService.instance
-            ?: return "App Control (Accessibility) ON nahi hai."
+            ?: return accessibilityOff()
         if (!ensureCurrentAppAllowed(svc))
             return "User ne is app ko parhne ki ijazat nahi di."
         addStep("📸 Number wali screenshot le raha hoon…")
@@ -2257,7 +2347,7 @@ class MainActivity : Activity() {
 
     private fun typeText(text: String): String {
         val svc = MaharAccessibilityService.instance
-            ?: return "App Control (Accessibility) ON nahi hai."
+            ?: return accessibilityOff()
         if (!ensureCurrentAppAllowed(svc)) {
             return "User ne is app me likhne ki ijazat nahi di."
         }
@@ -2519,7 +2609,10 @@ class MainActivity : Activity() {
                 var h=as[i].href||'';
                 if(t && h.indexOf('http')===0) links.push(t+' -> '+h);
               }
+              var meta=document.querySelector('meta[property="article:published_time"],meta[name="date"],meta[name="publish-date"],time[datetime]');
+              var pub=meta?(meta.getAttribute('content')||meta.getAttribute('datetime')||meta.innerText||''):'';
               return JSON.stringify({title:document.title,url:location.href,
+                published:pub,
                 text:(document.body?document.body.innerText:'').substring(0,7000),
                 links:links});
             })()
@@ -2531,6 +2624,9 @@ class MainActivity : Activity() {
                         val decoded = JSONArray("[$value]").getString(0)
                         val obj = JSONObject(decoded)
                         val sb = StringBuilder()
+                        sb.append(Research.sourceNote(
+                            obj.optString("url"), obj.optString("title"),
+                            obj.optString("published"))).append("\n")
                         sb.append("Title: ").append(obj.optString("title")).append("\n")
                         sb.append("URL: ").append(obj.optString("url")).append("\n\n")
                         sb.append(obj.optString("text"))
