@@ -166,8 +166,17 @@ class OnboardingActivity : Activity() {
             try {
                 AiEngine.testKey(provider, useKey, model)
                 runOnUiThread {
-                    if (key.isNotEmpty()) Prefs.setApiKey(this, provider, key)
+                    if (key.isNotEmpty() && !Prefs.setApiKey(this, provider, key)) {
+                        testBtn.isEnabled = true
+                        testBtn.text = "Key test karo aur shuru karo  →"
+                        statusText.text = "Key save nahi ho saki — dobara try karo."
+                        statusText.setTextColor(p.danger)
+                        return@runOnUiThread
+                    }
                     Prefs.setPrimaryProvider(this, provider)
+                    // Key lag gayi = onboarding mukammal; app band kar ke
+                    // dobara kholo to key phir nahi mangi jayegi.
+                    Prefs.setOnboarded(this)
                     Toast.makeText(this, "Key theek hai! ✅", Toast.LENGTH_SHORT).show()
                     showStep2()
                 }

@@ -51,6 +51,22 @@ class CoreLogicTest {
             .getInt("maxOutputTokens"))
     }
 
+    @Test fun onboardingOnlyWhenNoKeySaved() {
+        // Key save hai to app band kar ke kholne par dobara key nahi mangni
+        assertFalse(Prefs.shouldShowOnboarding(hasAnyKey = true))
+        assertTrue(Prefs.shouldShowOnboarding(hasAnyKey = false))
+    }
+
+    @Test fun bubbleSnapAndCloseTarget() {
+        // Bayein kinara: halka half-hide; dayein kinara: waisa hi
+        assertEquals(-18, OverlayService.snapX(100, 1080, 92, 18))
+        assertEquals(1080 - 92 + 18, OverlayService.snapX(900, 1080, 92, 18))
+        // Neeche beech = X target; upar = nahi
+        assertTrue(OverlayService.isOverClose(540f, 2200f, 1080, 2400, 64))
+        assertFalse(OverlayService.isOverClose(540f, 400f, 1080, 2400, 64))
+        assertFalse(OverlayService.isOverClose(80f, 2200f, 1080, 2400, 64))
+    }
+
     @Test fun voiceYesNoAndMicOff() {
         assertEquals(true, Voice.parseYesNo("haan bhejo"))
         assertEquals(false, Voice.parseYesNo("nahi roko"))

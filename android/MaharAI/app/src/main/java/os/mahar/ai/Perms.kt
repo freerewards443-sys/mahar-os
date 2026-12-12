@@ -61,6 +61,15 @@ object Perms {
             "3) Fingerprint ya PIN se confirm karo\n\n" +
             "4) Phir wapas aao aur neeche \"Accessibility settings\" dabao > " +
             "Downloaded apps > Mahar AI > ON kar do\n\n" +
+            "Agar Settings se na ho raha ho to ye bhi try karo:\n" +
+            "• Home screen par Mahar AI icon ko lamba dabao (long-press) > " +
+            "App info > ⋮ > Allow restricted settings\n" +
+            "• ⋮ wala option aksar tabhi aata hai jab pehle aik dafa " +
+            "Accessibility ON karne ki koshish kar chuke ho — pehle wahan " +
+            "ja kar Mahar AI dabao, \"Restricted setting\" aye to wapas " +
+            "App Info me ⋮ dekho\n" +
+            "• Kuch phones par ye option App Info ke upar dayein kone me ya " +
+            "\"Advanced\" ke andar hota hai\n\n" +
             "Bas, ye sirf pehli dafa karna hai. Us ke baad main tumhari " +
             "allowlist wali apps chala sakoon ga, aur bhejne se pehle hamesha poochhoon ga.")
         try {

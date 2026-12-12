@@ -75,11 +75,13 @@ class SettingsActivity : Activity() {
 
     // ---------- Providers ----------
     private fun providersSection() {
-        root.addView(Ui.text(this, "🔑 AI Brain — tumhari free API keys", 18f, p.text, bold = true))
+        root.addView(Ui.text(this, "🔑 API key change karo", 18f, p.text, bold = true))
         root.addView(Ui.space(this, 6))
         root.addView(Ui.text(this,
-            "Aik se zyada key lagao ge to limit khatam hone par dusri khud chal jayegi. " +
-            "Keys encrypted mehfooz hain, kahin bheji nahi jati.", 13f, p.muted))
+            "Yahan har provider ki key dekho (masked), nayi key paste kar ke " +
+            "\"Key change karo + Test\" dabao, ya key delete karo. Key aik dafa " +
+            "save ho jaye to app band kar ke kholne par dobara nahi mangi jayegi. " +
+            "Aik se zyada key ho to limit par dusri khud chal jayegi.", 13f, p.muted))
         root.addView(Ui.space(this, 12))
         for (provider in Prefs.PROVIDERS) {
             root.addView(providerCard(provider))
@@ -141,7 +143,7 @@ class SettingsActivity : Activity() {
                 .putExtra("provider", provider))
         }
         btnRow.addView(getKey, Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        val saveTest = Ui.primaryButton(this, p, "Save + Test")
+        val saveTest = Ui.primaryButton(this, p, "Key change karo + Test")
         val slp = Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         slp.leftMargin = Ui.dp(this, 10)
         saveTest.setOnClickListener {
@@ -160,15 +162,24 @@ class SettingsActivity : Activity() {
                 try {
                     AiEngine.testKey(provider, useKey, model)
                     runOnUiThread {
-                        if (newKey.isNotEmpty()) Prefs.setApiKey(this, provider, newKey)
+                        if (newKey.isNotEmpty() &&
+                            !Prefs.setApiKey(this, provider, newKey)) {
+                            saveTest.isEnabled = true
+                            saveTest.text = "Key change karo + Test"
+                            Toast.makeText(this, "Key save nahi ho saki — dobara try karo.",
+                                Toast.LENGTH_LONG).show()
+                            return@runOnUiThread
+                        }
+                        Prefs.setOnboarded(this)
                         Toast.makeText(this, Prefs.providerName(provider) +
-                            " key theek hai ✅", Toast.LENGTH_LONG).show()
+                            " key save ho gayi ✅ Ab dobara nahi mangi jayegi.",
+                            Toast.LENGTH_LONG).show()
                         recreate()
                     }
                 } catch (e: Exception) {
                     runOnUiThread {
                         saveTest.isEnabled = true
-                        saveTest.text = "Save + Test"
+                        saveTest.text = "Key change karo + Test"
                         Toast.makeText(this, (e as? AiEngine.AiError)?.urdu ?: "Test fail ho gaya. Dobara try karo.", Toast.LENGTH_LONG).show()
                     }
                 }
@@ -178,10 +189,21 @@ class SettingsActivity : Activity() {
         card.addView(btnRow)
         if (masked.isNotEmpty()) {
             card.addView(Ui.space(this, 8))
-            val remove = Ui.text(this, "Key hatao", 13f, p.danger)
+            val remove = Ui.text(this, "🗑 Key delete karo", 13f, p.danger)
+            remove.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 6))
             remove.setOnClickListener {
-                Prefs.setApiKey(this, provider, "")
-                recreate()
+                android.app.AlertDialog.Builder(this)
+                    .setTitle(Prefs.providerName(provider) + " key delete karoon?")
+                    .setMessage("Key delete ho jayegi. Agar koi aur key bhi na ho to " +
+                        "app dobara key mangegi.")
+                    .setPositiveButton("Delete karo") { _, _ ->
+                        Prefs.deleteApiKey(this, provider)
+                        Toast.makeText(this, "Key delete ho gayi.",
+                            Toast.LENGTH_SHORT).show()
+                        recreate()
+                    }
+                    .setNegativeButton("Nahi", null)
+                    .show()
             }
             card.addView(remove)
         }

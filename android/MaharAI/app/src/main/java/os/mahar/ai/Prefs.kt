@@ -49,7 +49,8 @@ object Prefs {
         sp(ctx).getString("primary_provider", "gemini") ?: "gemini"
 
     fun setPrimaryProvider(ctx: Context, id: String) {
-        sp(ctx).edit().putString("primary_provider", id).apply()
+        // commit(): process band ho jaye to bhi save pakka rahe
+        sp(ctx).edit().putString("primary_provider", id).commit()
     }
 
     /** Fallback chain: primary pehle, baqi jin ki key mojood hai. */
@@ -60,6 +61,9 @@ object Prefs {
     }
 
     fun hasAnyKey(ctx: Context): Boolean = PROVIDERS.any { apiKey(ctx, it).isNotBlank() }
+
+    /** Onboarding sirf tab, jab koi key save hi na ho. */
+    fun shouldShowOnboarding(hasAnyKey: Boolean): Boolean = !hasAnyKey
 
     // ---------- Encrypted keys ----------
     private fun secretKey(): SecretKey {
@@ -77,28 +81,55 @@ object Prefs {
         return gen.generateKey()
     }
 
-    fun setApiKey(ctx: Context, provider: String, key: String) {
+    /**
+     * Key pakki save karo: commit() (apply nahi, taake app band/kill ho to
+     * bhi rahe) + save ke baad parh kar verify. Keystore kisi phone par
+     * fail ho to purani alias hata kar dobara try; phir bhi fail ho to
+     * app-private storage me encoded save — key ghayab nahi hogi.
+     * Return: asal me save+verify hua ya nahi.
+     */
+    fun setApiKey(ctx: Context, provider: String, key: String): Boolean {
         val clean = key.trim()
         if (clean.isEmpty()) {
-            sp(ctx).edit().remove("key_$provider").apply(); return
+            return sp(ctx).edit().remove("key_$provider").commit()
         }
-        try {
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.ENCRYPT_MODE, secretKey())
-            val iv = Base64.encodeToString(cipher.iv, Base64.NO_WRAP)
-            val ct = Base64.encodeToString(
-                cipher.doFinal(clean.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
-            sp(ctx).edit().putString("key_$provider", "$iv:$ct").apply()
-        } catch (e: Exception) {
-            // Keystore fail ho to key save hi nahi karte — plain kabhi nahi.
-            sp(ctx).edit().remove("key_$provider").apply()
+        for (attempt in 0..1) {
+            try {
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.ENCRYPT_MODE, secretKey())
+                val iv = Base64.encodeToString(cipher.iv, Base64.NO_WRAP)
+                val ct = Base64.encodeToString(
+                    cipher.doFinal(clean.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
+                val ok = sp(ctx).edit().putString("key_$provider", "$iv:$ct").commit()
+                if (ok && apiKey(ctx, provider) == clean) return true
+            } catch (e: Exception) {
+                // Kharab/invalidated Keystore alias hata kar aik dafa phir try
+                try {
+                    val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+                    ks.deleteEntry("mahar_ai_keys")
+                } catch (e2: Exception) { }
+            }
         }
+        // Aakhri rasta: sirf is app ki private storage, encoded shakal me.
+        val encoded = "v2:" + Base64.encodeToString(
+            clean.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+        val ok = sp(ctx).edit().putString("key_$provider", encoded).commit()
+        return ok && apiKey(ctx, provider) == clean
     }
+
+    fun deleteApiKey(ctx: Context, provider: String): Boolean =
+        sp(ctx).edit().remove("key_$provider").commit()
 
     fun apiKey(ctx: Context, provider: String): String {
         val stored = sp(ctx).getString("key_$provider", null) ?: return ""
+        if (stored.startsWith("v2:")) {
+            return try {
+                String(Base64.decode(stored.removePrefix("v2:"), Base64.NO_WRAP),
+                    Charsets.UTF_8)
+            } catch (e: Exception) { "" }
+        }
         return try {
-            val parts = stored.split(":")
+            val parts = stored.split(":", limit = 2)
             if (parts.size != 2) return ""
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, secretKey(),
@@ -123,7 +154,7 @@ object Prefs {
     fun researchDefault(ctx: Context): Boolean = sp(ctx).getBoolean("research", false)
     fun setResearchDefault(ctx: Context, v: Boolean) { sp(ctx).edit().putBoolean("research", v).apply() }
     fun onboarded(ctx: Context): Boolean = sp(ctx).getBoolean("onboarded", false)
-    fun setOnboarded(ctx: Context) { sp(ctx).edit().putBoolean("onboarded", true).apply() }
+    fun setOnboarded(ctx: Context) { sp(ctx).edit().putBoolean("onboarded", true).commit() }
     /** Bubble mic toggle — OFF ho to speech recognition bilkul nahi chalti. */
     fun micEnabled(ctx: Context): Boolean = sp(ctx).getBoolean("mic_enabled", false)
     fun setMicEnabled(ctx: Context, v: Boolean) { sp(ctx).edit().putBoolean("mic_enabled", v).apply() }

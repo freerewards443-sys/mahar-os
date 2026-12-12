@@ -43,7 +43,9 @@ class SplashActivity : Activity() {
         Handler(Looper.getMainLooper()).postDelayed({
             // Kuch bhi fail ho, API-key screen par lazmi pohncho
             val next = try {
-                if (!Prefs.onboarded(this) || !Prefs.hasAnyKey(this))
+                // Key save hai to seedha Main — onboarding dobara kabhi nahi,
+                // chahe permissions wala step adhoora chhoda ho.
+                if (Prefs.shouldShowOnboarding(Prefs.hasAnyKey(this)))
                     OnboardingActivity::class.java else MainActivity::class.java
             } catch (e: Exception) { OnboardingActivity::class.java }
             try { startActivity(Intent(this, next)) } catch (e: Exception) {

@@ -72,11 +72,17 @@ class MainActivity : Activity() {
         intent?.getStringExtra("voice_cmd")?.let { cmd ->
             main.postDelayed({ sendMessage(cmd) }, 700)
         }
+        if (intent?.getBooleanExtra("show_bubble", false) == true) {
+            OverlayService.show(this)
+        }
     }
 
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         intent?.getStringExtra("voice_cmd")?.let { sendMessage(it) }
+        if (intent?.getBooleanExtra("show_bubble", false) == true) {
+            OverlayService.show(this)
+        }
     }
 
     override fun onResume() {

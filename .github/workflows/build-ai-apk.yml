@@ -73,7 +73,13 @@ jobs:
             adb shell pidof os.mahar.ai
             adb shell dumpsys activity activities | grep -m 3 -i "mahar" || true
             if adb logcat -d | grep -q "FATAL EXCEPTION"; then echo "FATAL in logcat"; adb logcat -d | grep -A 30 "FATAL EXCEPTION"; exit 1; fi
-            echo "SMOKE OK api=${{ matrix.api }}"
+            # Process restart: app band kar ke dobara kholo, phir bhi zinda rahe
+            adb shell am force-stop os.mahar.ai
+            sleep 2
+            adb shell am start -n os.mahar.ai/.SplashActivity
+            sleep 8
+            adb shell pidof os.mahar.ai || (echo "APP DIED AFTER RESTART"; adb logcat -d | grep -A 30 -i "FATAL EXCEPTION"; exit 1)
+            echo "SMOKE OK api=${{ matrix.api }} (launch + restart)"
 
   build:
     needs: smoke

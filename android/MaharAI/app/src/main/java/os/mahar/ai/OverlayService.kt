@@ -40,6 +40,12 @@ class OverlayService : Service() {
 
     private var wm: WindowManager? = null
     private var bar: LinearLayout? = null // neeche wali slim status pill
+    private var barParams: WindowManager.LayoutParams? = null
+    private var closeTarget: TextView? = null // drag ke waqt neeche X target
+    private val pillHideRunnable = Runnable {
+        // Idle ho to pill ghayab — dusri app ke touches block nahi honge.
+        try { bar?.visibility = View.GONE } catch (e: Exception) { }
+    }
     private var bubbleWin: FrameLayout? = null // edge par round mascot bubble
     private var bubbleParams: WindowManager.LayoutParams? = null
     private var pulseRing: View? = null
@@ -74,7 +80,9 @@ class OverlayService : Service() {
     override fun onDestroy() {
         cancelListen?.invoke(); cancelListen = null
         stopPulse()
+        main.removeCallbacks(pillHideRunnable)
         removeView(bar); bar = null
+        removeView(closeTarget); closeTarget = null
         removeView(bubbleWin); bubbleWin = null
         removeView(ring); ring = null
         if (instance === this) instance = null
@@ -161,13 +169,19 @@ class OverlayService : Service() {
             Ui.dp(ctx, 92), Ui.dp(ctx, 92),
             overlayType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT)
-        bubbleParams!!.gravity = Gravity.TOP or Gravity.END
-        bubbleParams!!.x = Ui.dp(ctx, 6)
+        bubbleParams!!.gravity = Gravity.TOP or Gravity.START
+        bubbleParams!!.x = resources.displayMetrics.widthPixels - Ui.dp(ctx, 98)
         bubbleParams!!.y = Ui.dp(ctx, 190)
-        // Bubble drag karo; tap = app kholo (mic badge alag hai)
-        var downX = 0f; var downY = 0f; var startPx = 0; var startPy = 0; var moved = false
+        // Messenger chat-head jaisa drag: upar/neeche/dono taraf ghaseeto,
+        // chhodo to kinare par snap (halka sa half-hide), drag ke waqt
+        // neeche beech me X target — us par chhodo to bubble band.
+        // Mic badge alag tap target hai; touch slop se tap/drag alag rehte hain.
+        var downX = 0f; var downY = 0f; var startPx = 0; var startPy = 0
+        var moved = false
+        val slop = Ui.dp(ctx, 10)
         bubbleFrame.setOnTouchListener { _, event ->
             when (event.action) {
                 android.view.MotionEvent.ACTION_DOWN -> {
@@ -178,19 +192,38 @@ class OverlayService : Service() {
                 android.view.MotionEvent.ACTION_MOVE -> {
                     val dx = (event.rawX - downX).toInt()
                     val dy = (event.rawY - downY).toInt()
-                    if (kotlin.math.abs(dx) > 12 || kotlin.math.abs(dy) > 12) moved = true
+                    if (!moved && (kotlin.math.abs(dx) > slop ||
+                            kotlin.math.abs(dy) > slop)) {
+                        moved = true
+                        showCloseTarget()
+                    }
                     if (moved) {
-                        bubbleParams!!.gravity = Gravity.TOP or Gravity.START
-                        bubbleParams!!.x = (resources.displayMetrics.widthPixels -
-                            Ui.dp(ctx, 98) - startPx + dx).coerceAtLeast(0)
-                        bubbleParams!!.y = (startPy + dy).coerceAtLeast(0)
+                        val w = resources.displayMetrics.widthPixels
+                        val h = resources.displayMetrics.heightPixels
+                        bubbleParams!!.x = (startPx + dx)
+                            .coerceIn(-Ui.dp(ctx, 40), w - Ui.dp(ctx, 52))
+                        bubbleParams!!.y = (startPy + dy)
+                            .coerceIn(0, h - Ui.dp(ctx, 110))
                         try { wm?.updateViewLayout(bubbleFrame, bubbleParams) }
                         catch (e: Exception) { }
+                        highlightCloseTarget(event.rawX, event.rawY)
                     }
                     true
                 }
-                android.view.MotionEvent.ACTION_UP -> {
-                    if (!moved) expandApp()
+                android.view.MotionEvent.ACTION_UP,
+                android.view.MotionEvent.ACTION_CANCEL -> {
+                    val wasMoved = moved
+                    moved = false
+                    hideCloseTarget()
+                    if (!wasMoved) {
+                        if (event.action == android.view.MotionEvent.ACTION_UP) expandApp()
+                    } else if (isOverClose(event.rawX, event.rawY,
+                            resources.displayMetrics.widthPixels,
+                            resources.displayMetrics.heightPixels, Ui.dp(ctx, 64))) {
+                        dismissOverlay()
+                    } else {
+                        snapBubbleToEdge(bubbleFrame)
+                    }
                     true
                 }
                 else -> false
@@ -223,6 +256,7 @@ class OverlayService : Service() {
             },
             14f, android.graphics.Color.WHITE)
         statusView!!.maxLines = 2
+        statusView!!.maxWidth = Ui.dp(ctx, 170)
         val slp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         slp.leftMargin = Ui.dp(ctx, 8); slp.rightMargin = Ui.dp(ctx, 8)
         root.addView(statusView, slp)
@@ -242,11 +276,12 @@ class OverlayService : Service() {
             setStatus("Kaam rok diya gaya.")
         })
 
-        val width = (resources.displayMetrics.widthPixels * 0.94f).toInt()
         val params = WindowManager.LayoutParams(
-            width, WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
             overlayType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT)
         params.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
@@ -254,6 +289,8 @@ class OverlayService : Service() {
         try {
             wm?.addView(root, params)
             bar = root
+            barParams = params
+            schedulePillHide()
         } catch (e: Exception) { bar = null }
     }
 
@@ -437,7 +474,97 @@ class OverlayService : Service() {
     }
 
     fun setStatus(s: String) {
-        main.post { statusView?.text = s }
+        main.post {
+            statusView?.text = s
+            try { bar?.visibility = View.VISIBLE } catch (e: Exception) { }
+            schedulePillHide()
+        }
+    }
+
+    private fun schedulePillHide() {
+        main.removeCallbacks(pillHideRunnable)
+        // Kaam chal raha ho ya mic sun raha ho to pill dikhta rahe,
+        // warna 5 second baad ghayab taake dusri app aaram se chale.
+        if (!AgentState.running && !listening) {
+            main.postDelayed(pillHideRunnable, 5000)
+        }
+    }
+
+    // ---------- Chat-head drag: X target + snap + dismiss ----------
+    private fun showCloseTarget() {
+        if (closeTarget != null) return
+        val ctx = this
+        val x = Ui.text(ctx, "✕", 26f, android.graphics.Color.WHITE, bold = true)
+        x.gravity = Gravity.CENTER
+        x.background = Ui.circle(0xCC374151.toInt())
+        x.elevation = Ui.dp(ctx, 10).toFloat()
+        val params = WindowManager.LayoutParams(
+            Ui.dp(ctx, 68), Ui.dp(ctx, 68),
+            overlayType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT)
+        params.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+        params.y = Ui.dp(ctx, 36)
+        try {
+            wm?.addView(x, params)
+            closeTarget = x
+        } catch (e: Exception) { closeTarget = null }
+    }
+
+    private fun hideCloseTarget() {
+        removeView(closeTarget); closeTarget = null
+    }
+
+    private fun highlightCloseTarget(rawX: Float, rawY: Float) {
+        val x = closeTarget ?: return
+        val over = isOverClose(rawX, rawY,
+            resources.displayMetrics.widthPixels,
+            resources.displayMetrics.heightPixels, Ui.dp(this, 64))
+        x.background = Ui.circle(if (over) 0xFFDC2626.toInt() else 0xCC374151.toInt())
+        val scale = if (over) 1.25f else 1f
+        x.scaleX = scale; x.scaleY = scale
+    }
+
+    private fun snapBubbleToEdge(bubbleFrame: FrameLayout) {
+        val params = bubbleParams ?: return
+        val w = resources.displayMetrics.widthPixels
+        val centerX = params.x + Ui.dp(this, 46)
+        params.x = snapX(centerX, w, Ui.dp(this, 92), Ui.dp(this, 18))
+        // Kinara badla to mic badge andar wali taraf rakho taake dab sake
+        val badgeLp = micBtn?.layoutParams as? FrameLayout.LayoutParams
+        if (badgeLp != null) {
+            badgeLp.gravity = Gravity.BOTTOM or
+                if (centerX < w / 2) Gravity.END else Gravity.START
+            micBtn?.layoutParams = badgeLp
+        }
+        try { wm?.updateViewLayout(bubbleFrame, params) } catch (e: Exception) { }
+    }
+
+    /** X par drop: bubble band. Wapas lane ke liye notification + app. */
+    private fun dismissOverlay() {
+        cancelListen?.invoke(); cancelListen = null
+        listening = false
+        stopPulse()
+        try {
+            val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+            val openIntent = PendingIntent.getActivity(this, 1,
+                Intent(this, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    .putExtra("show_bubble", true),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val notif = NotificationCompat.Builder(this, "mahar_ai_bar")
+                .setSmallIcon(R.drawable.ic_stat_mascot)
+                .setContentTitle("Mahar AI bubble band hai")
+                .setContentText("Wapas lane ke liye tap karo, ya Mahar AI app kholo")
+                .setContentIntent(openIntent)
+                .setAutoCancel(true)
+                .build()
+            nm.notify(8, notif)
+        } catch (e: Exception) { }
+        stopSelf()
     }
 
     /** Jahan AI tap karne wala hai wahan gola dikhao. */
@@ -592,6 +719,20 @@ class OverlayService : Service() {
         fun hide(ctx: Context) {
             try { ctx.stopService(Intent(ctx, OverlayService::class.java)) }
             catch (e: Exception) { }
+        }
+
+        /** Bubble chhodne par qareebi kinare ka x (halka half-hide). */
+        fun snapX(centerX: Int, screenW: Int, bubbleW: Int, hidePx: Int): Int =
+            if (centerX < screenW / 2) -hidePx else screenW - bubbleW + hidePx
+
+        /** Ungli neeche beech wale X target ke qareeb hai ya nahi. */
+        fun isOverClose(rawX: Float, rawY: Float, screenW: Int,
+                        screenH: Int, radiusPx: Int): Boolean {
+            val cx = screenW / 2f
+            val cy = screenH - radiusPx * 1.6f
+            val dx = rawX - cx
+            val dy = rawY - cy
+            return dx * dx + dy * dy <= radiusPx.toFloat() * radiusPx * 2.2f
         }
 
         fun updateStatus(s: String) { instance?.setStatus(s) }
