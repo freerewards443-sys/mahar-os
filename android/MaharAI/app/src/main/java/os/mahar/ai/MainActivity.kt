@@ -86,6 +86,7 @@ class MainActivity : Activity() {
     private lateinit var callChip: TextView
     // v1.7: slim status line (steps jawab ko nahi dabate)
     private lateinit var statusLine: TextView
+    private lateinit var chipScrollView: android.widget.HorizontalScrollView
     private val stepHistory = mutableListOf<String>()
     // v1.6 attachments + features
     private val pendingAtts = mutableListOf<Attachments.Att>()
@@ -270,6 +271,7 @@ class MainActivity : Activity() {
         // Research chip + key banner — horizontal scroll, composer ke
         // bilkul upar fixed (beech screen me nahi latkegi)
         val chipScroll = android.widget.HorizontalScrollView(this)
+        chipScrollView = chipScroll
         chipScroll.isHorizontalScrollBarEnabled = false
         val chipRow = Ui.row(this)
         chipRow.setPadding(Ui.dp(this, 14), Ui.dp(this, 4), Ui.dp(this, 14), Ui.dp(this, 4))
@@ -442,6 +444,20 @@ class MainActivity : Activity() {
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT))
         setContentView(rootFrame)
+        // v1.7 keyboard fix: composer keyboard ke bilkul upar rahe,
+        // chat upar scroll ho, chips keyboard khulne par chhup jayein.
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(rootFrame) { v, insets ->
+            val ime = insets.getInsets(
+                androidx.core.view.WindowInsetsCompat.Type.ime()).bottom
+            val bars = insets.getInsets(
+                androidx.core.view.WindowInsetsCompat.Type.systemBars()).bottom
+            v.setPadding(0, 0, 0, maxOf(ime, bars))
+            val kbOpen = ime > Ui.dp(this, 80)
+            if (::chipScrollView.isInitialized)
+                chipScrollView.visibility = if (kbOpen) View.GONE else View.VISIBLE
+            if (kbOpen) scrollToBottom()
+            insets
+        }
     }
 
     private fun headerBtn(label: String, onClick: () -> Unit): TextView {

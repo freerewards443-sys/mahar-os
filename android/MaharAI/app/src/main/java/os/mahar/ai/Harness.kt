@@ -151,6 +151,7 @@ else -> 0
 val c = cand.lowercase()
 c.contains(l) || l.split(" ").any { it.length > 2 && c.contains(it) }
 }
+}
 
 val LOOP_PROMPT = """
 HARNESS LOOP (har kaam isi tartib se):
