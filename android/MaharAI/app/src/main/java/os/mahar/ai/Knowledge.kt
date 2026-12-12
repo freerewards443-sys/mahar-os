@@ -12,6 +12,8 @@ object Knowledge {
         val name = Prefs.userName(ctx)
         val mem = Prefs.memories(ctx)
         val sb = StringBuilder()
+        sb.append(Conversation.PROMPT)
+        sb.append(Conversation.intentHint(userText))
         sb.append(BASE)
         val now = Research.nowContext()
         if (now.isNotBlank()) sb.append("\n").append(now).append("\n")

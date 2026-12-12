@@ -90,6 +90,7 @@ class MainActivity : Activity() {
     private lateinit var callChip: TextView
     // v1.7: slim status line (steps jawab ko nahi dabate)
     private lateinit var statusLine: TextView
+    private lateinit var accBanner: TextView
     private lateinit var chipScrollView: android.widget.HorizontalScrollView
     private val stepHistory = mutableListOf<String>()
     // v1.6 attachments + features
@@ -134,6 +135,7 @@ class MainActivity : Activity() {
         OverlayService.setOwnAppForeground(true)
         if (::micBtn.isInitialized) updateMicIcon()
         updateOfflineChip()
+        if (::accBanner.isInitialized) updateAccBanner()
         updateSpeakerIcon()
         if (::callChip.isInitialized) updateCallChip()
         // Wapsi par call report (boli + notification)
@@ -218,6 +220,24 @@ class MainActivity : Activity() {
             startActivity(Intent(this, SettingsActivity::class.java))
         })
         root.addView(header)
+
+        // App Control (Accessibility) status — prominent banner.
+        // OFF ho to saaf nazar aye + guide button, silent fail nahi.
+        accBanner = Ui.text(this, "", 13f, p.text, bold = true)
+        accBanner.gravity = Gravity.CENTER
+        accBanner.setPadding(Ui.dp(this, 12), Ui.dp(this, 8),
+            Ui.dp(this, 12), Ui.dp(this, 8))
+        val accLp = Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT)
+        accLp.setMargins(Ui.dp(this, 12), Ui.dp(this, 2),
+            Ui.dp(this, 12), Ui.dp(this, 2))
+        accBanner.layoutParams = accLp
+        accBanner.setOnClickListener {
+            if (!MaharAccessibilityService.isOn())
+                Perms.showAccessibilityGuide(this)
+        }
+        root.addView(accBanner)
+        updateAccBanner()
 
         // Browser live preview — frame wali khirki (chhupi hui shuru me)
         browserPanel = buildBrowserPanel()
@@ -481,6 +501,20 @@ class MainActivity : Activity() {
                 v.animate().scaleX(1f).scaleY(1f).setDuration(160)
                     .setInterpolator(android.view.animation.OvershootInterpolator(2f)).start()
             }.start()
+    }
+
+    private fun updateAccBanner() {
+        if (!::accBanner.isInitialized) return
+        if (MaharAccessibilityService.isOn()) {
+            accBanner.text = "✅ App Control ON hai — apps chala sakta hoon"
+            accBanner.background = Ui.rounded(p.surface, 14f, this, p.border, 1)
+            accBanner.setTextColor(p.muted)
+        } else {
+            accBanner.text = "⚠️ App Control (Accessibility) OFF hai — " +
+                "apps nahi chala sakta. ON karne ke liye yahan dabao 👆"
+            accBanner.background = Ui.rounded(0xFFFFE3E3.toInt(), 14f, this)
+            accBanner.setTextColor(0xFF8B1A1A.toInt())
+        }
     }
 
     private fun updateOfflineChip() {

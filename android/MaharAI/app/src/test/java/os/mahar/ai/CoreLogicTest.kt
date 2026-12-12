@@ -499,4 +499,24 @@ class CoreLogicTest {
         val noDate = Research.sourceNote("https://example.com/x", "T", "")
         assertTrue(noDate.contains("tariq page par nahi mili"))
     }
+
+    @Test fun conversationIntentExamples() {
+        assertEquals(Conversation.Intent.FOLLOWUP,
+            Conversation.detectIntent("link do"))
+        assertEquals(Conversation.Intent.FOLLOWUP,
+            Conversation.detectIntent("hogaya"))
+        assertEquals(Conversation.Intent.COMMAND,
+            Conversation.detectIntent("yeh sikha skill"))
+        assertEquals(Conversation.Intent.COMMAND,
+            Conversation.detectIntent("YouTube par video upload karo"))
+        assertEquals(Conversation.Intent.QUESTION,
+            Conversation.detectIntent("aaj dollar ka rate kya hai?"))
+        assertEquals(Conversation.Intent.CORRECTION,
+            Conversation.detectIntent("nahi, ye galat hai theek karo"))
+        assertEquals(Conversation.Intent.FOLLOWUP,
+            Conversation.detectIntent("wo wala phir se bhej do"))
+        assertTrue(Conversation.PROMPT.contains("PEHLI SKILL"))
+        assertTrue(Conversation.intentHint("link do")
+            .contains("FOLLOW-UP"))
+    }
 }
