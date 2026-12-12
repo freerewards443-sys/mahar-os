@@ -26,7 +26,8 @@ object AiEngine {
      * Final jawab ke liye fast=false (quality model).
      */
     fun chat(ctx: Context, system: String, history: List<Turn>,
-             fast: Boolean = false): String {
+             fast: Boolean = false,
+             onStep: (String) -> Unit = {}): String {
         val chain = Prefs.providerChain(ctx)
         if (chain.isEmpty()) throw AiError(
             "API key nahi lagi. Settings mein ja kar Gemini ki free key lagao, phir main kaam shuru karoon ga.",
@@ -35,6 +36,7 @@ object AiEngine {
         var last: AiError? = null
         if (fast && "groq" in chain) {
             try {
+                onStep("🧠 Groq ($FAST_GROQ_MODEL) se soch raha hoon…")
                 return openAiCompat("https://api.groq.com/openai/v1/chat/completions",
                     Prefs.apiKey(ctx, "groq"), FAST_GROQ_MODEL, system, trimmed,
                     null, 900, temperature = 0.2)
@@ -44,6 +46,10 @@ object AiEngine {
             var attempt = 0
             while (true) {
                 try {
+                    if (attempt > 0) onStep("🔄 Dobara try kar raha hoon " +
+                        "(${Prefs.providerName(provider)})…")
+                    else onStep("🧠 ${Prefs.providerName(provider)} " +
+                        "(${Prefs.model(ctx, provider)}) se soch raha hoon…")
                     return callProvider(ctx, provider, Prefs.apiKey(ctx, provider),
                         Prefs.model(ctx, provider), system, trimmed,
                         maxTokensOverride = if (fast) 900 else null,

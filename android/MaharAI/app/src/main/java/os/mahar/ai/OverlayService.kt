@@ -816,6 +816,16 @@ class OverlayService : Service() {
         }
 
         fun updateStatus(s: String) { instance?.setStatus(s) }
+        /** Apni app foreground ho to bubble/pill chhupao — chat ke upar na aye. */
+        fun setOwnAppForeground(foreground: Boolean) {
+            val svc = instance ?: return
+            svc.main.post {
+                val vis = if (foreground) View.GONE else View.VISIBLE
+                svc.bubbleWin?.visibility = vis
+                if (!foreground) svc.schedulePillHide()
+                else svc.bar?.visibility = View.GONE
+            }
+        }
         fun showTapRing(x: Int, y: Int) { instance?.tapRing(x, y) }
         fun isShowing(): Boolean = instance != null
     }

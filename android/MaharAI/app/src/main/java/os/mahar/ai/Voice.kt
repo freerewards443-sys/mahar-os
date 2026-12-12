@@ -302,6 +302,30 @@ object Voice {
     }
 
 
+    /**
+     * Recognition alternatives me se behtareen chuno: confidence + hukum
+     * wale alfaaz (kholo/upload/bhejo...) ka score. Garbled pehla result
+     * aksar ghalat hota hai, dusra sahi nikalta hai.
+     */
+    fun pickBestAlternative(alternatives: List<String>,
+                            confidences: FloatArray?): String {
+        if (alternatives.isEmpty()) return ""
+        val commandWords = listOf("kholo", "upload", "bhejo", "bhej", "karo",
+            "youtube", "yutub", "whatsapp", "watsap", "facebook", "video",
+            "search", "batao", "ruko", "band", "game", "torch", "time",
+            "photo", "message", "call", "lagao", "dalo", "post")
+        var best = alternatives.first().trim()
+        var bestScore = -1.0
+        alternatives.forEachIndexed { i, alt ->
+            val t = alt.lowercase()
+            var score = (confidences?.getOrNull(i)?.toDouble() ?: 0.5) * 2
+            score += commandWords.count { t.contains(it) } * 1.5
+            if (t.length in 4..80) score += 0.5
+            if (score > bestScore) { bestScore = score; best = alt.trim() }
+        }
+        return best
+    }
+
     enum class ErrorKind { RETRY_FAST, RETRY_BACKOFF, FATAL }
 
     /**
@@ -373,8 +397,10 @@ object Voice {
             }
             override fun onResults(results: Bundle?) {
                 val list = results?.getStringArrayList(
-                    SpeechRecognizer.RESULTS_RECOGNITION)
-                val text = list?.firstOrNull()?.trim().orEmpty()
+                    SpeechRecognizer.RESULTS_RECOGNITION) ?: arrayListOf()
+                val confidences = results?.getFloatArray(
+                    SpeechRecognizer.CONFIDENCE_SCORES)
+                val text = pickBestAlternative(list, confidences)
                 if (text.isEmpty()) finish("error: Kuch suna nahi. Phir bolo.", null)
                 else finish("done", text)
             }

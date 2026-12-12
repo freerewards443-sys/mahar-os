@@ -109,6 +109,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        OverlayService.setOwnAppForeground(true)
         if (::micBtn.isInitialized) updateMicIcon()
         updateOfflineChip()
         updateSpeakerIcon()
@@ -122,6 +123,11 @@ class MainActivity : Activity() {
             themeSnapshot = now
             recreate()
         }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        OverlayService.setOwnAppForeground(false)
     }
 
     override fun onDestroy() {
@@ -158,16 +164,24 @@ class MainActivity : Activity() {
         val header = Ui.row(this)
         header.background = Ui.gradient(24f, this)
         header.elevation = Ui.dp(this, 4).toFloat()
-        header.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12))
+        header.setPadding(Ui.dp(this, 12), Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8))
         val headerLp = Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT)
         headerLp.setMargins(Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 6))
         header.layoutParams = headerLp
         val avatar = MascotView(this)
-        header.addView(avatar, LinearLayout.LayoutParams(Ui.dp(this, 42), Ui.dp(this, 42)))
+        header.addView(avatar, LinearLayout.LayoutParams(Ui.dp(this, 36), Ui.dp(this, 36)))
         val titleCol = Ui.col(this)
-        titleCol.addView(Ui.text(this, "Mahar AI", 21f, android.graphics.Color.WHITE, bold = true))
-        titleCol.addView(Ui.text(this, "Tumhara mobile assistant", 12f, 0xE6FFFFFF.toInt()))
+        val titleText = Ui.text(this, "Mahar AI", 19f,
+            android.graphics.Color.WHITE, bold = true)
+        titleText.maxLines = 1
+        titleText.ellipsize = android.text.TextUtils.TruncateAt.END
+        titleCol.addView(titleText)
+        val subtitle = Ui.text(this, "Tumhara mobile assistant", 11f,
+            0xE6FFFFFF.toInt())
+        subtitle.maxLines = 1
+        subtitle.ellipsize = android.text.TextUtils.TruncateAt.END
+        titleCol.addView(subtitle)
         val tlp = Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         tlp.leftMargin = Ui.dp(this, 10)
         header.addView(titleCol, tlp)
@@ -341,8 +355,8 @@ class MainActivity : Activity() {
         val b = Ui.text(this, label, 19f, android.graphics.Color.WHITE)
         b.gravity = Gravity.CENTER
         b.background = Ui.circle(0x33FFFFFF)
-        val lp = LinearLayout.LayoutParams(Ui.dp(this, 42), Ui.dp(this, 42))
-        lp.leftMargin = Ui.dp(this, 6)
+        val lp = LinearLayout.LayoutParams(Ui.dp(this, 38), Ui.dp(this, 38))
+        lp.leftMargin = Ui.dp(this, 4)
         b.layoutParams = lp
         b.setOnClickListener { popAnimate(b); onClick() }
         return b
@@ -1325,7 +1339,8 @@ class MainActivity : Activity() {
                     Playbooks.select(lastUserText).isNotBlank() ||
                     fast is FastPath.Action.Search
                 val reply = AiEngine.chat(this, system, history,
-                    fast = taskLike || toolSteps > 0)
+                    fast = taskLike || toolSteps > 0,
+                    onStep = { addStep(it) })
                 llmCalls++
                 val plan = ToolProtocol.parsePlan(reply)
                     ?: ToolProtocol.parsePlanSalvage(reply)
@@ -1404,8 +1419,17 @@ class MainActivity : Activity() {
             lastErrorAt = now
             runOnUiThread {
                 hideTyping()
-                if (!repeated) addBubble("ai", "⚠️ " + e.urdu, animate = true)
-                else addStep("⚠️ Wahi masla hai — upar wala hal try karo.")
+                if (!repeated) {
+                    addBubble("ai", "⚠️ " + e.urdu +
+                        "\n\nTumhara hukum yaad hai: \"" + lastUserText +
+                        "\" — masla theek ho to neeche wala button dabao, " +
+                        "wahi kaam wahi se jaari karoon ga.", animate = true)
+                    val retry = actionBtn("🔄 Dobara try karo") {
+                        sendMessage(lastUserText)
+                    }
+                    chatBox.addView(retry)
+                    scrollToBottom()
+                } else addStep("⚠️ Wahi masla hai — upar wala hal try karo.")
             }
             AgentState.updateStatus("Masla aya — chat mein tafseel hai")
             if (!repeated && Prefs.ttsOn(this)) {

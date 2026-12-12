@@ -83,7 +83,10 @@ class SettingsActivity : Activity() {
             "Yahan har provider ki key dekho (masked), nayi key paste kar ke " +
             "\"Key change karo + Test\" dabao, ya key delete karo. Key aik dafa " +
             "save ho jaye to app band kar ke kholne par dobara nahi mangi jayegi. " +
-            "Aik se zyada key ho to limit par dusri khud chal jayegi.", 13f, p.muted))
+            "Aik se zyada key ho to limit par dusri khud chal jayegi. " +
+            "⭐ Mashwara: Gemini ke saath Groq ki free key bhi lagao — " +
+            "aik par 503/limit aye to dusri foran chalegi aur kaam nahi " +
+            "rukega.", 13f, p.muted))
         root.addView(Ui.space(this, 12))
         for (provider in Prefs.PROVIDERS) {
             root.addView(providerCard(provider))
