@@ -134,7 +134,9 @@ class FilesActivity : Activity() {
             "Apni video gallery ke \"Mahar AI\" folder (Movies/Mahar AI) me " +
             "daalo — main wahan se utha kar YouTube waghera par upload kar " +
             "doon ga. \"YouTube par video upload karo\" kaho ge to sab se " +
-            "nayi video khud uthaoon ga, poochhoon ga nahi.",
+            "nayi video khud uthaoon ga, poochhoon ga nahi.\n" +
+            "🔒 Main sirf Mahar AI folder dekh sakta hoon, baqi gallery/files " +
+            "nahi.",
             13f, p.muted)
         info.background = Ui.rounded(p.surface, 16f, this, p.border, 1)
         info.setPadding(Ui.dp(this, 14), Ui.dp(this, 12),
@@ -154,19 +156,25 @@ class FilesActivity : Activity() {
         listBox.addView(createBtn, Ui.lp())
         listBox.addView(Ui.space(this, 10))
 
-        if (!GalleryFolder.hasPermission(this)) {
+        if (!GalleryFolder.hasFolderAccess(this)) {
             val permBtn = Ui.ghostButton(this, p,
-                "🔐 Video parhne ki permission do")
+                "🔐 Sirf Mahar AI folder ki ijazat do")
             permBtn.setOnClickListener {
-                val perm = GalleryFolder.neededPermission()
-                if (perm != null) requestPermissions(arrayOf(perm), 77)
+                try {
+                    startActivityForResult(
+                        GalleryFolder.folderPickerIntent(), 78)
+                } catch (e: Exception) {
+                    Toast.makeText(this, "Folder chunne ki screen nahi khuli.",
+                        Toast.LENGTH_LONG).show()
+                }
             }
             listBox.addView(permBtn, Ui.lp())
             listBox.addView(Ui.space(this, 6))
             listBox.addView(Ui.text(this,
-                "Ye permission sirf is liye hai taake main \"Mahar AI\" folder " +
-                "ki videos dekh kar upload kar sakoon. Is ke baghair folder " +
-                "ki videos nazar nahi ayengi.",
+                "Button dabao, phir \"Mahar AI\" folder chuno aur " +
+                "\"Use this folder\" / Allow dabao. Ijazat SIRF is folder " +
+                "ki milegi — main sirf Mahar AI folder dekh sakta hoon, " +
+                "baqi gallery/files nahi.",
                 12f, p.muted))
             listBox.addView(Ui.space(this, 14))
             return
@@ -229,10 +237,19 @@ class FilesActivity : Activity() {
         listBox.addView(Ui.space(this, 10))
     }
 
-    override fun onRequestPermissionsResult(requestCode: Int,
-        permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 77) renderList()
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int,
+                                  data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 78 && resultCode == RESULT_OK) {
+            val uri = data?.data
+            if (uri != null && GalleryFolder.saveFolderGrant(this, uri)) {
+                Toast.makeText(this,
+                    "Ho gaya — ab main sirf Mahar AI folder dekh sakta hoon.",
+                    Toast.LENGTH_LONG).show()
+            }
+            renderList()
+        }
     }
 
     private fun showFileMenu(file: File) {

@@ -220,7 +220,14 @@ class OverlayService : Service() {
                     moved = false
                     hideCloseTarget()
                     if (!wasMoved) {
-                        if (event.action == android.view.MotionEvent.ACTION_UP) expandApp()
+                        if (event.action == android.view.MotionEvent.ACTION_UP) {
+                            // Bubble tap = bolna foran band (barge-in)
+                            if (Voice.isSpeaking()) {
+                                Voice.stopSpeaking()
+                                setStatus("Ruk gaya 🤐 — bolo, sun raha hoon 🎙️")
+                                if (Prefs.micEnabled(ctx)) startListeningLoop()
+                            } else expandApp()
+                        }
                     } else if (isOverClose(event.rawX, event.rawY,
                             resources.displayMetrics.widthPixels,
                             resources.displayMetrics.heightPixels, Ui.dp(ctx, 64))) {
@@ -407,6 +414,21 @@ class OverlayService : Service() {
             },
             onResult = { text ->
                 silentStreak = 0
+                // Apni hi awaz ka echo hai to ignore, sunte raho
+                if (Voice.isSpeaking() &&
+                    Voice.isEcho(text, Voice.currentSpokenText()) &&
+                    !Voice.isStopCommand(text)) {
+                    startListeningLoop()
+                    return@listenOnce
+                }
+                // Barge-in: user bola to main foran chup
+                val wasSpeaking = Voice.isSpeaking()
+                if (wasSpeaking) Voice.stopSpeaking()
+                if (Voice.isStopCommand(text)) {
+                    setStatus("Ruk gaya 🤐 — bolo, sun raha hoon 🎙️")
+                    startListeningLoop()
+                    return@listenOnce
+                }
                 if (Voice.isMicOffCommand(text)) {
                     Prefs.setMicEnabled(this, false)
                     updateMicBadge()
@@ -428,8 +450,16 @@ class OverlayService : Service() {
                 waitIdleThenListen()
             },
             onPartial = { partial ->
-                // Jo sunai de raha hai wo pill me live dikhao
-                setStatus("🎙️ $partial…")
+                // Barge-in: bolte hue user ki awaz aye to foran chup,
+                // lekin apni awaz ke echo par nahi
+                if (Voice.isSpeaking() &&
+                    (Voice.isStopCommand(partial) ||
+                        !Voice.isEcho(partial, Voice.currentSpokenText()))) {
+                    Voice.stopSpeaking()
+                    setStatus("Ruk gaya 🤐 — bolo…")
+                } else {
+                    setStatus("🎙️ $partial…")
+                }
             })
     }
 
@@ -454,9 +484,11 @@ class OverlayService : Service() {
     private fun waitIdleThenListen() {
         main.postDelayed({
             if (!Prefs.micEnabled(this)) return@postDelayed
-            if (AgentState.running) waitIdleThenListen()
+            // Kaam chal raha ho to ruko; lekin main bol raha hoon to
+            // SUNTE raho taake user beech me rok sake (barge-in)
+            if (AgentState.running && !Voice.isSpeaking()) waitIdleThenListen()
             else startListeningLoop()
-        }, 1200)
+        }, 700)
     }
 
     private fun startPulse() {

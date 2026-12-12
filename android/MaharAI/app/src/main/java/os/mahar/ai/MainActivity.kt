@@ -1113,6 +1113,18 @@ class MainActivity : Activity() {
                 }
             },
             onResult = { text ->
+                if (Voice.isSpeaking() &&
+                    Voice.isEcho(text, Voice.currentSpokenText()) &&
+                    !Voice.isStopCommand(text)) {
+                    main.postDelayed({ listenChat() }, 500)
+                    return@listenOnce
+                }
+                if (Voice.isSpeaking()) Voice.stopSpeaking()
+                if (Voice.isStopCommand(text)) {
+                    input.hint = "Ruk gaya 🤐 — bolo…"
+                    main.postDelayed({ listenChat() }, 500)
+                    return@listenOnce
+                }
                 if (Voice.isMicOffCommand(text)) {
                     Prefs.setMicEnabled(this, false)
                     updateMicIcon()
@@ -1131,7 +1143,16 @@ class MainActivity : Activity() {
                     check()
                 }, 1500)
             },
-            onPartial = { partial -> input.hint = "🎙️ $partial…" })
+            onPartial = { partial ->
+                if (Voice.isSpeaking() &&
+                    (Voice.isStopCommand(partial) ||
+                        !Voice.isEcho(partial, Voice.currentSpokenText()))) {
+                    Voice.stopSpeaking()
+                    input.hint = "Ruk gaya 🤐 — bolo…"
+                } else {
+                    input.hint = "🎙️ $partial…"
+                }
+            })
     }
 
     // ================= Agent loop =================

@@ -1,22 +1,23 @@
 package os.mahar.ai
 
-import android.Manifest
 import android.content.ContentValues
 import android.content.Context
-import android.content.pm.PackageManager
+import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.util.Base64
-import androidx.core.content.ContextCompat
 
 /**
  * Gallery ka "Mahar AI" folder (Movies/Mahar AI).
  * User apni videos is folder me daalta hai, Mahar AI wahan se utha kar
  * upload karta hai — gallery me har dafa dhoondna nahi parta.
- * Scoped storage: folder MediaStore se banta hai (welcome video ke saath),
- * user ki daali videos parhne ke liye READ_MEDIA_VIDEO permission chahiye
- * (sirf video parhna, aur kuch nahi — wajah app me saaf likhi hai).
+ * PRIVACY (folder-only): koi broad gallery/files permission NAHI.
+ * Access sirf do tareeqon se: (1) app ki apni banai welcome video
+ * (MediaStore, sirf apni media), (2) SAF folder grant — user khud
+ * "Mahar AI" folder chunta hai, ijazat sirf usi folder ki milti hai.
+ * Baqi gallery/files Mahar AI dekh hi nahi sakta.
  */
 object GalleryFolder {
 
@@ -26,16 +27,43 @@ object GalleryFolder {
     data class Video(val uri: Uri, val name: String, val size: Long,
                      val dateAdded: Long, val durationMs: Long)
 
-    fun neededPermission(): String? = when {
-        Build.VERSION.SDK_INT >= 33 -> Manifest.permission.READ_MEDIA_VIDEO
-        Build.VERSION.SDK_INT >= 23 -> Manifest.permission.READ_EXTERNAL_STORAGE
-        else -> null
+    /** SAF se sirf "Mahar AI" folder ki ijazat mili hui hai? */
+    fun safFolderUri(ctx: Context): Uri? {
+        val raw = ctx.getSharedPreferences("mahar_folder", Context.MODE_PRIVATE)
+            .getString("saf_uri", null) ?: return null
+        val uri = Uri.parse(raw)
+        val granted = ctx.contentResolver.persistedUriPermissions
+            .any { it.uri == uri && it.isReadPermission }
+        return if (granted) uri else null
     }
 
-    fun hasPermission(ctx: Context): Boolean {
-        val perm = neededPermission() ?: return true
-        return ContextCompat.checkSelfPermission(ctx, perm) ==
-            PackageManager.PERMISSION_GRANTED
+    fun hasFolderAccess(ctx: Context): Boolean = safFolderUri(ctx) != null
+
+    /** Folder chunne ki screen (SAF) — sirf aik folder ki ijazat. */
+    fun folderPickerIntent(): Intent {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        // Seedha Movies/Mahar AI par kholo (folder pehle bana ho to)
+        try {
+            val initial = DocumentsContract.buildDocumentUri(
+                "com.android.externalstorage.documents",
+                "primary:Movies/Mahar AI")
+            intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI, initial)
+        } catch (e: Exception) { }
+        return intent
+    }
+
+    /** User ne folder chuna — ijazat hamesha ke liye save karo. */
+    fun saveFolderGrant(ctx: Context, uri: Uri): Boolean {
+        return try {
+            ctx.contentResolver.takePersistableUriPermission(
+                uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            ctx.getSharedPreferences("mahar_folder", Context.MODE_PRIVATE)
+                .edit().putString("saf_uri", uri.toString()).apply()
+            true
+        } catch (e: Exception) { false }
     }
 
     /**
@@ -68,9 +96,37 @@ object GalleryFolder {
         } catch (e: Exception) { false }
     }
 
-    /** Folder ki videos, sab se nayi pehle. Welcome video shamil nahi. */
+    /** Folder ki videos, sab se nayi pehle. Welcome video shamil nahi.
+     *  Sirf SAF-grant wala folder + app ki apni media — baqi gallery nahi. */
     fun listVideos(ctx: Context, includeWelcome: Boolean = false): List<Video> {
-        val out = mutableListOf<Video>()
+        val byName = LinkedHashMap<String, Video>()
+        // 1) SAF grant wala "Mahar AI" folder (user ki daali videos)
+        safFolderUri(ctx)?.let { treeUri ->
+            try {
+                val docId = DocumentsContract.getTreeDocumentId(treeUri)
+                val childrenUri = DocumentsContract
+                    .buildChildDocumentsUriUsingTree(treeUri, docId)
+                ctx.contentResolver.query(childrenUri, arrayOf(
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    DocumentsContract.Document.COLUMN_MIME_TYPE,
+                    DocumentsContract.Document.COLUMN_SIZE,
+                    DocumentsContract.Document.COLUMN_LAST_MODIFIED
+                ), null, null, null)?.use { c ->
+                    while (c.moveToNext()) {
+                        val name = c.getString(1) ?: continue
+                        val mime = c.getString(2) ?: ""
+                        if (!mime.startsWith("video/")) continue
+                        if (!includeWelcome && name == WELCOME_NAME) continue
+                        val childUri = DocumentsContract
+                            .buildDocumentUriUsingTree(treeUri, c.getString(0))
+                        byName[name] = Video(childUri, name,
+                            c.getLong(3), c.getLong(4) / 1000, 0)
+                    }
+                }
+            } catch (e: Exception) { }
+        }
+        // 2) App ki apni banai media (welcome video) — permission ke baghair
         try {
             val projection = arrayOf(
                 MediaStore.Video.Media._ID,
@@ -95,15 +151,17 @@ object GalleryFolder {
                 while (c.moveToNext()) {
                     val name = c.getString(1) ?: continue
                     if (!includeWelcome && name == WELCOME_NAME) continue
+                    if (byName.containsKey(name)) continue
                     val id = c.getLong(0)
-                    out.add(Video(
+                    byName[name] = Video(
                         Uri.withAppendedPath(
-                            MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id.toString()),
-                        name, c.getLong(2), c.getLong(3), c.getLong(4)))
+                            MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                            id.toString()),
+                        name, c.getLong(2), c.getLong(3), c.getLong(4))
                 }
             }
         } catch (e: Exception) { }
-        return out
+        return byName.values.sortedByDescending { it.dateAdded }
     }
 
     fun latestVideo(ctx: Context): Video? = listVideos(ctx).firstOrNull()
@@ -121,7 +179,8 @@ object GalleryFolder {
         val list = videos.take(5).joinToString("\n") {
             "- ${it.name} (${it.size / 1048576.0} MB)"
         }
-        return "MAHAR AI FOLDER: gallery ke \"Mahar AI\" folder me ye videos hain " +
+        return "MAHAR AI FOLDER (privacy: tum SIRF ye folder dekh sakte ho, " +
+            "baqi gallery/files nahi): is folder me ye videos hain " +
             "(sab se nayi pehle):\n$list\n" +
             "Upload ka hukum aye aur user ne video na batayi ho to SAB SE NAYI " +
             "video (${videos.first().name}) hi upload karo — poochho mat. " +

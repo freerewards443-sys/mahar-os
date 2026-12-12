@@ -7,10 +7,9 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Bubble voice cue (halki vibration) -->
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- Gallery "Mahar AI" folder ki videos parhna (upload ke liye) -->
-    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
-        android:maxSdkVersion="32" />
+    <!-- Gallery access SIRF "Mahar AI" folder tak: koi broad storage
+         permission nahi. Folder ki ijazat SAF se milti hai (sirf wo folder),
+         aur app ki apni banai welcome video MediaStore se. -->
     <!-- Kaam ki status notifications -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Dusri apps ke upar floating control bar -->

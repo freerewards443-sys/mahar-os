@@ -186,4 +186,23 @@ class CoreLogicTest {
         assertNotNull(ToolProtocol.parse(
             "{\"tool\":\"share_latest_video\",\"target\":\"YouTube\"}"))
     }
+
+    @Test fun bargeInStopEchoAndSummary() {
+        assertTrue(Voice.isStopCommand("ruko"))
+        assertTrue(Voice.isStopCommand("chup karo"))
+        assertTrue(Voice.isStopCommand("band karo"))
+        assertFalse(Voice.isStopCommand("YouTube par video upload karo"))
+        // Apni boli baat = echo; user ki nayi baat = echo nahi
+        assertTrue(Voice.isEcho("ho gaya video upload",
+            "Ho gaya, video upload kar di hai"))
+        assertFalse(Voice.isEcho("whatsapp kholo",
+            "Ho gaya, video upload kar di hai"))
+        // Lambi baat awaz me chhoti
+        val long = "Pehla jumla hai. Dusra jumla bhi hai. " +
+            "Teesra jumla tafseel wala hai jo screen par rahega. ".repeat(6)
+        val summary = Voice.summarizeForVoice(long)
+        assertTrue(summary.length < 340)
+        assertTrue(summary.contains("screen par"))
+        assertEquals("Chhoti baat.", Voice.summarizeForVoice("Chhoti baat."))
+    }
 }

@@ -11,6 +11,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import java.util.Locale
 
 /**
@@ -22,6 +23,11 @@ import java.util.Locale
 object Voice {
     private var tts: TextToSpeech? = null
     @Volatile private var ttsReady = false
+    @Volatile private var speaking = false
+    @Volatile private var spokenText = ""
+
+    fun isSpeaking(): Boolean = speaking || (tts?.isSpeaking == true)
+    fun currentSpokenText(): String = spokenText
 
     fun initTts(ctx: Context) {
         if (tts != null) return
@@ -36,6 +42,16 @@ object Voice {
                     tts?.language = Locale.US
                 }
                 tts?.setSpeechRate(1.0f)
+                tts?.setOnUtteranceProgressListener(
+                    object : UtteranceProgressListener() {
+                        override fun onStart(id: String?) { speaking = true }
+                        override fun onDone(id: String?) { speaking = false }
+                        @Deprecated("Deprecated in Java")
+                        override fun onError(id: String?) { speaking = false }
+                        override fun onError(id: String?, code: Int) {
+                            speaking = false
+                        }
+                    })
             }
         }
         } catch (e: Exception) { tts = null /* TTS na ho to app phir bhi chale */ }
@@ -43,19 +59,70 @@ object Voice {
 
     fun speak(ctx: Context, text: String) {
         initTts(ctx)
-        val clean = text.replace(Regex("[*#`>_\\[\\]]"), "")
-            .replace(Regex("https?://\\S+"), "link")
-            .take(1200)
+        val clean = summarizeForVoice(
+            text.replace(Regex("[*#`>_\\[\\]]"), "")
+                .replace(Regex("https?://\\S+"), "link"))
         if (clean.isBlank()) return
         // TTS ready hone me dair ho to thoda wait kar ke bolo
         Thread {
             var waited = 0
             while (!ttsReady && waited < 3000) { Thread.sleep(200); waited += 200 }
+            spokenText = clean
+            speaking = true
             tts?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "mahar_ai")
         }.start()
     }
 
-    fun stopSpeaking() { tts?.stop() }
+    /** Barge-in: foran chup — queue samet. */
+    fun stopSpeaking() {
+        speaking = false
+        spokenText = ""
+        try { tts?.stop() } catch (e: Exception) { }
+    }
+
+    /**
+     * Awaz me chhota khulasa, tafseel screen par — lecture nahi.
+     * Pehle 2 jumle / ~260 harf, baaki ho to bata do screen par hai.
+     */
+    fun summarizeForVoice(text: String): String {
+        val clean = text.trim().replace(Regex("\s+"), " ")
+        if (clean.length <= 280) return clean
+        val sentences = clean.split(Regex("(?<=[.!?۔])\s+"))
+        val sb = StringBuilder()
+        for (sentence in sentences) {
+            if (sb.length + sentence.length > 260) break
+            if (sb.isNotEmpty()) sb.append(" ")
+            sb.append(sentence)
+        }
+        val summary = if (sb.isBlank()) clean.take(260) else sb.toString()
+        return "$summary Baaki tafseel screen par hai."
+    }
+
+    /** "ruko / chup / band karo / bas" — bolna foran band karo. */
+    fun isStopCommand(text: String): Boolean {
+        val t = text.lowercase().trim()
+        if (t.length > 30) return false
+        return listOf("ruko", "ruk jao", "chup", "chup karo", "band karo",
+            "bas karo", "bas", "stop", "khamosh").any {
+            t == it || t.startsWith("$it ") || t.endsWith(" $it")
+        }
+    }
+
+    /**
+     * Echo gate: jo suna wo meri apni boli hui baat hai ya user ki?
+     * Alfaaz ka zyada hissa spoken text se mile to echo hai — ignore karo.
+     */
+    fun isEcho(heard: String, spoken: String): Boolean {
+        if (spoken.isBlank()) return false
+        val heardWords = heard.lowercase()
+            .replace(Regex("[^a-z0-9 ]"), " ").split(" ")
+            .filter { it.length > 2 }
+        if (heardWords.isEmpty()) return true
+        val spokenWords = spoken.lowercase()
+            .replace(Regex("[^a-z0-9 ]"), " ").split(" ").toSet()
+        val matched = heardWords.count { it in spokenWords }
+        return matched.toDouble() / heardWords.size >= 0.6
+    }
 
     /** Haan/Nahi pehchano — voice confirmation ke liye. null = samajh nahi aya. */
     fun parseYesNo(text: String): Boolean? {
