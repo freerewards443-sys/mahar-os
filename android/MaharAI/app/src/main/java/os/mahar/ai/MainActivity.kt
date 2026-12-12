@@ -1261,6 +1261,9 @@ class MainActivity : Activity() {
         val bubble = TextView(this)
         bubble.textSize = 16f
         bubble.setLineSpacing(0f, 1.2f)
+        // Long-press = text select (handles ke saath), hissa copy karo
+        bubble.setTextIsSelectable(true)
+        bubble.tag = text // poora asal text (links/code/line-breaks)
         bubble.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 12))
         if (role == "user") {
             bubble.setTextColor(p.onAccent)
@@ -1276,9 +1279,15 @@ class MainActivity : Activity() {
         if (role == "ai") {
             val actions = Ui.row(this)
             actions.addView(actionBtn("⧉ Copy") {
-                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                cm.setPrimaryClip(ClipData.newPlainText("Mahar AI", text))
-                Toast.makeText(this, "Copy ho gaya", Toast.LENGTH_SHORT).show()
+                // Hamesha POORA jawab copy ho — label ya aadha text nahi
+                val full = (bubble.tag as? String)
+                    ?.takeIf { it.isNotBlank() } ?: text
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE)
+                    as ClipboardManager
+                cm.setPrimaryClip(
+                    ClipData.newPlainText("Mahar AI", full))
+                Toast.makeText(this, "Copy ho gaya ✓",
+                    Toast.LENGTH_SHORT).show()
             })
             actions.addView(actionBtn("🔊 Sunao") {
                 Voice.speak(this, text, force = true) })
@@ -1689,6 +1698,11 @@ class MainActivity : Activity() {
                 return
             }
             ClaudeReport.noteTask(lastUserText)
+            Jarvis.recordCommand(this, lastUserText)
+            Jarvis.handleLocal(this, lastUserText)?.let { local ->
+                finishAnswer(chat, local)
+                return
+            }
             // "update check karo" = in-app update (v1.9)
             val lowUpd = lastUserText.lowercase()
             if (lowUpd.contains("update check") ||
@@ -1977,6 +1991,7 @@ class MainActivity : Activity() {
 
     private fun typewriterBubble(fullText: String) {
         val bubble = addBubble("ai", "", animate = true)
+        bubble.tag = fullText // typewriter ke darmiyan bhi poora copy
         var shown = 0
         val step = maxOf(4, fullText.length / 60)
         val runnable = object : Runnable {

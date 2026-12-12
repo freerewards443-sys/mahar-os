@@ -28,6 +28,7 @@ object Voice {
     @Volatile private var spokenText = ""
 
     fun isSpeaking(): Boolean = speaking || PiperTts.isSpeaking() ||
+        KokoroTts.isSpeaking() ||
         EdgeTts.isSpeaking() || (tts?.isSpeaking == true)
     fun currentSpokenText(): String = spokenText
 
@@ -219,6 +220,14 @@ object Voice {
                     return@Thread
                 }
             }
+            if (choice == "kokoro" && KokoroTts.isDownloaded(ctx)) {
+                if (KokoroTts.speak(ctx, clean)) {
+                    Prefs.setVoiceStatus(ctx,
+                        "Kokoro Hindi awaaz (offline) ✅")
+                    speaking = false
+                    return@Thread
+                }
+            }
             if (choice != "google" && PiperTts.isDownloaded(ctx)) {
                 if (PiperTts.speak(ctx, clean)) {
                     Prefs.setVoiceStatus(ctx,
@@ -251,6 +260,7 @@ object Voice {
         spokenText = ""
         EdgeTts.stop()
         PiperTts.stop()
+        KokoroTts.stop()
         try { tts?.stop() } catch (e: Exception) { }
     }
 

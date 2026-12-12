@@ -44,6 +44,10 @@ object FeatureToggles {
             "WhatsApp call uthane ki koshish — har phone par chale, " +
                 "guarantee nahi; Call Mode ON hona bhi lazmi hai",
             "Call", "medium", false),
+        Feature("jarvis", "🤖 Jarvis features",
+            "Torch, battery/storage, alarm/timer, din ki report, " +
+                "favorites — foran, bina internet", "Rozmarra",
+            "kam", true),
         Feature("wake_word", "🗣️ Wake word \"Mahar\"",
             "Naam sun kar jagna — mic hamesha sunta hai", "Awaaz",
             "zyada", false),

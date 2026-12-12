@@ -559,4 +559,31 @@ class CoreLogicTest {
             WhatsAppCall.callerFrom("Ali", "Incoming voice call"))
         assertTrue(FeatureToggles.ALL.any { it.id == "whatsapp_call" })
     }
+
+    @Test fun userPhraseListUnderstood() {
+        // User ke asal jumlay — har aik ka sahi intent
+        assertEquals(Conversation.Intent.FOLLOWUP,
+            Conversation.detectIntent("link do"))
+        assertEquals(Conversation.Intent.FOLLOWUP,
+            Conversation.detectIntent("hogaya Mahar ai me"))
+        assertEquals(Conversation.Intent.COMMAND,
+            Conversation.detectIntent("yeh sikha skill"))
+        assertEquals(Conversation.Intent.COMMAND,
+            Conversation.detectIntent("WhatsApp call wala bhi laga do"))
+        assertEquals(Conversation.Intent.CORRECTION,
+            Conversation.detectIntent(
+                "design premium rakho yaar ajeeb lag raha hai"))
+        assertEquals(Conversation.Intent.CORRECTION,
+            Conversation.detectIntent(
+                "mic band karun to hukum cancel ho jata hai"))
+    }
+
+    @Test fun kokoroAndJarvis() {
+        assertEquals(31, KokoroTts.SID_FEMALE) // hf_alpha Hindi
+        assertTrue(KokoroTts.romanUrduForKokoro(
+            "Assalam-o-Alaikum, kaam ho gaya hai")
+            .contains("as salaam"))
+        assertTrue(Jarvis.greeting("Rehan", 8).contains("Rehan"))
+        assertTrue(FeatureToggles.ALL.any { it.id == "jarvis" })
+    }
 }

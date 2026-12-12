@@ -20,11 +20,14 @@ object Conversation {
         "karo", "kar do", "kardo", "kholo", "khol", "bhejo", "bhej",
         "do", "lagao", "chalao", "upload", "post", "sikha", "sikhao",
         "add karo", "banao", "likho", "dhoondo", "search", "call karo",
-        "band karo", "on karo", "off karo", "share", "download")
+        "band karo", "on karo", "off karo", "share", "download",
+        "rakho", "laga do", "lagao", "bana do", "karna hai", "chahiye")
     private val CORRECTION_WORDS = listOf(
         "nahi", "galat", "ghalat", "ye nahi", "wo nahi", "aisay nahi",
         "pehle ye", "ruk", "chhodo", "choro", "mat karo", "bekar",
-        "kharab", "theek karo", "fix karo")
+        "kharab", "theek karo", "fix karo", "cancel ho jata",
+        "samajh nahi", "ajeeb lag", "kaam nahi kar", "nahi ho raha",
+        "masla hai", "bug hai")
     private val FOLLOWUP_WORDS = listOf(
         "wo wala", "woh wala", "us ko", "usko", "usi ko", "phir se",
         "dobara", "wahi", "yeh wala", "ye wala", "is ko", "isko",
@@ -73,7 +76,18 @@ SAMAJHNA hai, lafz-ba-lafz pakarna nahi.
    folder wali video YouTube par upload karta hoon"), phir kaam shuru.
 5. User gussa ho ya kahe "kuch kaam nahi kar pa raha" to safai/lecture
    nahi — pehle kaam kar ke dikhao, chhota sa result do.
-6. Tooti voice-to-text (garbled naam/alfaaz) qareebi app/kaam se jodo:
+6. ASAL MISALEIN (user ke apne jumlay — inhi tarah samjho):
+   "link do" = pichla download/link alag saaf bhejo (follow-up).
+   "hogaya Mahar ai me" = pooch raha hai kaam Mahar AI me ho gaya?
+   "yeh sikha skill" = ye tareeqa/skill seekh kar add kar lo.
+   "WhatsApp call wala bhi laga do" = WhatsApp call feature add karo.
+   "design premium rakho yaar ajeeb lag raha hai" = design behtar
+   karo, shikayat bhi hai — pehle design sudharo, lecture nahi.
+   "mic band karun to hukum cancel ho jata hai" = BUG report hai —
+   hukum mic se alag chalana hai, fix karo aur batao kya badla.
+   Correction mile to wo sabak yaad rakho (remember tool) taake
+   wahi galti dobara na ho.
+7. Tooti voice-to-text (garbled naam/alfaaz) qareebi app/kaam se jodo:
    "yutub"=YouTube, "watsap"=WhatsApp, "fesbuk"=Facebook,
    "sikha skill"=ye skill seekh/add kar lo.
 """

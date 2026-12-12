@@ -65,7 +65,7 @@ class OverlayService : Service() {
     private var barExpanded = true
     private var barBaseY = 0
     @Volatile private var lastPartial = ""
-    @Volatile private var dispatchedPartial = 
+    @Volatile private var dispatchedPartial = ""
     private var micBtn: TextView? = null // mascot ke corner par mic badge
     private var cancelListen: (() -> Unit)? = null
     @Volatile private var listening = false

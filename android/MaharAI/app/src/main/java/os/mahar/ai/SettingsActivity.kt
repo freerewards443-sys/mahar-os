@@ -493,6 +493,8 @@ class SettingsActivity : Activity() {
             val options = listOf(
                 "uzma" to "🌸 Uzma — aurat ki online Urdu awaaz (default)",
                 "asad" to "🎙️ Asad — mard ki online Urdu awaaz",
+                "kokoro" to "🎧 Kokoro — Hindi awaaz offline (Urdu nahi, " +
+                    KokoroTts.SIZE_LABEL + " download)",
                 "piper" to "📴 Piper — offline neural awaaz (neeche download)",
                 "google" to "📱 Google — phone ki apni awaaz (offline)")
             for ((id, label) in options) {
@@ -505,9 +507,34 @@ class SettingsActivity : Activity() {
                 play.setPadding(Ui.dp(this, 10), Ui.dp(this, 6),
                     Ui.dp(this, 4), Ui.dp(this, 6))
                 play.setOnClickListener {
+                    if (id == "kokoro" && !KokoroTts.isDownloaded(this)) {
+                        play.text = "⬇ 0%"
+                        KokoroTts.download(this,
+                            onProgress = { pct ->
+                                runOnUiThread {
+                                    play.text = if (pct < 0) "Khul raha…"
+                                        else "⬇ $pct%" } },
+                            onDone = { ok, msg ->
+                                runOnUiThread {
+                                    Toast.makeText(this, msg,
+                                        Toast.LENGTH_LONG).show()
+                                    if (ok) {
+                                        Prefs.setVoiceChoice(this,
+                                            "kokoro")
+                                        Voice.speak(this,
+                                            "Assalam-o-Alaikum, main " +
+                                            "Mahar AI hoon. Ye Kokoro " +
+                                            "Hindi awaaz hai.",
+                                            force = true)
+                                    }
+                                    renderOnline()
+                                } })
+                        return@setOnClickListener
+                    }
                     Prefs.setVoiceChoice(this, id)
                     Voice.speak(this, "Assalam-o-Alaikum, main Mahar AI " +
-                        "hoon. Ye meri awaaz hai, kaisi lagi?")
+                        "hoon. Ye meri awaaz hai, kaisi lagi?",
+                        force = true)
                     renderOnline()
                 }
                 row.addView(play)
