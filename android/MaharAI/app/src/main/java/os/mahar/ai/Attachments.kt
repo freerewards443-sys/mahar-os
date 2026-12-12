@@ -127,7 +127,7 @@ object Attachments {
         }
     }
 
-    private fun docxText(ctx: Context, uri: Uri): String = try {
+    private fun docxText(ctx: Context, uri: Uri): String { return try {
         val bytes = readBytes(ctx, uri, 10_000_000) ?: return ""
         var xml = ""
         ZipInputStream(bytes.inputStream()).use { zip ->
@@ -144,9 +144,9 @@ object Attachments {
             .replace(Regex("<[^>]+>"), "")
             .replace("&amp;", "&").replace("&lt;", "<")
             .replace("&gt;", ">").trim().take(12000)
-    } catch (e: Exception) { "" }
+    } catch (e: Exception) { "" } }
 
-    private fun pdfOcrText(ctx: Context, uri: Uri): String = try {
+    private fun pdfOcrText(ctx: Context, uri: Uri): String { return try {
         val fd: ParcelFileDescriptor =
             ctx.contentResolver.openFileDescriptor(uri, "r") ?: return ""
         val renderer = PdfRenderer(fd)
@@ -166,7 +166,7 @@ object Attachments {
         renderer.close()
         fd.close()
         sb.toString().trim().take(12000)
-    } catch (e: Exception) { "" }
+    } catch (e: Exception) { "" } }
 
     /** Video ke frames (barabar waqfon par). */
     fun videoFrames(ctx: Context, uri: Uri, count: Int = 4): List<Bitmap> {
