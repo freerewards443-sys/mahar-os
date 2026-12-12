@@ -12,6 +12,7 @@ import android.media.AudioManager
 import android.os.Build
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice as TtsVoice
 import java.util.Locale
 
 /**
@@ -29,33 +30,164 @@ object Voice {
     fun isSpeaking(): Boolean = speaking || (tts?.isSpeaking == true)
     fun currentSpokenText(): String = spokenText
 
+    data class VoiceInfo(val name: String, val localeTag: String,
+                         val quality: Int, val network: Boolean,
+                         val label: String)
+
+    /** Voice ka score: Urdu > English, high quality/network sab se upar. */
+    fun scoreVoice(name: String, localeTag: String, quality: Int,
+                   network: Boolean): Int {
+        var score = quality // Android quality 100..500
+        val tag = localeTag.lowercase()
+        score += when {
+            tag.startsWith("ur-pk") -> 1000
+            tag.startsWith("ur") -> 900
+            tag.startsWith("en") -> 400
+            else -> 0
+        }
+        val n = name.lowercase()
+        if (network || n.contains("network") || n.contains("enhanced") ||
+            n.contains("wavenet") || n.contains("neural")) score += 250
+        if (n.contains("local")) score -= 30
+        return score
+    }
+
+    fun voiceLabel(name: String, localeTag: String, network: Boolean): String {
+        val lang = when {
+            localeTag.lowercase().startsWith("ur") -> "Urdu"
+            localeTag.lowercase().startsWith("en") -> "English"
+            else -> localeTag
+        }
+        val kind = if (network || name.lowercase().contains("network") ||
+            name.lowercase().contains("enhanced")) " • behtareen (network)"
+            else ""
+        // Naam me aksar gender hint hota hai (female/male ya -f/-m)
+        val gender = when {
+            name.lowercase().contains("female") ||
+                name.lowercase().contains("-f-") -> " • aurat ki awaz"
+            name.lowercase().contains("male") ||
+                name.lowercase().contains("-m-") -> " • mard ki awaz"
+            else -> ""
+        }
+        return "$lang$gender$kind — $name"
+    }
+
     fun initTts(ctx: Context) {
         if (tts != null) return
         try {
-        tts = TextToSpeech(ctx.applicationContext) { status ->
-            ttsReady = status == TextToSpeech.SUCCESS
-            if (ttsReady) {
-                // Urdu mile to Urdu, warna English — Roman Urdu bhi parh leta hai
-                val ur = tts?.setLanguage(Locale("ur", "PK"))
+            // Google Speech Services sab se natural hai — mile to wahi
+            val googleEngine = try {
+                ctx.packageManager.getPackageInfo("com.google.android.tts", 0)
+                "com.google.android.tts"
+            } catch (e: Exception) { null }
+            val listener = TextToSpeech.OnInitListener { status ->
+                ttsReady = status == TextToSpeech.SUCCESS
+                if (ttsReady) applyBestVoice(ctx)
+            }
+            tts = if (googleEngine != null) {
+                TextToSpeech(ctx.applicationContext, listener, googleEngine)
+            } else {
+                TextToSpeech(ctx.applicationContext, listener)
+            }
+        } catch (e: Exception) { tts = null }
+    }
+
+    /** Saved pasand, warna sab se achi Urdu/English voice khud chuno. */
+    private fun applyBestVoice(ctx: Context) {
+        val engine = tts ?: return
+        try {
+            engine.setPitch(1.0f)
+            engine.setSpeechRate(Prefs.ttsRate(ctx))
+            val voices = try { engine.voices?.toList() ?: emptyList() }
+                catch (e: Exception) { emptyList() }
+            val saved = Prefs.ttsVoiceName(ctx)
+            val chosen = voices.firstOrNull { it.name == saved }
+                ?: voices.filter {
+                    val tag = it.locale.toLanguageTag().lowercase()
+                    tag.startsWith("ur") || tag.startsWith("en")
+                }.maxByOrNull {
+                    scoreVoice(it.name, it.locale.toLanguageTag(),
+                        it.quality, it.isNetworkConnectionRequired)
+                }
+            if (chosen != null) {
+                engine.voice = chosen
+            } else {
+                val ur = engine.setLanguage(Locale("ur", "PK"))
                 if (ur == TextToSpeech.LANG_MISSING_DATA ||
                     ur == TextToSpeech.LANG_NOT_SUPPORTED) {
-                    tts?.language = Locale.US
+                    engine.language = Locale.US
                 }
-                tts?.setSpeechRate(1.0f)
-                tts?.setOnUtteranceProgressListener(
-                    object : UtteranceProgressListener() {
-                        override fun onStart(id: String?) { speaking = true }
-                        override fun onDone(id: String?) { speaking = false }
-                        @Deprecated("Deprecated in Java")
-                        override fun onError(id: String?) { speaking = false }
-                        override fun onError(id: String?, code: Int) {
-                            speaking = false
-                        }
-                    })
             }
-        }
-        } catch (e: Exception) { tts = null /* TTS na ho to app phir bhi chale */ }
+            engine.setOnUtteranceProgressListener(
+                object : UtteranceProgressListener() {
+                    override fun onStart(id: String?) { speaking = true }
+                    override fun onDone(id: String?) {
+                        if (id == LAST_CHUNK_ID) speaking = false
+                    }
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(id: String?) { speaking = false }
+                    override fun onError(id: String?, code: Int) {
+                        speaking = false
+                    }
+                })
+        } catch (e: Exception) { }
     }
+
+    private const val LAST_CHUNK_ID = "mahar_ai_last"
+
+    /** Settings picker ke liye available Urdu/English voices, behtareen pehle. */
+    fun availableVoices(ctx: Context, callback: (List<VoiceInfo>) -> Unit) {
+        initTts(ctx)
+        Thread {
+            var waited = 0
+            while (!ttsReady && waited < 4000) { Thread.sleep(200); waited += 200 }
+            val list = try {
+                (tts?.voices?.toList() ?: emptyList())
+                    .filter {
+                        val tag = it.locale.toLanguageTag().lowercase()
+                        tag.startsWith("ur") || tag.startsWith("en")
+                    }
+                    .sortedByDescending {
+                        scoreVoice(it.name, it.locale.toLanguageTag(),
+                            it.quality, it.isNetworkConnectionRequired)
+                    }
+                    .take(14)
+                    .map {
+                        VoiceInfo(it.name, it.locale.toLanguageTag(),
+                            it.quality, it.isNetworkConnectionRequired,
+                            voiceLabel(it.name, it.locale.toLanguageTag(),
+                                it.isNetworkConnectionRequired))
+                    }
+            } catch (e: Exception) { emptyList() }
+            android.os.Handler(android.os.Looper.getMainLooper())
+                .post { callback(list) }
+        }.start()
+    }
+
+    fun hasUrduVoice(ctx: Context, callback: (Boolean) -> Unit) {
+        availableVoices(ctx) { list ->
+            callback(list.any { it.localeTag.lowercase().startsWith("ur") })
+        }
+    }
+
+    /** Chuni hui voice lagao + preview sunao. */
+    fun previewVoice(ctx: Context, voiceName: String) {
+        Prefs.setTtsVoiceName(ctx, voiceName)
+        applyBestVoice(ctx)
+        speak(ctx, "Assalam-o-Alaikum, main Mahar AI hoon. " +
+            "Ye meri awaz hai, kaisi lagi?")
+    }
+
+    fun setRate(ctx: Context, rate: Float) {
+        Prefs.setTtsRate(ctx, rate)
+        try { tts?.setSpeechRate(rate) } catch (e: Exception) { }
+    }
+
+    /** Jumlon me todo — har jumla alag, darmiyan halka waqfa (robotic nahi). */
+    fun chunkSentences(text: String): List<String> =
+        text.split(Regex("(?<=[.!?۔])\\s+"))
+            .map { it.trim() }.filter { it.isNotBlank() }
+            .ifEmpty { listOf(text.trim()) }
 
     fun speak(ctx: Context, text: String) {
         initTts(ctx)
@@ -69,7 +201,18 @@ object Voice {
             while (!ttsReady && waited < 3000) { Thread.sleep(200); waited += 200 }
             spokenText = clean
             speaking = true
-            tts?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "mahar_ai")
+            val chunks = chunkSentences(clean)
+            chunks.forEachIndexed { i, chunk ->
+                val mode = if (i == 0) TextToSpeech.QUEUE_FLUSH
+                    else TextToSpeech.QUEUE_ADD
+                val id = if (i == chunks.size - 1) LAST_CHUNK_ID
+                    else "mahar_ai_$i"
+                tts?.speak(chunk, mode, null, id)
+                if (i < chunks.size - 1 && Build.VERSION.SDK_INT >= 21) {
+                    tts?.playSilentUtterance(180, TextToSpeech.QUEUE_ADD,
+                        "pause_$i")
+                }
+            }
         }.start()
     }
 
@@ -85,9 +228,9 @@ object Voice {
      * Pehle 2 jumle / ~260 harf, baaki ho to bata do screen par hai.
      */
     fun summarizeForVoice(text: String): String {
-        val clean = text.trim().replace(Regex("\s+"), " ")
+        val clean = text.trim().replace(Regex("\\s+"), " ")
         if (clean.length <= 280) return clean
-        val sentences = clean.split(Regex("(?<=[.!?۔])\s+"))
+        val sentences = clean.split(Regex("(?<=[.!?۔])\\s+"))
         val sb = StringBuilder()
         for (sentence in sentences) {
             if (sb.length + sentence.length > 260) break

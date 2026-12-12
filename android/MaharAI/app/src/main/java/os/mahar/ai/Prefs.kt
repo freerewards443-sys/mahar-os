@@ -151,6 +151,16 @@ object Prefs {
     fun setAccent(ctx: Context, v: Int) { sp(ctx).edit().putInt("accent", v).apply() }
     fun ttsOn(ctx: Context): Boolean = sp(ctx).getBoolean("tts", false)
     fun setTtsOn(ctx: Context, v: Boolean) { sp(ctx).edit().putBoolean("tts", v).apply() }
+    fun ttsVoiceName(ctx: Context): String =
+        sp(ctx).getString("tts_voice", "") ?: ""
+    fun setTtsVoiceName(ctx: Context, v: String) {
+        sp(ctx).edit().putString("tts_voice", v).apply()
+    }
+    fun ttsRate(ctx: Context): Float =
+        sp(ctx).getFloat("tts_rate", 0.97f).coerceIn(0.7f, 1.3f)
+    fun setTtsRate(ctx: Context, v: Float) {
+        sp(ctx).edit().putFloat("tts_rate", v.coerceIn(0.7f, 1.3f)).apply()
+    }
     fun researchDefault(ctx: Context): Boolean = sp(ctx).getBoolean("research", false)
     fun setResearchDefault(ctx: Context, v: Boolean) { sp(ctx).edit().putBoolean("research", v).apply() }
     fun onboarded(ctx: Context): Boolean = sp(ctx).getBoolean("onboarded", false)

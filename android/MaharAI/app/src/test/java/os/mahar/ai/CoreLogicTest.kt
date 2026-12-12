@@ -205,4 +205,16 @@ class CoreLogicTest {
         assertTrue(summary.contains("screen par"))
         assertEquals("Chhoti baat.", Voice.summarizeForVoice("Chhoti baat."))
     }
+
+    @Test fun ttsVoiceRankingAndChunks() {
+        // Urdu network voice > Urdu local > English
+        val urNet = Voice.scoreVoice("ur-pk-x-network", "ur-PK", 400, true)
+        val urLocal = Voice.scoreVoice("ur-pk-x-local", "ur-PK", 400, false)
+        val enNet = Voice.scoreVoice("en-us-x-network", "en-US", 500, true)
+        assertTrue(urNet > urLocal)
+        assertTrue(urLocal > enNet)
+        assertEquals(3, Voice.chunkSentences(
+            "Pehla jumla. Dusra jumla! Teesra jumla?").size)
+        assertEquals(1, Voice.chunkSentences("Aik hi baat").size)
+    }
 }

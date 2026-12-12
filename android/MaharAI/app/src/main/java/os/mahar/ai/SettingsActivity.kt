@@ -11,6 +11,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
@@ -293,6 +294,91 @@ class SettingsActivity : Activity() {
             "dete hain. " +
             "Wake word (bina dabaye jagna) abhi nahi hai — battery aur privacy ki " +
             "wajah se baad me ayega, abhi badge dabana hai.", 13f, p.muted))
+        card.addView(Ui.space(this, 16))
+        card.addView(Ui.text(this, "🗣️ Awaz chuno (sab se natural free awaz)",
+            15f, p.text, bold = true))
+        card.addView(Ui.space(this, 4))
+        card.addView(Ui.text(this,
+            "Sach ye hai: Muse ki asal awaz app me nahi daal sakte. Ye phone " +
+            "ki sab se achi free awaz hai (Google Speech Services ki Urdu/" +
+            "English, network wali sab se natural). Jo pasand aye ▶ daba kar " +
+            "suno, wahi yaad rahegi. Bolte hue \"ruko\" kaho ya bubble dabao " +
+            "to main foran chup ho jata hoon.",
+            13f, p.muted))
+        val voiceBox = Ui.col(this)
+        card.addView(Ui.space(this, 8))
+        card.addView(voiceBox)
+        voiceBox.addView(Ui.text(this, "Awazein dhoond raha hoon…", 13f, p.muted))
+        Voice.availableVoices(this) { voices ->
+            voiceBox.removeAllViews()
+            if (voices.isEmpty()) {
+                voiceBox.addView(Ui.text(this,
+                    "Is phone par Urdu/English awaz nahi mili.", 13f, p.muted))
+            }
+            val saved = Prefs.ttsVoiceName(this)
+            for (v in voices) {
+                val row = Ui.row(this)
+                val mark = if (v.name == saved) "✅ " else ""
+                row.addView(Ui.text(this, mark + v.label, 13f, p.text),
+                    Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                val play = Ui.text(this, "▶ Suno", 14f, p.accent, bold = true)
+                play.setPadding(Ui.dp(this, 10), Ui.dp(this, 6),
+                    Ui.dp(this, 4), Ui.dp(this, 6))
+                play.setOnClickListener {
+                    Voice.previewVoice(this, v.name)
+                    Toast.makeText(this, "Ye awaz yaad kar li ✅",
+                        Toast.LENGTH_SHORT).show()
+                }
+                row.addView(play)
+                voiceBox.addView(row)
+                voiceBox.addView(Ui.space(this, 6))
+            }
+            if (voices.none { it.localeTag.lowercase().startsWith("ur") }) {
+                voiceBox.addView(Ui.space(this, 6))
+                voiceBox.addView(Ui.text(this,
+                    "Urdu awaz is phone par nahi hai. Neeche wale button se " +
+                    "phone ki TTS settings kholo, wahan Urdu voice download " +
+                    "karo (free hai). Tab tak Roman Urdu English awaz me " +
+                    "parhoon ga.", 13f, p.muted))
+                voiceBox.addView(Ui.space(this, 8))
+                val dl = Ui.ghostButton(this, p, "⬇ Urdu awaz download karo")
+                dl.setOnClickListener {
+                    try {
+                        startActivity(Intent("com.android.settings.TTS_SETTINGS"))
+                    } catch (e: Exception) {
+                        try {
+                            startActivity(Intent(
+                                android.provider.Settings.ACTION_SETTINGS))
+                        } catch (e2: Exception) {
+                            Toast.makeText(this, "Settings nahi khuli.",
+                                Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+                voiceBox.addView(dl, Ui.lp())
+            }
+        }
+        card.addView(Ui.space(this, 14))
+        card.addView(Ui.text(this, "Bolne ki raftaar", 15f, p.text, bold = true))
+        val rateBar = SeekBar(this)
+        rateBar.max = 60
+        rateBar.progress = ((Prefs.ttsRate(this) - 0.7f) * 100).toInt()
+        rateBar.setOnSeekBarChangeListener(
+            object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, progress: Int,
+                                               fromUser: Boolean) {
+                    if (fromUser) Voice.setRate(this@SettingsActivity,
+                        0.7f + progress / 100f)
+                }
+                override fun onStartTrackingTouch(bar: SeekBar?) { }
+                override fun onStopTrackingTouch(bar: SeekBar?) {
+                    Voice.speak(this@SettingsActivity,
+                        "Assalam-o-Alaikum, main Mahar AI hoon.")
+                }
+            })
+        card.addView(rateBar)
+        card.addView(Ui.text(this, "Dheere ← → Tez (beech wali sab se natural hai)",
+            12f, p.muted))
         root.addView(card)
     }
 
