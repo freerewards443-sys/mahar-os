@@ -417,14 +417,94 @@ class SettingsActivity : Activity() {
             "Wake word (bina dabaye jagna) abhi nahi hai — battery aur privacy ki " +
             "wajah se baad me ayega, abhi badge dabana hai.", 13f, p.muted))
         card.addView(Ui.space(this, 16))
-        card.addView(Ui.text(this, "🗣️ Awaz chuno (sab se natural free awaz)",
+        card.addView(Ui.text(this, "🌸 Online neural Urdu awaaz (sab se achi)",
             15f, p.text, bold = true))
         card.addView(Ui.space(this, 4))
         card.addView(Ui.text(this,
-            "Sach ye hai: Muse ki asal awaz app me nahi daal sakte. Ye phone " +
-            "ki sab se achi free awaz hai (Google Speech Services ki Urdu/" +
-            "English, network wali sab se natural). Jo pasand aye ▶ daba kar " +
-            "suno, wahi yaad rahegi. Bolte hue \"ruko\" kaho ya bubble dabao " +
+            "Microsoft ki Uzma (aurat) aur Asad (mard) — Pakistani Urdu, " +
+            "bilkul natural, yehi ab meri default awaaz hai. Sach ye hai: " +
+            "online awaaz ke liye internet chahiye aur jo bolna hai wo " +
+            "text Microsoft ki service ko jata hai. Internet na ho ya " +
+            "service band ho to offline awaaz (Piper/Google) khud lag " +
+            "jati hai — khamoshi nahi hogi. ▶ daba kar dono suno, jo " +
+            "pasand aye wahi meri awaaz banegi.",
+            13f, p.muted))
+        card.addView(Ui.space(this, 8))
+        val onlineBox = Ui.col(this)
+        card.addView(onlineBox)
+        fun renderOnline() {
+            onlineBox.removeAllViews()
+            val choice = Prefs.voiceChoice(this)
+            val options = listOf(
+                "uzma" to "🌸 Uzma — aurat ki online Urdu awaaz (default)",
+                "asad" to "🎙️ Asad — mard ki online Urdu awaaz",
+                "piper" to "📴 Piper — offline neural awaaz (neeche download)",
+                "google" to "📱 Google — phone ki apni awaaz (offline)")
+            for ((id, label) in options) {
+                val row = Ui.row(this)
+                val mark = if (choice == id) "✅ " else ""
+                row.addView(Ui.text(this, mark + label, 14f, p.text,
+                    bold = choice == id),
+                    Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                val play = Ui.text(this, "▶ Suno", 14f, p.accent, bold = true)
+                play.setPadding(Ui.dp(this, 10), Ui.dp(this, 6),
+                    Ui.dp(this, 4), Ui.dp(this, 6))
+                play.setOnClickListener {
+                    Prefs.setVoiceChoice(this, id)
+                    Voice.speak(this, "Assalam-o-Alaikum, main Mahar AI " +
+                        "hoon. Ye meri awaaz hai, kaisi lagi?")
+                    renderOnline()
+                }
+                row.addView(play)
+                onlineBox.addView(row)
+                onlineBox.addView(Ui.space(this, 6))
+            }
+            val status = Prefs.voiceStatus(this)
+            if (status.isNotBlank()) {
+                onlineBox.addView(Ui.text(this,
+                    "Aakhri dafa chali: $status", 12f, p.muted))
+                onlineBox.addView(Ui.space(this, 6))
+            }
+        }
+        renderOnline()
+        card.addView(Ui.space(this, 8))
+        card.addView(Ui.text(this,
+            "Agar online awaaz kabhi band ho jaye to apni Azure Speech " +
+            "free key (mahine ke 5 lakh harf free) yahan lagao — phir " +
+            "official raste se wahi Uzma/Asad chalegi. Key phone ke " +
+            "andar encrypted rehti hai.",
+            12f, p.muted))
+        card.addView(Ui.space(this, 6))
+        val azureKeyInput = EditText(this)
+        azureKeyInput.hint = if (EdgeTts.hasAzureKey(this))
+            "Azure key lagi hui hai (badalne ke liye nayi likho)"
+            else "Azure Speech key (optional)"
+        azureKeyInput.inputType = InputType.TYPE_CLASS_TEXT or
+            InputType.TYPE_TEXT_VARIATION_PASSWORD
+        card.addView(azureKeyInput, Ui.lp())
+        val azureRegionInput = EditText(this)
+        azureRegionInput.hint = "Region (masalan eastus)"
+        azureRegionInput.setText(Prefs.azureRegion(this))
+        card.addView(azureRegionInput, Ui.lp())
+        val azureSave = Ui.ghostButton(this, p, "Azure key save karo")
+        azureSave.setOnClickListener {
+            val key = azureKeyInput.text.toString().trim()
+            if (key.isNotEmpty()) Prefs.setApiKey(this, "azure", key)
+            Prefs.setAzureRegion(this, azureRegionInput.text.toString())
+            Toast.makeText(this,
+                if (EdgeTts.hasAzureKey(this)) "Azure key save ho gayi ✅"
+                else "Pehle key likho.",
+                Toast.LENGTH_SHORT).show()
+            renderOnline()
+        }
+        card.addView(azureSave, Ui.lp())
+        card.addView(Ui.space(this, 16))
+        card.addView(Ui.text(this, "🗣️ Google awaazein (offline backup)",
+            15f, p.text, bold = true))
+        card.addView(Ui.space(this, 4))
+        card.addView(Ui.text(this,
+            "Phone ki Google Speech Services awaazein — internet na ho " +
+            "to ye backup hai. Bolte hue \"ruko\" kaho ya bubble dabao " +
             "to main foran chup ho jata hoon.",
             13f, p.muted))
         val voiceBox = Ui.col(this)
@@ -554,6 +634,7 @@ class SettingsActivity : Activity() {
                     preview.setOnClickListener {
                         Prefs.setPiperVoice(this, pack.id)
                         Prefs.setPiperDefault(this, true)
+                        Prefs.setVoiceChoice(this, "piper")
                         Voice.speak(this, "Assalam-o-Alaikum, main Mahar AI " +
                             "hoon. Ye meri awaaz hai, kaisi lagi?")
                         renderPiper()

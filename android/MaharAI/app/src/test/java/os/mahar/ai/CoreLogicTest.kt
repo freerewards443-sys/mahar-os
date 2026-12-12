@@ -390,6 +390,34 @@ class CoreLogicTest {
         }
     }
 
+    @Test fun edgeTokenVectors() {
+        // edge-tts 7.4.2 (MIT) se liye gaye test vectors
+        assertEquals(
+            "52BC7A17B50DFEC9-28C4394775C8751CD2F6859C030C06DB1489ACAB3B3A7651831FC26895177ED6",
+            EdgeTts.generateToken(0))
+        assertEquals(
+            "2CD23A2CA0B2595A-F3C846C370E05F9CC83ACC5F995C5F5D87A4D0F14CE8936A0F902E64099E38A2",
+            EdgeTts.generateToken(1700000000))
+        assertEquals(
+            "A50CD2E2D437D1ED-654C10269B3082A9C4C1C9002B6A7D968AA0F7D902DF41D0DA83B088B9FE3384",
+            EdgeTts.generateToken(1765540800))
+    }
+
+    @Test fun edgeSsmlAndProsody() {
+        assertEquals("Microsoft Server Speech Text to Speech Voice " +
+            "(ur-PK, UzmaNeural)", EdgeTts.longVoiceName(EdgeTts.VOICE_UZMA))
+        assertEquals("Microsoft Server Speech Text to Speech Voice " +
+            "(ur-PK, AsadNeural)", EdgeTts.longVoiceName(EdgeTts.VOICE_ASAD))
+        val ssml = EdgeTts.buildSsml("Salam <duniya> & sab",
+            EdgeTts.VOICE_UZMA, 1.0f, 1.0f)
+        assertTrue(ssml.contains("UzmaNeural"))
+        assertTrue(ssml.contains("&lt;duniya&gt; &amp;"))
+        assertTrue(ssml.contains("rate='-3%'"))
+        assertTrue(ssml.contains("pitch='+0Hz'"))
+        assertEquals(7, EdgeTts.ratePercent(1.1f))
+        assertEquals(8, EdgeTts.pitchHz(1.2f))
+    }
+
     @Test fun harnessConfidenceAndRanking() {
         assertEquals(0, Harness.confidence(null))
         val p = Harness.Perception("com.google.android.youtube",

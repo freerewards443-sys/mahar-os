@@ -27,7 +27,8 @@ object Voice {
     @Volatile private var speaking = false
     @Volatile private var spokenText = ""
 
-    fun isSpeaking(): Boolean = speaking || PiperTts.isSpeaking() || (tts?.isSpeaking == true)
+    fun isSpeaking(): Boolean = speaking || PiperTts.isSpeaking() ||
+        EdgeTts.isSpeaking() || (tts?.isSpeaking == true)
     fun currentSpokenText(): String = spokenText
 
     data class VoiceInfo(val name: String, val localeTag: String,
@@ -206,14 +207,27 @@ object Voice {
         Thread {
             spokenText = clean
             speaking = true
-            // Piper pyari Urdu awaaz download ho to wahi default
-            if (Prefs.piperDefault(ctx) && PiperTts.isDownloaded(ctx)) {
-                if (PiperTts.speak(ctx, clean)) {
+            // Awaaz ka intekhab: default Microsoft online Uzma (natural
+            // Pakistani Urdu). Online fail/internet na ho to offline
+            // Piper, phir Google — khamoshi kabhi nahi.
+            val choice = Prefs.voiceChoice(ctx)
+            if (choice == "uzma" || choice == "asad") {
+                val voice = if (choice == "asad") EdgeTts.VOICE_ASAD
+                    else EdgeTts.VOICE_UZMA
+                if (EdgeTts.speak(ctx, clean, voice)) {
                     speaking = false
                     return@Thread
                 }
-                // Piper fail = Google fallback, khamoshi nahi
             }
+            if (choice != "google" && PiperTts.isDownloaded(ctx)) {
+                if (PiperTts.speak(ctx, clean)) {
+                    Prefs.setVoiceStatus(ctx,
+                        "Piper offline awaaz (internet ke baghair) ✅")
+                    speaking = false
+                    return@Thread
+                }
+            }
+            Prefs.setVoiceStatus(ctx, "Google phone awaaz (offline) ✅")
             var waited = 0
             while (!ttsReady && waited < 3000) { Thread.sleep(200); waited += 200 }
             val chunks = chunkSentences(SpeechText.prepare(clean))
@@ -235,6 +249,7 @@ object Voice {
     fun stopSpeaking() {
         speaking = false
         spokenText = ""
+        EdgeTts.stop()
         PiperTts.stop()
         try { tts?.stop() } catch (e: Exception) { }
     }

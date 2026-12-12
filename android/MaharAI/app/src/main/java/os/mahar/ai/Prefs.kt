@@ -169,6 +169,28 @@ object Prefs {
     fun setPiperVoice(ctx: Context, v: String) {
         sp(ctx).edit().putString("piper_voice", v).apply()
     }
+    /**
+     * Awaaz ka intekhab: uzma (Microsoft online aurat, DEFAULT) /
+     * asad (Microsoft online mard) / piper (offline neural) /
+     * google (phone ki awaaz). Online fail ho to offline khud lagti hai.
+     */
+    fun voiceChoice(ctx: Context): String =
+        sp(ctx).getString("voice_choice", "uzma") ?: "uzma"
+    fun setVoiceChoice(ctx: Context, v: String) {
+        sp(ctx).edit().putString("voice_choice", v).apply()
+    }
+    /** Azure Speech region (user ki apni free key ke saath). */
+    fun azureRegion(ctx: Context): String =
+        sp(ctx).getString("azure_region", "") ?: ""
+    fun setAzureRegion(ctx: Context, v: String) {
+        sp(ctx).edit().putString("azure_region", v.trim().lowercase()).apply()
+    }
+    /** Aakhri dafa kaun si awaaz asal me chali — Settings me dikhta hai. */
+    fun voiceStatus(ctx: Context): String =
+        sp(ctx).getString("voice_status", "") ?: ""
+    fun setVoiceStatus(ctx: Context, v: String) {
+        sp(ctx).edit().putString("voice_status", v).apply()
+    }
     fun ttsPitch(ctx: Context): Float =
         sp(ctx).getFloat("tts_pitch", 1.0f).coerceIn(0.7f, 1.4f)
     fun setTtsPitch(ctx: Context, v: Float) {
