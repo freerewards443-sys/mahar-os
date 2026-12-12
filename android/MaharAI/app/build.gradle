@@ -13,10 +13,9 @@ android {
         targetSdk = 34
         versionCode = 6
         versionName = "1.5"
-        // Sherpa-onnx native libs: phone (arm64) + emulator (x86_64) sirf,
-        // taake APK phoolay nahi
+        // Release APK sirf phone (arm64) — halki rahe
         ndk {
-            abiFilters "arm64-v8a", "x86_64"
+            abiFilters "arm64-v8a"
         }
     }
 
