@@ -67,9 +67,37 @@ class SettingsActivity : Activity() {
         chatsSection()
         permissionsSection()
         allowlistSection()
+        reportSection()
         aboutSection()
         setContentView(scroll)
         refreshPerms()
+    }
+
+    private fun reportSection() {
+        sectionTitle("📧 Muse ko report")
+        val card = Ui.card(this, p)
+        card.addView(Ui.text(this,
+            "Kaam atak jaye ya koi skill na mile to report tayyar kar " +
+                "ke Gmail khol doon ga — tum sirf Send dabana. Report " +
+                "me private chats, API keys ya passwords kabhi nahi jate.",
+            14f, p.muted))
+        card.addView(Ui.space(this, 10))
+        val btn = Ui.primaryButton(this, p, "📧 Report bhejo (Gmail)")
+        btn.setOnClickListener {
+            val body = ClaudeReport.build(this)
+            if (!ClaudeReport.openEmail(this, body))
+                ClaudeReport.share(this, body)
+            Toast.makeText(this, ClaudeReport.TELL_USER,
+                Toast.LENGTH_LONG).show()
+        }
+        card.addView(btn)
+        card.addView(Ui.space(this, 8))
+        val copyBtn = Ui.chip(this, p, "📋 Report copy karo")
+        copyBtn.setOnClickListener {
+            ClaudeReport.copy(this, ClaudeReport.build(this))
+        }
+        card.addView(copyBtn)
+        root.addView(card)
     }
 
     private fun sectionTitle(title: String) {

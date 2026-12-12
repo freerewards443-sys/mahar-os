@@ -281,7 +281,7 @@ listOf("settings", "permission", "accessibility", "battery", "wifi"),
 "Restricted setting: popup OK → App info → ⋮ → Allow restricted settings → wapas Accessibility."),
 )
 
-val ALL: List<Skill> get() = CORE + SkillsExtra.ALL
+val ALL: List<Skill> get() = CORE + SkillsExtra.ALL + BrowserSkill.ALL
 
 private fun sp(ctx: Context) =
 ctx.getSharedPreferences("mahar_skills", Context.MODE_PRIVATE)

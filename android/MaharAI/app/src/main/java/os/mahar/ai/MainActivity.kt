@@ -1677,6 +1677,18 @@ class MainActivity : Activity() {
                 finishAnswer(chat, NotifLog.digest(this))
                 return
             }
+            ClaudeReport.noteTask(lastUserText)
+            // "report bhejo" = Muse ko report (v1.9)
+            val lowRep = lastUserText.lowercase()
+            if (lowRep.contains("report bhejo") ||
+                lowRep.contains("report bhej") ||
+                lowRep.contains("Muse ko report")) {
+                val body = ClaudeReport.build(this)
+                val opened = ClaudeReport.openEmail(this, body)
+                if (!opened) ClaudeReport.share(this, body)
+                finishAnswer(chat, "📧 " + ClaudeReport.TELL_USER)
+                return
+            }
             // User ka rule/pasand hukum me aye to foran yaad (v1.9) —
             // purana same-topic rule khud badal jata hai.
             MemoryRules.detectRuleInCommand(lastUserText)?.let { rule ->
@@ -2085,7 +2097,11 @@ class MainActivity : Activity() {
                 else -> "Ye tool mojood nahi: $name"
             }
         } catch (e: Exception) {
-            "Tool mein masla aya (${e.javaClass.simpleName}: ${e.message}). Dusra tareeqa try karo."
+            ClaudeReport.noteStuck("Tool $name chalate hue",
+                "${e.javaClass.simpleName}: ${e.message}")
+            "Tool mein masla aya (${e.javaClass.simpleName}: ${e.message}). " +
+                "Dusra tareeqa try karo. Phir bhi atke to user ko kaho: " +
+                "\"report bhejo\" likho, main Muse ko report tayyar kar doon ga."
         }
     }
 
@@ -2096,6 +2112,8 @@ class MainActivity : Activity() {
      * (buttons ke saath) — har app-control tool yahi jawab deta hai.
      */
     private fun accessibilityOff(): String {
+        ClaudeReport.noteStuck("App Control (Accessibility) OFF tha",
+            "screen parh/daba nahi saka")
         if (!accGuideShown) {
             accGuideShown = true
             runOnUiThread { Perms.showAccessibilityGuide(this) }

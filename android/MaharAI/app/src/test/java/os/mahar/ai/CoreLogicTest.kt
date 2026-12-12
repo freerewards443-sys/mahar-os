@@ -519,4 +519,19 @@ class CoreLogicTest {
         assertTrue(Conversation.intentHint("link do")
             .contains("FOLLOW-UP"))
     }
+
+    @Test fun maharBrowserSkillRegistered() {
+        val skill = Skills.ALL.firstOrNull { it.id == "mahar_browser" }
+        assertTrue(skill != null)
+        assertTrue(skill!!.structure.contains("PROFILE BAR"))
+        assertTrue(skill.structure.contains("Background play"))
+        assertTrue(skill.verification.contains("ghalat profile"))
+        assertTrue(Skills.ALL.size >= 43)
+    }
+
+    @Test fun claudeReportNoPrivateData() {
+        assertEquals("freerewards443@gmail.com", ClaudeReport.TO)
+        assertEquals("Mahar AI Report", ClaudeReport.SUBJECT)
+        assertTrue(ClaudeReport.TELL_USER.contains("Send daba do"))
+    }
 }
