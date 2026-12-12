@@ -5,6 +5,12 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Voice input -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Bubble voice cue (halki vibration) -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Gallery "Mahar AI" folder ki videos parhna (upload ke liye) -->
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
     <!-- Kaam ki status notifications -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Dusri apps ke upar floating control bar -->
@@ -108,6 +114,11 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <activity
+            android:name=".GamesActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
 
         <activity
             android:name=".SettingsActivity"

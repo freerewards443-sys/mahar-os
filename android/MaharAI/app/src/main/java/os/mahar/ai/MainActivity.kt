@@ -47,6 +47,7 @@ class MainActivity : Activity() {
     private lateinit var sendBtn: TextView
     private lateinit var micBtn: TextView
     private lateinit var researchChip: TextView
+    private lateinit var offlineChip: TextView
     private var researchOn = false
     @Volatile private var busy = false
     private var typingRow: View? = null
@@ -106,6 +107,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (::micBtn.isInitialized) updateMicIcon()
+        updateOfflineChip()
         // Mic ON chhoda tha aur bubble nahi hai to chat me hi sunna jaari rakho
         if (Prefs.micEnabled(this) && Perms.micOn(this) && !busy &&
             !OverlayService.isShowing()) {
@@ -229,6 +231,19 @@ class MainActivity : Activity() {
             startActivity(Intent(this, FilesActivity::class.java))
         }
         chipRow.addView(filesChip, flp)
+        offlineChip = Ui.chip(this, p, "📴 Offline")
+        val olp = Ui.lp(LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT)
+        olp.leftMargin = Ui.dp(this, 8)
+        offlineChip.setOnClickListener { sendMessage("offline me kya kar sakte ho") }
+        chipRow.addView(offlineChip, olp)
+        val gamesChip = Ui.chip(this, p, "🎮 Games")
+        val glp = Ui.lp(LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT)
+        glp.leftMargin = Ui.dp(this, 8)
+        gamesChip.setOnClickListener { Offline.openGames(this) }
+        chipRow.addView(gamesChip, glp)
+        updateOfflineChip()
         if (!Prefs.hasAnyKey(this)) {
             val banner = Ui.chip(this, p, "🔑 API key lagao")
             val blp = Ui.lp(LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -313,6 +328,12 @@ class MainActivity : Activity() {
                 v.animate().scaleX(1f).scaleY(1f).setDuration(160)
                     .setInterpolator(android.view.animation.OvershootInterpolator(2f)).start()
             }.start()
+    }
+
+    private fun updateOfflineChip() {
+        if (!::offlineChip.isInitialized) return
+        val online = Offline.isOnline(this)
+        offlineChip.visibility = if (online) View.GONE else View.VISIBLE
     }
 
     private fun updateResearchChip() {
@@ -702,6 +723,10 @@ class MainActivity : Activity() {
             closeDrawer()
             startActivity(Intent(this, FilesActivity::class.java))
         }
+        drawerAction("🎮  Offline games") {
+            closeDrawer()
+            Offline.openGames(this)
+        }
         drawerAction("📤  Muse ko bhejo (ye chat)") { exportCurrentChat() }
         drawerAction("⚙  Settings") {
             closeDrawer()
@@ -1073,12 +1098,17 @@ class MainActivity : Activity() {
                 input.hint = if (Prefs.micEnabled(this)) "Mahar AI ko hukum do…"
                     else "Mic band hai — 🎙️ dabao to sunoon ga"
                 if (state.startsWith("error:") && Prefs.micEnabled(this)) {
-                    val msg = state.removePrefix("error:").trim()
-                    if (!msg.contains("Kuch suna nahi")) {
+                    val parts = state.removePrefix("error:").split(":", limit = 2)
+                    val kind = try { Voice.ErrorKind.valueOf(parts[0]) }
+                        catch (e: Exception) { Voice.ErrorKind.RETRY_FAST }
+                    val msg = parts.getOrNull(1) ?: ""
+                    val delay = Voice.retryDelayMs(kind, 1)
+                    if (delay < 0) {
                         Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
                     } else {
-                        // Khamoshi — mic ON hai to thodi dair baad phir suno
-                        main.postDelayed({ listenChat() }, 1500)
+                        // Khamoshi/busy — mic ON hai to khud dobara suno
+                        input.hint = msg
+                        main.postDelayed({ listenChat() }, delay)
                     }
                 }
             },
@@ -1100,7 +1130,8 @@ class MainActivity : Activity() {
                     }
                     check()
                 }, 1500)
-            })
+            },
+            onPartial = { partial -> input.hint = "🎙️ $partial…" })
     }
 
     // ================= Agent loop =================
@@ -1125,6 +1156,53 @@ class MainActivity : Activity() {
 
     private fun agentLoop(chat: Prefs.Chat) {
         try {
+            // User ki correction = lesson, hamesha yaad rakho
+            Lessons.parseCorrection(lastUserText)?.let { lesson ->
+                Lessons.addLesson(this, lesson)
+                addStep("🧠 Seekh liya: $lesson")
+            }
+            // OFFLINE hukum: internet/API key ke baghair bhi chalte hain
+            val offlineCmd = Offline.parse(lastUserText)
+            if (offlineCmd != null) {
+                if (offlineCmd is Offline.Cmd.Games) {
+                    runOnUiThread { Offline.openGames(this) }
+                    finishAnswer(chat, "🎮 Offline games khol diye — Mahar Jump " +
+                        "aur Snake, bina internet ke. Khelo!")
+                } else {
+                    val ans = Offline.execute(this, offlineCmd)
+                    if (ans != null) finishAnswer(chat, ans)
+                }
+                return
+            }
+            // SEEKHA HUA TAREEQA: wahi hukum dobara = wahi steps seedha,
+            // dobara sochna nahi (tez + pakka)
+            val learned = Lessons.findExact(this, lastUserText)
+            if (learned != null && MaharAccessibilityService.isOn()) {
+                val steps = try {
+                    val arr = JSONArray(learned.stepsJson)
+                    (0 until arr.length()).mapNotNull {
+                        ToolProtocol.parse(arr.optString(it))
+                    }
+                } catch (e: Exception) { emptyList() }
+                if (steps.size >= 2) {
+                    addStep("🧠 Ye kaam pehle seekha hua hai — wahi tareeqa " +
+                        "chala raha hoon…")
+                    var lastResult = ""
+                    var okAll = true
+                    for (step in steps) {
+                        if (AgentState.stopped) { okAll = false; break }
+                        lastResult = executeTool(step)
+                        if (stepFailed(lastResult)) { okAll = false; break }
+                    }
+                    if (okAll) {
+                        finishAnswer(chat, "Ho gaya ✅ (seekhe hue tareeqe se)\n" +
+                            lastResult.lineSequence().firstOrNull().orEmpty())
+                        return
+                    }
+                    addStep("Seekha tareeqa is dafa nahi chala — naya plan " +
+                        "bana raha hoon…")
+                }
+            }
             // FAST-PATH: saade hukum bina LLM call ke foran
             val fast = FastPath.parse(lastUserText)
             if (fast is FastPath.Action.Time) {
@@ -1158,6 +1236,14 @@ class MainActivity : Activity() {
                     "ai" -> history.add(AiEngine.Turn("assistant", m.text))
                 }
             }
+            // Internet/API key na ho to saaf batao + offline salahiyat dikhao
+            if (!Prefs.hasAnyKey(this) || !Offline.isOnline(this)) {
+                val why = if (!Prefs.hasAnyKey(this))
+                    "Abhi API key nahi lagi, is liye online dimaag nahi chal sakta."
+                else "Internet band hai, is liye online jawab nahi de sakta."
+                finishAnswer(chat, "📴 $why\n\n" + Offline.offlineHelp())
+                return
+            }
             // Search fast-path: pehli LLM call bacha li, result seedha model ko
             if (fast is FastPath.Action.Search) {
                 addStep("🔎 Search kar raha hoon: ${fast.query}")
@@ -1171,6 +1257,9 @@ class MainActivity : Activity() {
             var finalText: String? = null
             var llmCalls = 0
             var toolSteps = 0
+            var planFailures = 0
+            var jsonRetries = 0
+            val executedSteps = mutableListOf<String>()
             while (llmCalls < 6 && toolSteps < 20) {
                 if (AgentState.waitIfPaused()) {
                     finalText = "Kaam rok diya gaya hai. Jab chaho, phir keh do."
@@ -1186,8 +1275,20 @@ class MainActivity : Activity() {
                     fast = taskLike || toolSteps > 0)
                 llmCalls++
                 val plan = ToolProtocol.parsePlan(reply)
+                    ?: ToolProtocol.parsePlanSalvage(reply)
                 val single = if (plan == null) parseTool(reply) else null
                 if (plan == null && single == null) {
+                    // JSON jaisa jawab parse na ho to raw JSON user ko mat
+                    // dikhao — model ko theek karne ka mauqa do
+                    if (ToolProtocol.looksLikeToolJson(reply) && jsonRetries < 2) {
+                        jsonRetries++
+                        history.add(AiEngine.Turn("assistant", reply))
+                        history.add(AiEngine.Turn("user",
+                            "Tumhara tool JSON parse nahi hua. SIRF sahi JSON " +
+                            "bhejo, is shakl me: {\"plan\":[{\"tool\":\"open_app\"," +
+                            "\"name\":\"YouTube\"}]} — aur kuch nahi."))
+                        continue
+                    }
                     finalText = reply
                     break
                 }
@@ -1197,12 +1298,14 @@ class MainActivity : Activity() {
                 for ((i, step) in steps.withIndex()) {
                     if (AgentState.stopped) break
                     toolSteps++
+                    executedSteps.add(step.toString())
                     val result = executeTool(step)
                     val cap = if (step.optString("tool").startsWith("browser"))
                         3500 else 1800
                     results.append("STEP ${i + 1} ${step.optString("tool")}: ")
                         .append(result.take(cap)).append("\n")
                     if (stepFailed(result)) {
+                        planFailures++
                         results.append("(Plan yahan ruka — screen umeed se " +
                             "alag hai ya step fail hua. Naya plan banao.)\n")
                         break
@@ -1213,6 +1316,16 @@ class MainActivity : Activity() {
                     break
                 }
                 history.add(AiEngine.Turn("user", "TOOL RESULT:\n$results"))
+                if (planFailures >= 2) {
+                    // Do dafa plan fail: ab ehtiyaat se aik aik step
+                    history.add(AiEngine.Turn("user",
+                        "CAREFUL MODE: do plan fail ho chuke hain. Ab aik waqt " +
+                        "me SIRF AIK tool bhejo. Pehle screen_read se asal " +
+                        "screen parho, phir jo label screen par Waqai hai " +
+                        "wahi tap karo. Haar mat maano, dusra rasta try karo " +
+                        "(scroll, ⋮ menu, search, share-sheet)."))
+                    planFailures = 0
+                }
             }
             if (finalText == null) {
                 history.add(AiEngine.Turn("user",
@@ -1224,6 +1337,10 @@ class MainActivity : Activity() {
                     "Kaafi steps ho gaye lekin mukammal jawab nahi ban saka. " +
                     "Sawal chhota kar ke phir poochho."
                 }
+            }
+            if (executedSteps.size >= 2 && finalText != null &&
+                !finalText!!.contains("rok diya")) {
+                Lessons.recordSuccess(this, lastUserText, executedSteps)
             }
             finishAnswer(chat, finalText ?: "Jawab nahi ban saka. Dobara try karo.")
         } catch (e: AiEngine.AiError) {
@@ -1309,7 +1426,9 @@ class MainActivity : Activity() {
                     showBrowser()
                     readPage()
                 }
-                "open_app" -> openApp(tool.optString("name"))
+                "open_app" -> openApp(tool.optString("name"),
+                    tool.optString("action"), tool.optString("query"))
+                "share_latest_video" -> shareLatestVideo(tool.optString("target"))
                 "screen_read" -> {
                     val svc = MaharAccessibilityService.instance
                         ?: return "App Control (Accessibility) ON nahi hai. User ko Settings " +
@@ -1360,6 +1479,52 @@ class MainActivity : Activity() {
             }
         } catch (e: Exception) {
             "Tool mein masla aya (${e.javaClass.simpleName}: ${e.message}). Dusra tareeqa try karo."
+        }
+    }
+
+    /** Gallery "Mahar AI" folder ki sab se nayi video seedha target app me. */
+    private fun shareLatestVideo(target: String): String {
+        GalleryFolder.ensureFolder(this)
+        val video = GalleryFolder.latestVideo(this)
+            ?: return "Gallery ke \"Mahar AI\" folder me koi video nahi mili. " +
+                "User ko batao: video is folder (Movies/Mahar AI) me daalo, " +
+                "main wahan se utha kar upload kar doon ga."
+        val pkg = AppMastery.knownPackage(target)
+        if (pkg != null && !Prefs.isAllowed(this, pkg)) {
+            val label = appLabel(pkg)
+            val ok = AgentState.confirm(
+                "\"$label\" me video bhejoon? Haan kaho ge to allowlist me " +
+                "add ho jayegi aur agli dafa nahi poochhoon ga.")
+            if (!ok) return "User ne \"$label\" me video bhejne ki ijazat nahi di."
+            Prefs.setAllowed(this, pkg, true)
+        }
+        addStep("🎬 Folder se video utha raha hoon: ${video.name}")
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "video/*"
+            putExtra(Intent.EXTRA_STREAM, video.uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (pkg != null) setPackage(pkg)
+        }
+        return try {
+            OverlayService.show(this)
+            Thread.sleep(350)
+            startActivity(intent)
+            Thread.sleep(2200)
+            val svc = MaharAccessibilityService.instance
+            if (svc != null) {
+                "Video \"${video.name}\" ${target.ifBlank { "app" }} me bhej di. " +
+                    "Ab upload screen par title/SEO khud likh kar mukammal karo. " +
+                    "Screen:\n" + svc.screenText().take(1800)
+            } else {
+                "Video bhej di, lekin App Control ON nahi hai is liye aage " +
+                    "ke steps khud nahi kar sakta. User ko Accessibility on " +
+                    "karne ko kaho."
+            }
+        } catch (e: Exception) {
+            "\"$target\" app me video nahi bheji ja saki " +
+                "(${e.javaClass.simpleName}). Dusra rasta: app khol kar " +
+                "gallery se video chuno."
         }
     }
 
@@ -1423,10 +1588,10 @@ class MainActivity : Activity() {
 
     private var cachedApps: List<Pair<String, String>>? = null
 
-    private fun openApp(name: String): String {
+    private fun openApp(name: String, action: String = "",
+                        query: String = ""): String {
         if (name.isBlank()) return "App ka naam nahi mila."
         val pm = packageManager
-        // App list cache — har dafa package manager scan slow hota hai
         val apps = cachedApps ?: run {
             val mainIntent = Intent(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_LAUNCHER)
@@ -1436,17 +1601,15 @@ class MainActivity : Activity() {
             cachedApps = list
             list
         }
-        val needle = name.lowercase().trim()
-        var best: Pair<String, String>? = null // label to package
-        for ((label, pkg) in apps) {
-            val l = label.lowercase()
-            if (l == needle) { best = label to pkg; break }
-            if (best == null && (l.contains(needle) || needle.contains(l))) {
-                best = label to pkg
+        // Fuzzy pehchan: "yutub", "watsap", "fesbuk" sab chalte hain
+        val found = AppMastery.bestMatch(name, apps)
+            ?: AppMastery.knownPackage(name)?.let { pkg ->
+                apps.firstOrNull { it.second == pkg }
             }
-        }
-        val found = best ?: return "\"$name\" naam ki app phone mein nahi mili. " +
-            "User se sahi naam poochho."
+            ?: return "\"$name\" naam ki app phone mein nahi mili. " +
+                "Phone me ye apps hain: " +
+                apps.take(25).joinToString(", ") { it.first } +
+                ". User se sahi naam poochho ya in me se chuno."
         val (label, pkg) = found
         if (!Prefs.isAllowed(this, pkg)) {
             val ok = AgentState.confirm(
@@ -1456,20 +1619,83 @@ class MainActivity : Activity() {
             Prefs.setAllowed(this, pkg, true)
         }
         addStep("📱 $label khol raha hoon…")
-        val launch = pm.getLaunchIntentForPackage(pkg)
-            ?: return "\"$label\" khul nahi sakti."
-        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        OverlayService.show(this) // pehle bar, phir app — warna Android rok sakta hai
+        OverlayService.show(this)
         Thread.sleep(350)
-        startActivity(launch)
+        // Deep link: seedha wahi screen (search/upload/chat/settings)
+        val deep = deepLinkIntent(label, pkg, action, query)
+        var opened = false
+        if (deep != null) {
+            try {
+                startActivity(deep)
+                opened = true
+            } catch (e: Exception) { opened = false }
+        }
+        if (!opened) {
+            val launch = pm.getLaunchIntentForPackage(pkg)
+                ?: return "\"$label\" khul nahi sakti."
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            try {
+                startActivity(launch)
+            } catch (e: Exception) {
+                return "\"$label\" khul nahi sakti (${e.javaClass.simpleName})."
+            }
+        }
         Thread.sleep(1800)
         val svc = MaharAccessibilityService.instance
         return if (svc != null) {
             "$label khul gayi. Screen:\n" + svc.screenText().take(1800)
         } else {
-            "$label khul gayi, lekin App Control ON nahi hai is liye screen parh nahi sakta. " +
-            "User ko Settings se Accessibility on karne ko kaho."
+            "$label khul gayi, lekin App Control ON nahi hai is liye screen " +
+                "parh nahi sakta. User ko Settings > Accessibility > " +
+                "Downloaded apps > Mahar AI — App Control ON karne ko kaho, " +
+                "phir hukum dobara de."
         }
+    }
+
+    /** Mashhoor apps ke deep links — seedha matlooba screen. */
+    private fun deepLinkIntent(label: String, pkg: String, action: String,
+                               query: String): Intent? {
+        val canon = AppMastery.canonical(label)
+        val act = action.lowercase()
+        fun view(url: String, targetPkg: String? = pkg): Intent =
+            Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                if (targetPkg != null) setPackage(targetPkg)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        return try {
+            when {
+                canon == "youtube" && act == "search" && query.isNotBlank() ->
+                    view("https://www.youtube.com/results?search_query=" +
+                        URLEncoder.encode(query, "UTF-8"))
+                canon == "youtube" && act == "upload" ->
+                    view("https://www.youtube.com/upload")
+                canon == "whatsapp" && act == "chat" ->
+                    view("https://wa.me/", pkg)
+                canon == "play store" && query.isNotBlank() ->
+                    view("market://search?q=" + URLEncoder.encode(query, "UTF-8"))
+                canon == "maps" && query.isNotBlank() ->
+                    view("geo:0,0?q=" + URLEncoder.encode(query, "UTF-8"))
+                canon == "settings" -> Intent(
+                    android.provider.Settings.ACTION_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                canon == "camera" -> Intent(
+                    android.provider.MediaStore.ACTION_IMAGE_CAPTURE)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                canon == "gallery" -> Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(
+                        android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                        "image/*")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                canon == "phone" -> Intent(Intent.ACTION_DIAL)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                canon == "gmail" && act == "compose" -> Intent(
+                    Intent.ACTION_SENDTO, Uri.parse("mailto:"))
+                    .setPackage(pkg)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                else -> null
+            }
+        } catch (e: Exception) { null }
     }
 
     // ================= Confirmation =================

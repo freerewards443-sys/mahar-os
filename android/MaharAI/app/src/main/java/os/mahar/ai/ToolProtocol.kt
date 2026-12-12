@@ -6,7 +6,7 @@ import org.json.JSONObject
 object ToolProtocol {
     val KNOWN = setOf("browser_search", "browser_open", "browser_read",
         "open_app", "screen_read", "tap_text", "type_text", "scroll",
-        "press", "remember")
+        "press", "remember", "share_latest_video")
 
     fun parse(reply: String): JSONObject? {
         var t = reply.trim()
@@ -55,6 +55,29 @@ object ToolProtocol {
             out.add(step)
         }
         return out
+    }
+
+    /**
+     * Plan salvage: aik step ghalat/unknown ho to poora plan phenkne ke
+     * bajaye sahi steps chala lo. Pehle aisa hone par raw JSON hi jawab
+     * ban jata tha aur kaam ruk jata tha — user ko "trained nahi" lagta tha.
+     */
+    fun parsePlanSalvage(reply: String): List<JSONObject>? {
+        val obj = extractObject(reply) ?: return null
+        val arr = obj.optJSONArray("plan") ?: return null
+        val out = mutableListOf<JSONObject>()
+        for (i in 0 until minOf(arr.length(), 10)) {
+            val step = arr.optJSONObject(i) ?: continue
+            val tool = step.optString("tool")
+            if (tool.isNotBlank() && tool in KNOWN) out.add(step)
+        }
+        return if (out.isEmpty()) null else out
+    }
+
+    /** Jawab tool-JSON jaisa lagta hai lekin parse nahi hua? */
+    fun looksLikeToolJson(reply: String): Boolean {
+        val t = reply.trim()
+        return t.contains("\"tool\"") || t.contains("\"plan\"")
     }
 
     internal fun extractObject(reply: String): JSONObject? {

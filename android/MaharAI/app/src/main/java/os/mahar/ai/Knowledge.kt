@@ -21,6 +21,20 @@ object Knowledge {
             mem.take(40).forEach { sb.append("- ").append(it).append("\n") }
         }
         sb.append("\n").append(Playbooks.METHOD)
+        sb.append(Playbooks.UI_LITERACY)
+        // Self-learning: user ki sikhai baatein + pehle kamyab tareeqa
+        sb.append(Lessons.lessonsPrompt(ctx))
+        if (userText.isNotBlank()) sb.append(Lessons.similarPrompt(ctx, userText))
+        // Gallery "Mahar AI" folder ki halat (upload ke liye)
+        try { sb.append(GalleryFolder.promptContext(ctx)) } catch (e: Exception) { }
+        // Accessibility ki asal halat — andaza nahi
+        if (!MaharAccessibilityService.isOn()) {
+            sb.append("NOTE: App Control (Accessibility) abhi ON NAHI hai. " +
+                "App khol sakte ho lekin screen parh/daba nahi sakte. Aisa kaam " +
+                "aye to app khol kar user ko saaf batao: Settings > Accessibility " +
+                "> Downloaded apps > Mahar AI — App Control ON karo, phir hukum " +
+                "dobara do. Jhoot-moot ka \"ho gaya\" kabhi mat kaho.\n")
+        }
         sb.append("\nUPLOAD DEFAULTS (Settings se): visibility=")
             .append(Prefs.defaultVisibility(ctx))
             .append(", made-for-kids=")
@@ -86,6 +100,8 @@ Aik tool bhi bhej sakte ho:
 {"tool":"scroll","direction":"down"}
 {"tool":"press","key":"back"}   (back / home / recents)
 {"tool":"remember","fact":"user ke baare me yaad rakhne wali baat"}
+{"tool":"share_latest_video","target":"YouTube"}   (gallery "Mahar AI" folder ki sab se nayi video seedha us app me — upload ka sab se tez rasta)
+{"tool":"open_app","name":"YouTube","action":"search","query":"..."}   (action: search / upload / chat — deep link se seedha wahi screen)
 Tool ka result tumhein "TOOL RESULT:" se milega. Jab kaam mukammal ho jaye ya tool ki zaroorat na ho, aam jawab do (JSON nahi).
 
 MEMORY:

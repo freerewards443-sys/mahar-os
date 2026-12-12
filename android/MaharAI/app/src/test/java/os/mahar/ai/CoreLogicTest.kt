@@ -126,4 +126,64 @@ class CoreLogicTest {
         assertTrue(Voice.isMicOffCommand("khamosh ho jao"))
         assertFalse(Voice.isMicOffCommand("WhatsApp kholo"))
     }
+
+    @Test fun fuzzyAppNames() {
+        val apps = listOf("YouTube" to "com.google.android.youtube",
+            "WhatsApp" to "com.whatsapp", "Facebook" to "com.facebook.katana",
+            "Gallery" to "com.gallery", "Daraz" to "com.daraz.android")
+        assertEquals("YouTube", AppMastery.bestMatch("yutub", apps)?.first)
+        assertEquals("WhatsApp", AppMastery.bestMatch("watsap", apps)?.first)
+        assertEquals("Facebook", AppMastery.bestMatch("fesbuk", apps)?.first)
+        assertEquals("YouTube", AppMastery.bestMatch("YouTube", apps)?.first)
+        assertNull(AppMastery.bestMatch("xyzabc", apps))
+        assertEquals("com.google.android.youtube",
+            AppMastery.knownPackage("yutub"))
+    }
+
+    @Test fun voiceErrorClassifyAndBackoff() {
+        assertEquals(Voice.ErrorKind.RETRY_FAST,
+            Voice.classifyError(android.speech.SpeechRecognizer.ERROR_NO_MATCH))
+        assertEquals(Voice.ErrorKind.RETRY_BACKOFF,
+            Voice.classifyError(
+                android.speech.SpeechRecognizer.ERROR_RECOGNIZER_BUSY))
+        assertEquals(Voice.ErrorKind.FATAL,
+            Voice.classifyError(
+                android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS))
+        assertTrue(Voice.retryDelayMs(Voice.ErrorKind.RETRY_FAST, 1) in 1..2000)
+        assertTrue(Voice.retryDelayMs(Voice.ErrorKind.RETRY_BACKOFF, 3) >
+            Voice.retryDelayMs(Voice.ErrorKind.RETRY_BACKOFF, 0))
+        assertEquals(-1L, Voice.retryDelayMs(Voice.ErrorKind.FATAL, 0))
+    }
+
+    @Test fun lessonsKeyAndCorrection() {
+        // Wahi hukum, alag alfaaz — key aik jaisi
+        assertEquals(Lessons.taskKey("YouTube par video upload karo"),
+            Lessons.taskKey("bhai yutub pe video upload kar do"))
+        assertNotNull(Lessons.parseCorrection("nahi, pehle + dabao"))
+        assertNotNull(Lessons.parseCorrection("yaad rakho ke title Urdu me likho"))
+        assertNull(Lessons.parseCorrection("aaj mausam kaisa hai"))
+    }
+
+    @Test fun offlineCommands() {
+        assertTrue(Offline.parse("torch jalao") is Offline.Cmd.TorchOn)
+        assertTrue(Offline.parse("torch band karo") is Offline.Cmd.TorchOff)
+        assertTrue(Offline.parse("awaz barhao") is Offline.Cmd.VolumeUp)
+        assertTrue(Offline.parse("battery kitni hai") is Offline.Cmd.Battery)
+        assertTrue(Offline.parse("joke sunao") is Offline.Cmd.Joke)
+        assertTrue(Offline.parse("game khelo") is Offline.Cmd.Games)
+        assertNull(Offline.parse("YouTube par video upload karo"))
+    }
+
+    @Test fun planSalvageAndJsonDetect() {
+        val salvaged = ToolProtocol.parsePlanSalvage(
+            "{\"plan\":[{\"tool\":\"open_app\",\"name\":\"YouTube\"}" +
+            ",{\"tool\":\"unknown_tool\"},{\"tool\":\"screen_read\"}]}")
+        assertNotNull(salvaged); assertEquals(2, salvaged!!.size)
+        assertNull(ToolProtocol.parsePlanSalvage(
+            "{\"plan\":[{\"tool\":\"unknown_tool\"}]}"))
+        assertTrue(ToolProtocol.looksLikeToolJson("{\"tool\":\"tap\"}"))
+        assertFalse(ToolProtocol.looksLikeToolJson("Theek hai bhai"))
+        assertNotNull(ToolProtocol.parse(
+            "{\"tool\":\"share_latest_video\",\"target\":\"YouTube\"}"))
+    }
 }

@@ -16,12 +16,29 @@ KHUD-MUKHTARI (AUTONOMY) — SAB SE BARA USOOL:
 - Kaam ke darmiyan sirf progress batao, aakhir me result: kya kiya, kahan, link/title agar mila.
 """
 
+
+    const val UI_LITERACY = """
+UI PEHCHAN (har app me yahi usool):
+- "+" wala gol button = naya banana/upload/post (Create). Neeche beech me hota hai (YouTube, Instagram, TikTok).
+- "⋮" (teen nuqte upar dayein) = zyada options wala menu. Setting/share/delete aksar yahan hota hai.
+- "🔍" ya search bar = dhoondna. Pehle search, phir result tap.
+- Share icon (teer/teen nuqte jude hue) = dusri app me bhejna. Video upload ka tez rasta aksar yahi hai.
+- Aage barhne wale alfaaz: Next, Done, Upload, Post, Share, Publish, Continue, Save, OK, Allow, "Agla", "Ho gaya", "Upload karein".
+- Rukne wale alfaaz: Cancel, Not now, Skip, Deny, "Abhi nahi", "Chhodo" — popup aye to pehle parho: permission maang raha hai to Allow (sirf jab kaam ke liye zaroori ho), ishtehaar/survey ho to Skip/Not now/X.
+- Loading ghum raha ho to ruk kar screen_read dobara karo — jaldi me dobara tap mat karo, warna double upload/post ho sakta hai.
+- Login/sign-in screen aye to WAHIN RUK JAO: password user khud likhega. User ko batao ke login kar ke "ho gaya" kahe, phir kaam wahi se aage barhao.
+- OTP/PIN/CAPTCHA aye to ruk jao, user khud karega.
+- Label na mile: 1) scroll kar ke dekho 2) ⋮ menu kholo 3) search me likho 4) qareebi matlab wala label chuno (Post=Share=Publish) 5) share-sheet wala dusra rasta. Har recovery ke baad screen_read se verify karo.
+- Galti se ghalat screen khul jaye to press back, phir sahi rasta — ghabrana nahi, kaam wahi se jaari rakho.
+- App kholne ke liye open_app me naam jaisa user ne kaha waisa hi do ("yutub", "watsap" bhi chalega — app khud pehchan leti hai). Deep link mile to seedha wahi screen khulti hai (YouTube search/upload, WhatsApp chat, Play Store search, Settings).
+"""
+
     private val YOUTUBE = """
 PLAYBOOK: YOUTUBE
 Video upload (lambi video):
 1. open_app "YouTube" — khud kholo, user se kabhi mat kaho.
 2. Neeche beech me "+" (Create) dabao. Menu aye to "Upload a video" chuno ("Video upload karein" bhi ho sakta hai).
-3. Gallery khulegi: user ne jo video kahi wo chuno; naam na diya ho aur aik dafa poochh kar jawab mil gaya ho to wahi. Video par tap karo. Trim screen aye to "Next" dabao.
+3. SAB SE TEZ RASTA: share_latest_video tool (target "YouTube") — gallery ke "Mahar AI" folder ki sab se nayi video seedha YouTube upload screen par chali jati hai, gallery me dhoondna nahi parta. Folder me video ho to yahi use karo. Folder khaali ho to gallery khulegi: user ne jo video kahi wo chuno. Trim screen aye to "Next" dabao.
 4. Title khud likho, poori SEO ke saath (Muse ki tarah, video ke asal mauzu se matched): hook + main keyword pehle hisse me, 60-70 harf, jhootay clickbait bilkul nahi — jo video me hai wahi title me. Description khud: pehli 2 lines me main keywords ke saath mauzu saaf, phir tafseel, aakhir me 3-5 hashtags (#topic #niche). Tags ka khana mile to 10-15 tags: main keyword, us ki shaklein, Roman Urdu + English dono. Category mauzu ke mutabiq chuno (Gaming/Education/Entertainment waghera). AI-generated content ka disclosure poochhe to sach batao (AI se bani ho to Yes). Thumbnail ka option aye to pehla/acha frame chuno, warna chhod do.
    Mauzu kahan se mile: user ke alfaaz + video ka file naam. Mauzu waqai pata na chale to usi AIK bandhe hue sawal me poochho: "kaunsi video, aur kis topic par hai?" — us ke baad kabhi nahi.
 5. Audience: "No, it's not made for kids" chuno (jab tak user ne kids na kaha ho). "Next" dabao.
@@ -84,13 +101,21 @@ App info/permissions: Settings → Apps → app ka naam → Permissions. Accessi
 """
 
     private val ALL = listOf(
-        listOf("youtube", "shorts", "video upload", "upload karo", "upload kar") to YOUTUBE,
-        listOf("whatsapp", "message bhejo", "msg bhejo") to WHATSAPP,
-        listOf("facebook", "instagram", "tiktok", "reel", "page par post") to SOCIAL,
-        listOf("daraz", "order karo", "khareed", "shopping", "cart") to DARAZ,
-        listOf("gmail", "email") to GMAIL,
-        listOf("gallery", "files", "download", "share karo", "chrome") to BROWSER_FILES,
-        listOf("wifi", "wi-fi", "brightness", "settings", "permission", "accessibility") to SETTINGS
+        listOf("youtube", "yutub", "youtub", "shorts", "video upload",
+            "upload karo", "upload kar", "video dalo", "video lagao",
+            "video daal", "channel par") to YOUTUBE,
+        listOf("whatsapp", "watsap", "whatsap", "message bhejo", "msg bhejo",
+            "message kar", "chat karo") to WHATSAPP,
+        listOf("facebook", "fesbuk", "facebuk", "instagram", "insta",
+            "tiktok", "tik tok", "reel", "page par post", "post karo",
+            "post lagao") to SOCIAL,
+        listOf("daraz", "daraj", "order karo", "khareed", "shopping",
+            "cart", "mangwao") to DARAZ,
+        listOf("gmail", "gimail", "email", "mail bhejo", "mail check") to GMAIL,
+        listOf("gallery", "galri", "files", "download", "share karo",
+            "chrome", "browser", "mahar ai folder", "folder me") to BROWSER_FILES,
+        listOf("wifi", "wi-fi", "brightness", "settings", "setting",
+            "permission", "accessibility", "torch", "volume", "awaz") to SETTINGS
     )
 
     /** User ke hukum se mutaliqa playbook(s) — zyada se zyada 2, taake prompt halka rahe. */

@@ -16,6 +16,10 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
@@ -369,11 +373,15 @@ class OverlayService : Service() {
 
     private fun startListeningLoop() {
         if (!Prefs.micEnabled(this) || listening) return
-        if (!Perms.micOn(this)) return
+        if (!Perms.micOn(this)) {
+            setStatus("Microphone permission nahi hai — Mahar AI khol kar Settings se on karo.")
+            return
+        }
         promoteMicForeground()
         listening = true
         setStatus("Sun raha hoon 🎙️ bolo…")
         startPulse()
+        beepCue()
         cancelListen = Voice.listenOnce(this,
             onState = { state ->
                 if (state == "listening") return@listenOnce
@@ -381,15 +389,18 @@ class OverlayService : Service() {
                 stopPulse()
                 if (state == "cancelled" || !Prefs.micEnabled(this)) return@listenOnce
                 if (state.startsWith("error:")) {
-                    val msg = state.removePrefix("error:").trim()
+                    // error:<KIND>:<msg> — kind ke hisaab se dobara suno
+                    val parts = state.removePrefix("error:").split(":", limit = 2)
+                    val kind = try {
+                        Voice.ErrorKind.valueOf(parts[0])
+                    } catch (e: Exception) { Voice.ErrorKind.RETRY_FAST }
+                    val msg = parts.getOrNull(1) ?: "Nahi suna — dobara bolo 🎙️"
                     silentStreak++
-                    if (msg.contains("internet") || msg.contains("permission") ||
-                        msg.contains("available nahi")) {
+                    val delay = Voice.retryDelayMs(kind, silentStreak)
+                    if (delay < 0) {
                         setStatus(msg)
                     } else {
-                        // Khamoshi par dobara suno, lekin battery ke liye waqfa barhao
-                        setStatus("Sun raha hoon 🎙️")
-                        val delay = if (silentStreak > 6) 6000L else 900L
+                        setStatus(msg)
                         main.postDelayed({ startListeningLoop() }, delay)
                     }
                 }
@@ -415,7 +426,29 @@ class OverlayService : Service() {
                     startActivity(i)
                 }
                 waitIdleThenListen()
+            },
+            onPartial = { partial ->
+                // Jo sunai de raha hai wo pill me live dikhao
+                setStatus("🎙️ $partial…")
             })
+    }
+
+    /** Sunna shuru hone par halki beep + vibration — pata chale mic khula hai. */
+    private fun beepCue() {
+        try {
+            val tone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 35)
+            tone.startTone(ToneGenerator.TONE_PROP_BEEP, 90)
+            main.postDelayed({ try { tone.release() } catch (e: Exception) { } }, 250)
+        } catch (e: Exception) { }
+        try {
+            val vib = getSystemService(VIBRATOR_SERVICE) as? Vibrator
+            if (Build.VERSION.SDK_INT >= 26) {
+                vib?.vibrate(VibrationEffect.createOneShot(35,
+                    VibrationEffect.DEFAULT_AMPLITUDE))
+            } else {
+                @Suppress("DEPRECATION") vib?.vibrate(35)
+            }
+        } catch (e: Exception) { }
     }
 
     private fun waitIdleThenListen() {

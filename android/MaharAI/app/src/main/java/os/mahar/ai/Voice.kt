@@ -6,6 +6,10 @@ import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.os.Build
 import android.speech.tts.TextToSpeech
 import java.util.Locale
 
@@ -76,8 +80,49 @@ object Voice {
             "sunna band", "band karo mic").any { t.contains(it) }
     }
 
+
+    enum class ErrorKind { RETRY_FAST, RETRY_BACKOFF, FATAL }
+
+    /**
+     * Voice error ki qisam: khamoshi/no-match par foran dobara suno,
+     * busy/client par thoda ruk kar, permission/internet par ruk jao.
+     * Pehle har error par loop ruk jata tha — is liye bubble kabhi
+     * sunta tha kabhi nahi. Pure logic, unit test hoti hai.
+     */
+    fun classifyError(error: Int): ErrorKind = when (error) {
+        SpeechRecognizer.ERROR_NO_MATCH,
+        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> ErrorKind.RETRY_FAST
+        SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
+        SpeechRecognizer.ERROR_CLIENT,
+        SpeechRecognizer.ERROR_AUDIO -> ErrorKind.RETRY_BACKOFF
+        else -> ErrorKind.FATAL
+    }
+
+    /** Dobara sunne se pehle kitna rukna hai (ms). */
+    fun retryDelayMs(kind: ErrorKind, streak: Int): Long = when (kind) {
+        ErrorKind.RETRY_FAST -> if (streak > 8) 5000L else 700L
+        ErrorKind.RETRY_BACKOFF -> minOf(6000L, 1200L * (streak + 1))
+        ErrorKind.FATAL -> -1L
+    }
+
+    fun errorMessage(error: Int): String = when (error) {
+        SpeechRecognizer.ERROR_NO_MATCH,
+        SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
+            "Nahi suna — dobara bolo 🎙️"
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
+            "Microphone ki permission nahi hai. Settings se on karo."
+        SpeechRecognizer.ERROR_NETWORK,
+        SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
+            "Voice ke liye internet chahiye."
+        SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
+        SpeechRecognizer.ERROR_CLIENT ->
+            "Voice busy hai — aik lamha ruk kar phir sunoon ga."
+        else -> "Voice mein masla aya ($error). Dobara try karo."
+    }
+
     fun listenOnce(ctx: Context, onState: (String) -> Unit,
-                   onResult: (String) -> Unit): () -> Unit {
+                   onResult: (String) -> Unit,
+                   onPartial: (String) -> Unit = {}): () -> Unit {
         if (!SpeechRecognizer.isRecognitionAvailable(ctx)) {
             onState("error: Is phone par voice recognition available nahi hai.")
             return {}
@@ -102,17 +147,8 @@ object Voice {
             override fun onBufferReceived(buffer: ByteArray?) { }
             override fun onEndOfSpeech() { }
             override fun onError(error: Int) {
-                val msg = when (error) {
-                    SpeechRecognizer.ERROR_NO_MATCH,
-                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
-                        "error: Kuch suna nahi. Bubble dabao aur phir bolo."
-                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
-                        "error: Microphone ki permission nahi hai. Settings se on karo."
-                    SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
-                        "error: Voice ke liye internet chahiye."
-                    else -> "error: Voice mein masla aya ($error). Dobara try karo."
-                }
-                finish(msg, null)
+                val kind = classifyError(error)
+                finish("error:" + kind.name + ":" + errorMessage(error), null)
             }
             override fun onResults(results: Bundle?) {
                 val list = results?.getStringArrayList(
@@ -121,7 +157,12 @@ object Voice {
                 if (text.isEmpty()) finish("error: Kuch suna nahi. Phir bolo.", null)
                 else finish("done", text)
             }
-            override fun onPartialResults(partialResults: Bundle?) { }
+            override fun onPartialResults(partialResults: Bundle?) {
+                val list = partialResults?.getStringArrayList(
+                    SpeechRecognizer.RESULTS_RECOGNITION)
+                val text = list?.firstOrNull()?.trim().orEmpty()
+                if (text.isNotEmpty()) onPartial(text)
+            }
             override fun onEvent(eventType: Int, params: Bundle?) { }
         })
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -129,9 +170,16 @@ object Voice {
                 RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ur-PK")
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ur-PK")
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+            putExtra(RecognizerIntent.EXTRA_ADDITIONAL_LANGUAGES,
+                arrayOf("en-US"))
+            // Jaldi cut na ho: bolne ke darmiyan khamoshi par thoda sabar
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1400L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1200L)
         }
+        requestAudioFocus(ctx)
         try {
             recognizer.startListening(intent)
         } catch (e: Exception) {
@@ -145,5 +193,26 @@ object Voice {
                 onState("cancelled")
             }
         }
+    }
+
+    /** Dusri app ki awaz ke upar mic saaf sune — audio focus maango. */
+    private fun requestAudioFocus(ctx: Context) {
+        try {
+            val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            if (Build.VERSION.SDK_INT >= 26) {
+                val req = AudioFocusRequest.Builder(
+                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                    .setAudioAttributes(AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build())
+                    .build()
+                am.requestAudioFocus(req)
+            } else {
+                @Suppress("DEPRECATION")
+                am.requestAudioFocus(null, AudioManager.STREAM_MUSIC,
+                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            }
+        } catch (e: Exception) { }
     }
 }

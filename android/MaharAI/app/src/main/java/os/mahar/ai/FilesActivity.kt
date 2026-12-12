@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.ImageView
 import android.widget.Toast
 import java.io.File
 import java.text.SimpleDateFormat
@@ -87,6 +88,7 @@ class FilesActivity : Activity() {
 
     private fun renderList() {
         listBox.removeAllViews()
+        renderGalleryFolder()
         val files = FileBridge.listFiles(this)
         if (files.isEmpty()) {
             val empty = Ui.text(this,
@@ -120,6 +122,117 @@ class FilesActivity : Activity() {
             rlp.bottomMargin = Ui.dp(this, 10)
             listBox.addView(row, rlp)
         }
+    }
+
+    /** Gallery ka "Mahar AI" folder — upload wali videos yahan se uthti hain. */
+    private fun renderGalleryFolder() {
+        val title = Ui.text(this, "🎬 Gallery folder: Mahar AI", 17f, p.text,
+            bold = true)
+        listBox.addView(title)
+        listBox.addView(Ui.space(this, 6))
+        val info = Ui.text(this,
+            "Apni video gallery ke \"Mahar AI\" folder (Movies/Mahar AI) me " +
+            "daalo — main wahan se utha kar YouTube waghera par upload kar " +
+            "doon ga. \"YouTube par video upload karo\" kaho ge to sab se " +
+            "nayi video khud uthaoon ga, poochhoon ga nahi.",
+            13f, p.muted)
+        info.background = Ui.rounded(p.surface, 16f, this, p.border, 1)
+        info.setPadding(Ui.dp(this, 14), Ui.dp(this, 12),
+            Ui.dp(this, 14), Ui.dp(this, 12))
+        listBox.addView(info)
+        listBox.addView(Ui.space(this, 10))
+
+        val createBtn = Ui.ghostButton(this, p, "📂 Mahar AI folder banao / check karo")
+        createBtn.setOnClickListener {
+            val ok = GalleryFolder.ensureFolder(this)
+            Toast.makeText(this,
+                if (ok) "Folder tayyar hai — gallery me \"Mahar AI\" album dekho."
+                else "Folder nahi ban saka. Dobara try karo.",
+                Toast.LENGTH_LONG).show()
+            renderList()
+        }
+        listBox.addView(createBtn, Ui.lp())
+        listBox.addView(Ui.space(this, 10))
+
+        if (!GalleryFolder.hasPermission(this)) {
+            val permBtn = Ui.ghostButton(this, p,
+                "🔐 Video parhne ki permission do")
+            permBtn.setOnClickListener {
+                val perm = GalleryFolder.neededPermission()
+                if (perm != null) requestPermissions(arrayOf(perm), 77)
+            }
+            listBox.addView(permBtn, Ui.lp())
+            listBox.addView(Ui.space(this, 6))
+            listBox.addView(Ui.text(this,
+                "Ye permission sirf is liye hai taake main \"Mahar AI\" folder " +
+                "ki videos dekh kar upload kar sakoon. Is ke baghair folder " +
+                "ki videos nazar nahi ayengi.",
+                12f, p.muted))
+            listBox.addView(Ui.space(this, 14))
+            return
+        }
+
+        val videos = GalleryFolder.listVideos(this)
+        if (videos.isEmpty()) {
+            listBox.addView(Ui.text(this,
+                "Folder khaali hai. Gallery/Files se apni video " +
+                "Movies/Mahar AI folder me move/copy kar do.",
+                14f, p.muted))
+        } else {
+            val dateFmt = SimpleDateFormat("d MMM, h:mm a", Locale.ENGLISH)
+            for (video in videos) {
+                val row = Ui.row(this)
+                row.background = Ui.rounded(p.surface, 16f, this, p.border, 1)
+                row.setPadding(Ui.dp(this, 12), Ui.dp(this, 10),
+                    Ui.dp(this, 14), Ui.dp(this, 10))
+                val thumb = ImageView(this)
+                thumb.scaleType = ImageView.ScaleType.CENTER_CROP
+                try {
+                    if (android.os.Build.VERSION.SDK_INT >= 29) {
+                        val bmp = contentResolver.loadThumbnail(video.uri,
+                            android.util.Size(160, 120), null)
+                        thumb.setImageBitmap(bmp)
+                    }
+                } catch (e: Exception) { }
+                row.addView(thumb, LinearLayout.LayoutParams(
+                    Ui.dp(this, 72), Ui.dp(this, 54)))
+                val col = Ui.col(this)
+                val name = Ui.text(this, video.name, 15f, p.text, bold = true)
+                name.maxLines = 2
+                col.addView(name)
+                val dur = if (video.durationMs > 0)
+                    " • " + (video.durationMs / 1000) + " sec" else ""
+                col.addView(Ui.text(this,
+                    sizeLabel(video.size) + dur + " • " +
+                        dateFmt.format(java.util.Date(video.dateAdded * 1000)),
+                    12f, p.muted))
+                val clp = Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                clp.leftMargin = Ui.dp(this, 12)
+                row.addView(col, clp)
+                row.setOnClickListener {
+                    val share = Intent(Intent.ACTION_SEND).apply {
+                        type = "video/*"
+                        putExtra(Intent.EXTRA_STREAM, video.uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    startActivity(Intent.createChooser(share,
+                        "Video kis app me bhejoon?"))
+                }
+                val rlp = Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT)
+                rlp.bottomMargin = Ui.dp(this, 10)
+                listBox.addView(row, rlp)
+            }
+        }
+        listBox.addView(Ui.space(this, 8))
+        listBox.addView(Ui.text(this, "📁 Files inbox", 17f, p.text, bold = true))
+        listBox.addView(Ui.space(this, 10))
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int,
+        permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 77) renderList()
     }
 
     private fun showFileMenu(file: File) {

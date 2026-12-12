@@ -59,6 +59,7 @@ class SettingsActivity : Activity() {
         themeSection()
         voiceSection()
         memorySection()
+        lessonsSection()
         chatsSection()
         permissionsSection()
         allowlistSection()
@@ -287,6 +288,9 @@ class SettingsActivity : Activity() {
             "Floating bubble ke corner par 🎙️ badge dabao to mic ON hota hai " +
             "(sun raha hoon), phir dabao to OFF — phir main bilkul nahi sunta. " +
             "\"Khamosh ho jao\" kehne se bhi band ho jata hai. " +
+            "Bubble kabhi na sune to phone ki battery setting me Mahar AI ko " +
+            "\"Unrestricted\" kar do — kuch phones background mic band kar " +
+            "dete hain. " +
             "Wake word (bina dabaye jagna) abhi nahi hai — battery aur privacy ki " +
             "wajah se baad me ayega, abhi badge dabana hai.", 13f, p.muted))
         root.addView(card)
@@ -320,6 +324,62 @@ class SettingsActivity : Activity() {
             startActivity(Intent(this, MemoryActivity::class.java))
         }
         card.addView(btn, Ui.lp())
+        root.addView(card)
+    }
+
+    // ---------- Seekhi hui baatein (self-learning) ----------
+    private fun lessonsSection() {
+        sectionTitle("🎓 Seekhi hui baatein")
+        val card = Ui.card(this, p)
+        card.addView(Ui.text(this,
+            "Jo kaam aik dafa kamyab ho jaye, us ka tareeqa main yaad kar " +
+            "leta hoon — agli dafa wahi hukum do ge to seedha wahi tareeqa " +
+            "chalega. Tum correction do (\"nahi, pehle X dabao\") to wo " +
+            "bhi seekh leta hoon. Ye sab sirf is phone par rehta hai.",
+            13f, p.muted))
+        val learned = Lessons.learned(this)
+        val lessons = Lessons.lessons(this)
+        if (learned.isEmpty() && lessons.isEmpty()) {
+            card.addView(Ui.space(this, 10))
+            card.addView(Ui.text(this, "Abhi kuch nahi seekha. Koi kaam karwao, " +
+                "phir yahan nazar ayega.", 14f, p.muted))
+        }
+        for (l in learned) {
+            card.addView(Ui.space(this, 12))
+            val row = Ui.row(this)
+            row.addView(Ui.text(this, "✅ " + l.command, 14f, p.text),
+                Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            val del = Ui.text(this, "🗑", 16f, p.danger)
+            del.setPadding(Ui.dp(this, 10), 0, 0, 0)
+            del.setOnClickListener {
+                Lessons.deleteLearned(this, l.key)
+                Toast.makeText(this, "Seekha tareeqa delete ho gaya.",
+                    Toast.LENGTH_SHORT).show()
+                recreate()
+            }
+            row.addView(del)
+            card.addView(row)
+        }
+        for (lesson in lessons) {
+            card.addView(Ui.space(this, 12))
+            val row = Ui.row(this)
+            row.addView(Ui.text(this, "🧠 " + lesson, 14f, p.text),
+                Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            val del = Ui.text(this, "🗑", 16f, p.danger)
+            del.setPadding(Ui.dp(this, 10), 0, 0, 0)
+            del.setOnClickListener {
+                Lessons.deleteLesson(this, lesson)
+                Toast.makeText(this, "Lesson delete ho gaya.",
+                    Toast.LENGTH_SHORT).show()
+                recreate()
+            }
+            row.addView(del)
+            card.addView(row)
+        }
+        card.addView(Ui.space(this, 14))
+        val games = Ui.ghostButton(this, p, "🎮 Offline games khelo")
+        games.setOnClickListener { Offline.openGames(this) }
+        card.addView(games, Ui.lp())
         root.addView(card)
     }
 
