@@ -120,7 +120,8 @@ object Ui {
         b.text = label; b.isAllCaps = false; b.textSize = 16f
         b.setTextColor(p.onAccent)
         b.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        b.background = rounded(p.accent, 16f, ctx)
+        b.background = gradient(16f, ctx)
+        pressAnim(b)
         b.stateListAnimator = null
         b.setPadding(dp(ctx, 20), dp(ctx, 12), dp(ctx, 20), dp(ctx, 12))
         return b
@@ -141,15 +142,33 @@ object Ui {
         t.background = rounded(p.surface, 20f, ctx, p.border, 1)
         t.setPadding(dp(ctx, 14), dp(ctx, 8), dp(ctx, 14), dp(ctx, 8))
         t.isClickable = true; t.isFocusable = true
+        pressAnim(t)
         return t
     }
 
     fun card(ctx: Context, p: Palette): LinearLayout {
         val l = LinearLayout(ctx)
         l.orientation = LinearLayout.VERTICAL
-        l.background = rounded(p.surface, 18f, ctx, p.border, 1)
+        l.background = rounded(p.surface, 20f, ctx, p.border, 1)
+        l.elevation = dp(ctx, 2).toFloat()
         l.setPadding(dp(ctx, 16), dp(ctx, 16), dp(ctx, 16), dp(ctx, 16))
         return l
+    }
+
+    /** Press par halka sa dabna — premium feel, function wahi. */
+    fun pressAnim(v: View) {
+        v.setOnTouchListener { view, ev ->
+            when (ev.action) {
+                android.view.MotionEvent.ACTION_DOWN ->
+                    view.animate().scaleX(0.96f).scaleY(0.96f)
+                        .setDuration(90).start()
+                android.view.MotionEvent.ACTION_UP,
+                android.view.MotionEvent.ACTION_CANCEL ->
+                    view.animate().scaleX(1f).scaleY(1f)
+                        .setDuration(140).start()
+            }
+            false
+        }
     }
 
     fun row(ctx: Context): LinearLayout {

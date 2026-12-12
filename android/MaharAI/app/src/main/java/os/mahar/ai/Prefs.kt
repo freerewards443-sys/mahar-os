@@ -151,6 +151,20 @@ object Prefs {
     fun setAccent(ctx: Context, v: Int) { sp(ctx).edit().putInt("accent", v).apply() }
     fun ttsOn(ctx: Context): Boolean = sp(ctx).getBoolean("tts", true)
     fun setTtsOn(ctx: Context, v: Boolean) { sp(ctx).edit().putBoolean("tts", v).apply() }
+    // Voice rule (v1.9): app ke andar jawab sirf TEXT (default OFF),
+    // dusri apps par bubble/popup me awaaz ON. Call Mode alag hai.
+    fun inAppVoice(ctx: Context): Boolean =
+        sp(ctx).getBoolean("voice_in_app", false)
+    fun setInAppVoice(ctx: Context, v: Boolean) {
+        sp(ctx).edit().putBoolean("voice_in_app", v).apply() }
+    fun popupVoice(ctx: Context): Boolean =
+        sp(ctx).getBoolean("voice_popup", true)
+    fun setPopupVoice(ctx: Context, v: Boolean) {
+        sp(ctx).edit().putBoolean("voice_popup", v).apply() }
+    /** Jawab bolna hai ya nahi — app foreground hai ya bubble? */
+    fun shouldSpeakReply(ctx: Context, appForeground: Boolean): Boolean =
+        ttsOn(ctx) && if (appForeground) inAppVoice(ctx)
+                       else popupVoice(ctx)
     fun ttsVoiceName(ctx: Context): String =
         sp(ctx).getString("tts_voice", "") ?: ""
     fun setTtsVoiceName(ctx: Context, v: String) {

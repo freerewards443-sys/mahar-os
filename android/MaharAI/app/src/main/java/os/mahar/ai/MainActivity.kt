@@ -123,6 +123,8 @@ class MainActivity : Activity() {
         super.onNewIntent(intent)
         setIntent(intent)
         intent?.getStringExtra("voice_cmd")?.let { sendMessage(it) }
+        if (intent?.getBooleanExtra("open_browser", false) == true)
+            showBrowserPanel(true)
         handleAttach(intent)
         handleIncomingIntent(intent)
         if (intent?.getBooleanExtra("show_bubble", false) == true) {
@@ -573,7 +575,15 @@ class MainActivity : Activity() {
         tabBtn = smallBtn("▣1") { showTabsMenu() }
         bar.addView(tabBtn)
         bar.addView(smallBtn("🖥") { toggleDesktopMode() })
-        bar.addView(smallBtn("💬") { showBrowserPanel(false) })
+        // ✕ hamesha nazar ane wala close — tap = chat par wapas
+        val closeX = smallBtn("✕") { showBrowserPanel(false) }
+        closeX.setTextColor(android.graphics.Color.WHITE)
+        closeX.textSize = 15f
+        closeX.background = Ui.circle(0xFFDC2626.toInt())
+        val cxLp = LinearLayout.LayoutParams(Ui.dp(this, 34), Ui.dp(this, 34))
+        cxLp.leftMargin = Ui.dp(this, 4); cxLp.rightMargin = Ui.dp(this, 2)
+        closeX.layoutParams = cxLp
+        bar.addView(closeX)
         panel.addView(bar)
         // Slim step strip: step + Pause/Stop/Takeover (tap se chhota/bada)
         val nav = Ui.row(this)
@@ -1270,7 +1280,8 @@ class MainActivity : Activity() {
                 cm.setPrimaryClip(ClipData.newPlainText("Mahar AI", text))
                 Toast.makeText(this, "Copy ho gaya", Toast.LENGTH_SHORT).show()
             })
-            actions.addView(actionBtn("🔊 Sunao") { Voice.speak(this, text) })
+            actions.addView(actionBtn("🔊 Sunao") {
+                Voice.speak(this, text, force = true) })
             actions.addView(actionBtn("↻ Dobara") {
                 if (lastUserText.isNotBlank() && !busy) sendMessage(lastUserText)
             })
@@ -1927,7 +1938,8 @@ class MainActivity : Activity() {
                 } else addStep("⚠️ Wahi masla hai — upar wala hal try karo.")
             }
             AgentState.updateStatus("Masla aya — chat mein tafseel hai")
-            if (!repeated && Prefs.ttsOn(this)) {
+            if (!repeated && Prefs.shouldSpeakReply(this,
+                    OverlayService.ownAppForeground())) {
                 Voice.speak(this, "Masla aya hai, tafseel screen par hai.")
             }
         } catch (e: Exception) {
@@ -1957,7 +1969,10 @@ class MainActivity : Activity() {
             typewriterBubble(answer)
         }
         AgentState.updateStatus("Ho gaya ✅ — mic dabao aur agla hukum do")
-        if (Prefs.ttsOn(this)) Voice.speak(this, answer)
+        // Voice rule: app andar text only, bubble par awaaz
+        if (Prefs.shouldSpeakReply(this,
+                OverlayService.ownAppForeground()))
+            Voice.speak(this, answer)
     }
 
     private fun typewriterBubble(fullText: String) {
@@ -2716,9 +2731,12 @@ class MainActivity : Activity() {
     override fun onBackPressed() {
         when {
             drawerOverlay != null -> closeDrawer()
-            browserFullscreen -> setBrowserFullscreen(false)
+            // Browser me Back: pehle page peeche, history khatam ho to
+            // browser band kar ke chat par wapas
             browserPanel.visibility == View.VISIBLE &&
                 ::web.isInitialized && web.canGoBack() -> web.goBack()
+            browserPanel.visibility == View.VISIBLE ->
+                showBrowserPanel(false)
             else -> super.onBackPressed()
         }
     }

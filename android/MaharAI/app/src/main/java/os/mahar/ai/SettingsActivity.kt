@@ -433,6 +433,16 @@ class SettingsActivity : Activity() {
         card.addView(switchRow("Jawab bol kar sunao (TTS)",
             "Chat me bhi jawab awaz me ayega. Bubble mode me hamesha bolta hai.",
             Prefs.ttsOn(this)) { Prefs.setTtsOn(this, it) })
+        card.addView(switchRow("📱 App ke andar awaaz",
+            "OFF (default): app ke andar jawab sirf text ayega, awaaz " +
+                "khud nahi chalegi. Kisi jawab par 🔊 Sunao dabao to " +
+                "sun sakte ho.",
+            Prefs.inAppVoice(this)) { Prefs.setInAppVoice(this, it) })
+        card.addView(switchRow("💬 Bubble/popup par awaaz",
+            "ON (default): dusri apps ke upar bubble se kaam ho to " +
+                "jawab bol kar sunaya jayega. Call Mode ki awaaz " +
+                "hamesha chalti hai.",
+            Prefs.popupVoice(this)) { Prefs.setPopupVoice(this, it) })
         card.addView(Ui.space(this, 14))
         card.addView(switchRow("Research mode default ON",
             "Har sawal se pehle online search + sources parh kar jawab.",

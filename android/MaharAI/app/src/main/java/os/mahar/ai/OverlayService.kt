@@ -26,7 +26,10 @@ import android.view.View
 import android.view.WindowManager
 import android.view.animation.Animation
 import android.view.HapticFeedbackConstants
+import android.widget.EditText
 import android.widget.FrameLayout
+import android.view.inputmethod.InputMethodManager
+import android.graphics.Rect
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
@@ -56,6 +59,13 @@ class OverlayService : Service() {
     private var ringAnimator: ObjectAnimator? = null
     private var statusView: TextView? = null
     private var pauseBtn: TextView? = null
+    private var barBody: LinearLayout? = null
+    private var typeRow: LinearLayout? = null
+    private var typeInput: EditText? = null
+    private var barExpanded = true
+    private var barBaseY = 0
+    @Volatile private var lastPartial = ""
+    @Volatile private var dispatchedPartial = 
     private var micBtn: TextView? = null // mascot ke corner par mic badge
     private var cancelListen: (() -> Unit)? = null
     @Volatile private var listening = false
@@ -245,62 +255,144 @@ class OverlayService : Service() {
             bubbleWin = bubbleFrame
         } catch (e: Exception) { bubbleWin = null }
 
-        // ---- Neeche slim dark status pill ----
-        val root = LinearLayout(ctx)
-        root.orientation = LinearLayout.HORIZONTAL
-        root.gravity = Gravity.CENTER_VERTICAL
+        // ---- BUBBLE BAR (v1.9 redesign): chhota slider button, tap se
+        // patti khulti/band hoti hai, drag se kahin bhi le jao, type
+        // field se app khole baghair hukum, keyboard ke upar rehti hai.
+        val container = LinearLayout(ctx)
+        container.orientation = LinearLayout.VERTICAL
+        container.gravity = Gravity.CENTER_HORIZONTAL
+
+        val slider = Ui.text(ctx, "━  Mahar AI  ━", 12f,
+            android.graphics.Color.WHITE, bold = true)
+        slider.gravity = Gravity.CENTER
+        slider.background = Ui.gradient(20f, ctx)
+        slider.elevation = Ui.dp(ctx, 8).toFloat()
+        slider.setPadding(Ui.dp(ctx, 18), Ui.dp(ctx, 6),
+            Ui.dp(ctx, 18), Ui.dp(ctx, 6))
+        container.addView(slider)
+
+        val body = LinearLayout(ctx)
+        body.orientation = LinearLayout.VERTICAL
         val bg = GradientDrawable()
         bg.shape = GradientDrawable.RECTANGLE
         bg.setColor(0xF01F2937.toInt())
         bg.cornerRadius = Ui.dp(ctx, 26).toFloat()
-        root.background = bg
-        root.setPadding(Ui.dp(ctx, 10), Ui.dp(ctx, 7), Ui.dp(ctx, 10), Ui.dp(ctx, 7))
-        root.elevation = Ui.dp(ctx, 8).toFloat()
+        bg.setStroke(Ui.dp(ctx, 1), 0xFF14B8A6.toInt())
+        body.background = bg
+        body.setPadding(Ui.dp(ctx, 12), Ui.dp(ctx, 10),
+            Ui.dp(ctx, 12), Ui.dp(ctx, 10))
+        body.elevation = Ui.dp(ctx, 10).toFloat()
+        val bodyLp = LinearLayout.LayoutParams(
+            Ui.dp(ctx, 340), LinearLayout.LayoutParams.WRAP_CONTENT)
+        bodyLp.topMargin = Ui.dp(ctx, 6)
+        body.layoutParams = bodyLp
+        barBody = body
 
+        val statusRow = LinearLayout(ctx)
+        statusRow.orientation = LinearLayout.HORIZONTAL
+        statusRow.gravity = Gravity.CENTER_VERTICAL
         val pillMascot = MascotView(ctx)
-        root.addView(pillMascot, LinearLayout.LayoutParams(Ui.dp(ctx, 34), Ui.dp(ctx, 34)))
-
+        statusRow.addView(pillMascot,
+            LinearLayout.LayoutParams(Ui.dp(ctx, 34), Ui.dp(ctx, 34)))
         statusView = Ui.text(ctx,
             AgentState.status.ifBlank {
-                if (Prefs.micEnabled(ctx)) "Mahar AI listening…"
-                else "Mic band hai — 🎙️ badge dabao"
-            },
-            14f, android.graphics.Color.WHITE)
+                if (Prefs.micEnabled(ctx)) "Sun raha hoon 🎙️"
+                else "Mic band hai — 🎙️ dabao ya type karo"
+            }, 14f, android.graphics.Color.WHITE)
         statusView!!.maxLines = 2
-        statusView!!.maxWidth = Ui.dp(ctx, 170)
-        val slp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        val slp = LinearLayout.LayoutParams(0,
+            LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         slp.leftMargin = Ui.dp(ctx, 8); slp.rightMargin = Ui.dp(ctx, 8)
-        root.addView(statusView, slp)
+        statusRow.addView(statusView, slp)
         statusView!!.setOnLongClickListener { expandApp(); true }
-
-        pauseBtn = pillButton(ctx, "⏸ Pause") {
+        pauseBtn = pillButton(ctx, "⏸") {
             AgentState.paused = !AgentState.paused
-            pauseBtn?.text = if (AgentState.paused) "▶ Chalao" else "⏸ Pause"
-            setStatus(if (AgentState.paused) "Ruka hua hai — ▶ dabao to aage barhoon"
+            pauseBtn?.text = if (AgentState.paused) "▶" else "⏸"
+            setStatus(if (AgentState.paused) "Ruka hua hai — ▶ dabao"
                       else "Phir se kaam shuru…")
         }
-        root.addView(pauseBtn)
-        val speakerBtn = pillButton(ctx,
-            if (Prefs.ttsOn(ctx)) "🔊" else "🔇") { }
-        speakerBtn.setOnClickListener {
-            val nowOn = !Prefs.ttsOn(ctx)
-            Prefs.setTtsOn(ctx, nowOn)
-            if (!nowOn) Voice.stopSpeaking()
-            speakerBtn.text = if (nowOn) "🔊" else "🔇"
-            setStatus(if (nowOn) "Speaker ON 🔊" else "Speaker OFF 🔇 — sirf text")
-            if (nowOn) Voice.speak(ctx, "Speaker on hai.")
-        }
-        speakerBtn.setOnLongClickListener {
-            Voice.speak(ctx, "Assalam-o-Alaikum, main Mahar AI hoon.")
-            true
-        }
-        root.addView(speakerBtn)
-        root.addView(pillButton(ctx, "⏹ Stop") {
-            AgentState.stopped = true
-            AgentState.paused = false
-            Voice.stopSpeaking()
-            setStatus("Kaam rok diya gaya.")
+        statusRow.addView(pauseBtn)
+        statusRow.addView(pillButton(ctx, "⏹") {
+            AgentState.stopped = true; AgentState.paused = false
+            Voice.stopSpeaking(); setStatus("Kaam rok diya gaya.")
         })
+        body.addView(statusRow)
+
+        // Function buttons — sab barabar size
+        val fnRow = LinearLayout(ctx)
+        fnRow.orientation = LinearLayout.HORIZONTAL
+        fnRow.setPadding(0, Ui.dp(ctx, 8), 0, 0)
+        fun fnBtn(label: String, action: () -> Unit): TextView {
+            val b = Ui.text(ctx, label, 18f,
+                android.graphics.Color.WHITE)
+            b.gravity = Gravity.CENTER
+            b.background = Ui.rounded(0xFF374151.toInt(), 16f, ctx)
+            b.setPadding(0, Ui.dp(ctx, 9), 0, Ui.dp(ctx, 9))
+            val lp = LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            lp.leftMargin = Ui.dp(ctx, 3); lp.rightMargin = Ui.dp(ctx, 3)
+            b.layoutParams = lp
+            Ui.pressAnim(b)
+            b.setOnClickListener { action() }
+            return b
+        }
+        fnRow.addView(fnBtn("🎙️") { toggleMic() })
+        fnRow.addView(fnBtn("⌨️") { toggleTypeRow() })
+        fnRow.addView(fnBtn("🌐") {
+            val i = Intent(ctx, MainActivity::class.java)
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            i.putExtra("open_browser", true)
+            startActivity(i)
+        })
+        fnRow.addView(fnBtn("📞") {
+            val i = Intent(ctx, CallModeActivity::class.java)
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(i)
+        })
+        fnRow.addView(fnBtn("⚙️") {
+            val i = Intent(ctx, SettingsActivity::class.java)
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(i)
+        })
+        fnRow.addView(fnBtn("✕") { setBarExpanded(false) })
+        body.addView(fnRow)
+
+        // Type row: app khole baghair hukum likho + bhejo
+        val tRow = LinearLayout(ctx)
+        tRow.orientation = LinearLayout.HORIZONTAL
+        tRow.gravity = Gravity.CENTER_VERTICAL
+        tRow.setPadding(0, Ui.dp(ctx, 8), 0, 0)
+        tRow.visibility = View.GONE
+        val input = EditText(ctx)
+        input.hint = "Hukum likho… maslan: YouTube kholo"
+        input.setHintTextColor(0xFF9CA3AF.toInt())
+        input.setTextColor(android.graphics.Color.WHITE)
+        input.textSize = 15f
+        input.maxLines = 1
+        input.background = Ui.rounded(0xFF111827.toInt(), 18f, ctx,
+            0xFF14B8A6.toInt(), 1)
+        input.setPadding(Ui.dp(ctx, 14), Ui.dp(ctx, 10),
+            Ui.dp(ctx, 14), Ui.dp(ctx, 10))
+        val iLp = LinearLayout.LayoutParams(0,
+            LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        input.layoutParams = iLp
+        typeInput = input
+        tRow.addView(input)
+        val send = Ui.text(ctx, "➤", 18f, android.graphics.Color.WHITE,
+            bold = true)
+        send.gravity = Gravity.CENTER
+        send.background = Ui.gradientCircle()
+        val sLp = LinearLayout.LayoutParams(Ui.dp(ctx, 44), Ui.dp(ctx, 44))
+        sLp.leftMargin = Ui.dp(ctx, 6)
+        send.layoutParams = sLp
+        Ui.pressAnim(send)
+        send.setOnClickListener { sendTyped() }
+        tRow.addView(send)
+        input.setOnEditorActionListener { _, _, _ -> sendTyped(); true }
+        typeRow = tRow
+        body.addView(tRow)
+        container.addView(body)
 
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -312,12 +404,145 @@ class OverlayService : Service() {
             PixelFormat.TRANSLUCENT)
         params.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
         params.y = Ui.dp(ctx, 22)
+        barBaseY = params.y
+        params.softInputMode =
+            WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+                WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN
+        // Slider: tap = kholo/band karo, drag = patti kahin bhi le jao
+        var sDownX = 0f; var sDownY = 0f; var sStartX = 0; var sStartY = 0
+        var sMoved = false
+        slider.setOnTouchListener { _, ev ->
+            when (ev.action) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    sDownX = ev.rawX; sDownY = ev.rawY
+                    sStartX = params.x; sStartY = params.y
+                    sMoved = false; true
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val dx = (ev.rawX - sDownX).toInt()
+                    val dy = (ev.rawY - sDownY).toInt()
+                    if (kotlin.math.abs(dx) > Ui.dp(ctx, 10) ||
+                        kotlin.math.abs(dy) > Ui.dp(ctx, 10)) sMoved = true
+                    if (sMoved) {
+                        params.x = sStartX + dx
+                        // BOTTOM gravity: upar drag = y barhao
+                        params.y = (sStartY - dy).coerceAtLeast(0)
+                        barBaseY = params.y
+                        try { wm?.updateViewLayout(container, params) }
+                        catch (e: Exception) { }
+                    }
+                    true
+                }
+                android.view.MotionEvent.ACTION_UP -> {
+                    if (!sMoved) setBarExpanded(!barExpanded)
+                    true
+                }
+                else -> false
+            }
+        }
+        // Keyboard height measure kar ke patti hamesha us ke upar rakho
+        container.viewTreeObserver.addOnGlobalLayoutListener {
+            try {
+                val rect = Rect()
+                container.getWindowVisibleDisplayFrame(rect)
+                val screenH = resources.displayMetrics.heightPixels
+                val imeH = screenH - rect.bottom
+                val targetY = if (imeH > Ui.dp(ctx, 120))
+                    barBaseY + imeH else barBaseY
+                if (params.y != targetY) {
+                    params.y = targetY
+                    wm?.updateViewLayout(container, params)
+                }
+            } catch (e: Exception) { }
+        }
         try {
-            wm?.addView(root, params)
-            bar = root
+            wm?.addView(container, params)
+            bar = container
             barParams = params
             schedulePillHide()
         } catch (e: Exception) { bar = null }
+    }
+
+    /** Patti kholo/band karo — slider hamesha rehta hai, chipki nahi. */
+    private fun setBarExpanded(open: Boolean) {
+        barExpanded = open
+        val body = barBody ?: return
+        if (open) {
+            body.visibility = View.VISIBLE
+            body.alpha = 0f; body.translationY = Ui.dp(this, 14).toFloat()
+            body.animate().alpha(1f).translationY(0f)
+                .setDuration(220).start()
+            try { bar?.visibility = View.VISIBLE } catch (e: Exception) { }
+        } else {
+            hideKeyboard()
+            body.animate().alpha(0f)
+                .translationY(Ui.dp(this, 14).toFloat())
+                .setDuration(180)
+                .withEndAction { body.visibility = View.GONE }.start()
+        }
+    }
+
+    private fun toggleTypeRow() {
+        val row = typeRow ?: return
+        val params = barParams ?: return
+        if (row.visibility == View.VISIBLE) {
+            row.visibility = View.GONE
+            hideKeyboard()
+            params.flags = params.flags or
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        } else {
+            setBarExpanded(true)
+            row.visibility = View.VISIBLE
+            // Type karne ke liye window focusable karo + keyboard kholo;
+            // patti keyboard ke upar global-layout listener rakhta hai
+            params.flags = params.flags and
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+            try { wm?.updateViewLayout(bar, params) } catch (e: Exception) { }
+            typeInput?.requestFocus()
+            main.postDelayed({
+                try {
+                    val imm = getSystemService(INPUT_METHOD_SERVICE)
+                        as InputMethodManager
+                    imm.showSoftInput(typeInput,
+                        InputMethodManager.SHOW_IMPLICIT)
+                } catch (e: Exception) { }
+            }, 150)
+        }
+        try { wm?.updateViewLayout(bar, params) } catch (e: Exception) { }
+    }
+
+    private fun hideKeyboard() {
+        try {
+            val imm = getSystemService(INPUT_METHOD_SERVICE)
+                as InputMethodManager
+            typeInput?.windowToken?.let {
+                imm.hideSoftInputFromWindow(it, 0)
+            }
+        } catch (e: Exception) { }
+    }
+
+    /** Type kiya hukum — mic se bilkul alag, app khole baghair chalta hai. */
+    private fun sendTyped() {
+        val text = typeInput?.text?.toString()?.trim().orEmpty()
+        if (text.isEmpty()) return
+        typeInput?.setText("")
+        hideKeyboard()
+        typeRow?.visibility = View.GONE
+        dispatchCommand(text)
+    }
+
+    /** Hukum chalao — mic ON/OFF se is ka koi taluq nahi. */
+    private fun dispatchCommand(text: String) {
+        setStatus("Samajh gaya ✓ kaam kar raha hoon: \"$text\"")
+        val handler = AgentState.voiceCommandHandler
+        if (handler != null) handler(text)
+        else {
+            val i = Intent(this, MainActivity::class.java)
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            i.putExtra("voice_cmd", text)
+            startActivity(i)
+        }
     }
 
     private fun pillButton(ctx: Context, label: String, onClick: () -> Unit): TextView {
@@ -355,10 +580,20 @@ class OverlayService : Service() {
             setStatus("Sun raha hoon 🎙️")
             startListeningLoop()
         } else {
+            // Mic OFF sirf sunna band karta hai — suna hua hukum
+            // KABHI cancel nahi hota, wo chalta rahega.
+            val heard = lastPartial.trim()
             cancelListen?.invoke(); cancelListen = null
             listening = false
             stopPulse()
-            setStatus("Mic band hai 🔇 — badge dabao to phir sunoon ga")
+            lastPartial = ""
+            if (heard.length >= 3 && heard != dispatchedPartial &&
+                !Voice.isStopCommand(heard)) {
+                dispatchedPartial = heard
+                dispatchCommand(heard)
+            } else {
+                setStatus("Mic band hai 🔇 — badge dabao to phir sunoon ga")
+            }
         }
     }
 
@@ -421,6 +656,8 @@ class OverlayService : Service() {
                     val delay = Voice.retryDelayMs(kind, silentStreak)
                     if (delay < 0) {
                         setStatus(msg)
+                        if (Prefs.popupVoice(this))
+                            Voice.speak(this, msg)
                     } else {
                         setStatus(msg)
                         main.postDelayed({ startListeningLoop() }, delay)
@@ -451,17 +688,9 @@ class OverlayService : Service() {
                     setStatus("Mic band hai 🔇 — badge dabao to phir sunoon ga")
                     return@listenOnce
                 }
-                setStatus("Tum ne kaha: \"$text\"")
-                val handler = AgentState.voiceCommandHandler
-                if (handler != null) {
-                    handler(text)
-                } else {
-                    val i = Intent(this, MainActivity::class.java)
-                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    i.putExtra("voice_cmd", text)
-                    startActivity(i)
-                }
+                lastPartial = ""
+                dispatchedPartial = text
+                dispatchCommand(text)
                 waitIdleThenListen()
             },
             onPartial = { partial ->
@@ -473,7 +702,8 @@ class OverlayService : Service() {
                     Voice.stopSpeaking()
                     setStatus("Ruk gaya 🤐 — bolo…")
                 } else {
-                    setStatus("🎙️ $partial…")
+                    lastPartial = partial
+                    setStatus("Sun raha hoon 🎙️ $partial…")
                 }
             })
     }
@@ -783,6 +1013,8 @@ class OverlayService : Service() {
 
     companion object {
         @Volatile var instance: OverlayService? = null
+        @Volatile private var ownForeground = true
+        fun ownAppForeground(): Boolean = ownForeground
 
         fun canShow(ctx: Context): Boolean =
             Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(ctx)
@@ -818,6 +1050,7 @@ class OverlayService : Service() {
         fun updateStatus(s: String) { instance?.setStatus(s) }
         /** Apni app foreground ho to bubble/pill chhupao — chat ke upar na aye. */
         fun setOwnAppForeground(foreground: Boolean) {
+            ownForeground = foreground
             val svc = instance ?: return
             svc.main.post {
                 val vis = if (foreground) View.GONE else View.VISIBLE
