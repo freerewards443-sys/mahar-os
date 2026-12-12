@@ -349,4 +349,24 @@ class CoreLogicTest {
         assertTrue(PlatformAtlas.forUserText("youtube par video upload karo")
             .contains("YouTube"))
     }
+
+    @Test fun pollIntentGate() {
+        assertEquals(FeatureGate.Intent.POLL,
+            FeatureGate.detectIntent("facebook group me poll lagao"))
+        // Text composer poll nahi hai
+        assertEquals(false, FeatureGate.screenMatches(
+            FeatureGate.Intent.POLL,
+            "Create post What's on your mind? Photo Video Post"))
+        // Asal poll composer
+        assertEquals(true, FeatureGate.screenMatches(
+            FeatureGate.Intent.POLL,
+            "Create poll Ask a question Option 1 Option 2 Add option"))
+        assertTrue(Skills.ALL.any { it.id == "poll" })
+    }
+
+    @Test fun harnessSignature() {
+        val a = Harness.signature("com.x", "Home Shorts Subscriptions")
+        val b = Harness.signature("com.x", "Subscriptions Home Shorts")
+        assertEquals(a, b)
+    }
 }

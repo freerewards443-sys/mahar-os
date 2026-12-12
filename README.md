@@ -152,3 +152,36 @@ EFI packages), boot problems (secure boot, black screen), and runtime fixes
   banner/trackers, not every anti-adblock script.
 - IceWM cannot do true rounded window corners; the theme gets as close as
   IceWM allows (flat modern look, blue accents).
+
+## Mahar AI architecture — brain + harness + skills
+
+Mahar AI is **not** just an API wrapper. It is three layers:
+
+1. **Brain (interchangeable)** — any connected API model: Gemini, Groq, or
+   OpenRouter, using the user's own free key. The model only *thinks*:
+   it reads the harness prompt and emits one tool step at a time.
+2. **Harness (the product)** — the on-device loop in `Harness.kt`:
+   **perceive** (accessibility screen tree + platform/screen identification
+   via `PlatformAtlas`) → **select skill** → **plan** → **act**
+   (tap/type/scroll/open via accessibility) → **verify** (screen signature
+   changed as expected; intent→feature gate before any publish/send) →
+   **recover/replan** (wrong screen → back out, choose the correct option)
+   → **report** (only what was verified).
+3. **Skills (platform structure knowledge)** — modular registry in
+   `Harness.kt` (`Skills`): each skill has a name, when-to-use triggers,
+   the platform's structure map (where each feature lives), steps,
+   verification rules, and recovery. Only the relevant skill is loaded
+   into the prompt, so any model works through the same harness.
+   Skills are visible and toggleable in Settings → 🎓 Skills.
+
+Key rule — **intent → exact feature**: if the user says "poll", the agent
+must open the platform's poll composer (question + option fields), not a
+text post. `FeatureGate` checks the live screen before any publish/send
+tap and blocks it if the composer does not match the requested feature.
+
+Platform screen maps live in `PlatformAtlas.kt` (YouTube, YT Studio,
+Facebook, Instagram, TikTok, WhatsApp, Daraz, Gmail, Chrome, Play Store,
+Settings, Gallery/Files, Camera, Maps): app → screens → elements
+(label EN/Urdu, screen area, what it opens), navigation paths, dialogs.
+At runtime the accessibility package + screen signature identifies the
+current platform/screen and only that map is injected into the prompt.

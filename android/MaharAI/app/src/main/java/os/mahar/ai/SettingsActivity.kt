@@ -58,6 +58,7 @@ class SettingsActivity : Activity() {
 
         providersSection()
         featuresSection()
+        skillsSection()
         callModeSection()
         themeSection()
         voiceSection()
@@ -137,6 +138,28 @@ class SettingsActivity : Activity() {
             startActivity(Intent(this, FeaturesActivity::class.java))
         }
         card.addView(hub, Ui.lp())
+        root.addView(card)
+    }
+
+
+    // ---------- Skills ----------
+    private fun skillsSection() {
+        sectionTitle("🎓 Skills — harness ki maharat")
+        val card = Ui.card(this, p)
+        card.addView(Ui.text(this,
+            "Mahar AI = API brain + harness + skills. Brain (Gemini/Groq/" +
+                "OpenRouter) badla ja sakta hai — harness aur skills hi " +
+                "asal product hain: pehle screen pehchanta hai, skill " +
+                "chunta hai, plan banata hai, karta hai, verify karta " +
+                "hai, ghalti ho to sudhaarta hai.",
+            13f, p.muted))
+        for (skill in Skills.ALL) {
+            card.addView(Ui.space(this, 12))
+            card.addView(switchRow(skill.name, skill.whenToUse,
+                Skills.isOn(this, skill.id)) { on ->
+                Skills.setOn(this, skill.id, on)
+            })
+        }
         root.addView(card)
     }
 

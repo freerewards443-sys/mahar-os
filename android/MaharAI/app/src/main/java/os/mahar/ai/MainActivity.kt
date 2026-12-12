@@ -1981,6 +1981,11 @@ class MainActivity : Activity() {
         if (!ensureCurrentAppAllowed(svc)) {
             return "User ne is app ko chalane ki ijazat nahi di. Ruk jao aur user ko batao."
         }
+        // FEATURE GATE: poll manga tha to poll composer hi hona chahiye
+        FeatureGate.checkBeforePublish(this, lastUserText, target)?.let {
+            addStep("⛔ Feature gate: ghalat composer lagta hai, ruk gaya.")
+            return it
+        }
         if (ToolProtocol.isDangerousTap(target)) {
             val ok = AgentState.confirm(
                 "\"$target\" dabaoon? Ye bhejne/payment/delete jaisa kaam lagta hai.")
@@ -1988,10 +1993,15 @@ class MainActivity : Activity() {
         }
         addStep("👆 \"$target\" daba raha hoon…")
         OverlayService.show(this)
+        val before = Harness.perceive(this)
         val ok = svc.tapText(target)
         Thread.sleep(750)
+        val after = Harness.perceive(this)
+        val verifyNote = Harness.verifyChange(before, after)
+            ?.let { "\n" + it } ?: ""
         return if (ok) {
-            "Daba diya. Nayi screen:\n" + svc.screenText().take(1800)
+            "Daba diya. Nayi screen:\n" + svc.screenText().take(1800) +
+                verifyNote
         } else {
             "\"$target\" screen par nahi mila. Screen par ye hai:\n" +
                 svc.screenText().take(1800)
