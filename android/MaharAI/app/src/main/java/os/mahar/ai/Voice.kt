@@ -172,7 +172,7 @@ object Voice {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ur-PK")
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-            putExtra(RecognizerIntent.EXTRA_ADDITIONAL_LANGUAGES,
+            putExtra("android.speech.extra.ADDITIONAL_LANGUAGES",
                 arrayOf("en-US"))
             // Jaldi cut na ho: bolne ke darmiyan khamoshi par thoda sabar
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
