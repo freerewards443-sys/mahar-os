@@ -337,4 +337,16 @@ class CoreLogicTest {
         // Android Base64 unit test me nahi chalta — sirf format check
         assertTrue(Backup::class.java.methods.any { it.name == "encrypt" })
     }
+
+    @Test fun platformAtlasIdentify() {
+        val yt = PlatformAtlas.appForPackage("com.google.android.youtube")
+        assertNotNull(yt)
+        val screen = PlatformAtlas.identifyScreen(yt!!,
+            "Home Shorts Subscriptions Create")
+        assertNotNull(screen)
+        assertEquals("Home", screen!!.name)
+        assertTrue(PlatformAtlas.APPS.size >= 13)
+        assertTrue(PlatformAtlas.forUserText("youtube par video upload karo")
+            .contains("YouTube"))
+    }
 }

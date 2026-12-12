@@ -22,6 +22,9 @@ object Knowledge {
         }
         sb.append(Training.CORE)
         sb.append(Training.select(userText))
+        // Platform Atlas: abhi kis app/screen par hain + hukum wali app ka map
+        try { sb.append(PlatformAtlas.promptContext(ctx)) } catch (e: Exception) { }
+        try { sb.append(PlatformAtlas.forUserText(userText)) } catch (e: Exception) { }
         sb.append("\n").append(Playbooks.METHOD)
         sb.append(Playbooks.UI_LITERACY)
         // Self-learning: user ki sikhai baatein + pehle kamyab tareeqa
