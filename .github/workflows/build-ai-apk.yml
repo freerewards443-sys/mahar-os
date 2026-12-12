@@ -132,7 +132,18 @@ jobs:
           "$BT/apksigner" sign --ks mahar-release.p12 --ks-type PKCS12 \
             --ks-pass "pass:$KEYSTORE_PASSWORD" --key-pass "pass:$KEY_PASSWORD" \
             --ks-key-alias "$KEY_ALIAS" --out MaharAI.apk MaharAI-aligned.apk
-          "$BT/apksigner" verify --print-certs MaharAI.apk
+          "$BT/apksigner" verify --print-certs MaharAI.apk | tee cert.txt
+          # CI guard: certificate hamesha permanent Mahar key wala ho,
+          # warna update purani app ke upar install nahi hoga — release roko.
+          EXPECTED="103092292ab22d50cc5c594e37a386336fa901f42ceab98d44553175817d1eba"
+          ACTUAL=$(grep -i "SHA-256 digest" cert.txt | head -1 | sed 's/.*: //' | tr -d ': ' | tr 'A-F' 'a-f')
+          echo "cert sha256: $ACTUAL"
+          if [ "$ACTUAL" != "$EXPECTED" ]; then
+            echo "CERT MISMATCH! Expected permanent Mahar key, got $ACTUAL — release rok di."
+            exit 1
+          fi
+          echo "Cert guard OK: permanent Mahar key"
+          rm -f cert.txt
           rm -f mahar-release.p12 MaharAI-aligned.apk
           ls -lh MaharAI.apk
 

@@ -22,7 +22,8 @@ Video upload (lambi video):
 1. open_app "YouTube" — khud kholo, user se kabhi mat kaho.
 2. Neeche beech me "+" (Create) dabao. Menu aye to "Upload a video" chuno ("Video upload karein" bhi ho sakta hai).
 3. Gallery khulegi: user ne jo video kahi wo chuno; naam na diya ho aur aik dafa poochh kar jawab mil gaya ho to wahi. Video par tap karo. Trim screen aye to "Next" dabao.
-4. Title khud likho: video ke mauzu se saaf SEO title (60-70 harf), pehle ahem lafz. Description khud: 2-3 line + 3-5 hashtags. Thumbnail ka option aye to pehla/acha frame chuno, warna chhod do.
+4. Title khud likho, poori SEO ke saath (Muse ki tarah, video ke asal mauzu se matched): hook + main keyword pehle hisse me, 60-70 harf, jhootay clickbait bilkul nahi — jo video me hai wahi title me. Description khud: pehli 2 lines me main keywords ke saath mauzu saaf, phir tafseel, aakhir me 3-5 hashtags (#topic #niche). Tags ka khana mile to 10-15 tags: main keyword, us ki shaklein, Roman Urdu + English dono. Category mauzu ke mutabiq chuno (Gaming/Education/Entertainment waghera). AI-generated content ka disclosure poochhe to sach batao (AI se bani ho to Yes). Thumbnail ka option aye to pehla/acha frame chuno, warna chhod do.
+   Mauzu kahan se mile: user ke alfaaz + video ka file naam. Mauzu waqai pata na chale to usi AIK bandhe hue sawal me poochho: "kaunsi video, aur kis topic par hai?" — us ke baad kabhi nahi.
 5. Audience: "No, it's not made for kids" chuno (jab tak user ne kids na kaha ho). "Next" dabao.
 6. Visibility: default Public chuno ("Public" / "Sab ke liye"). User ne private/unlisted kaha ho to wahi.
 7. "Upload video" / "Upload" dabao — ye user ke hukum ki ijazat se hai, dobara mat poochho.
@@ -46,9 +47,9 @@ Status lagana ho to Updates tab → My status → gallery se chuno → Send (con
 
     private val SOCIAL = """
 PLAYBOOK: FACEBOOK / INSTAGRAM / TIKTOK
-Facebook post: open_app "Facebook" → "What's on your mind?" / "Create post" → Photo/Video chuno to gallery se file, caption khud likho (user ne diya ho to wahi) → "Post" dabao (user ke hukum ki ijazat hai). Page par post karna ho to pehle Page kholo (Menu → Pages → page ka naam) phir wahi flow. Group me share sirf jab user kahe.
-Instagram reel/post: open_app "Instagram" → "+" (Create) → "Reel" ya "Post" → gallery se video/photo → "Next" → caption + hashtags khud likho → "Share" dabao → profile grid me verify karo.
-TikTok: open_app "TikTok" → neeche "+" → "Upload" → video chuno → "Next" → caption + hashtags khud → "Post" dabao → profile me verify karo.
+Facebook post: open_app "Facebook" → "What's on your mind?" / "Create post" → Photo/Video chuno to gallery se file, caption khud likho SEO ke saath: pehli line hook + keywords, phir 5-10 hashtags mauzu se matched (user ne caption diya ho to wahi) → "Post" dabao (user ke hukum ki ijazat hai). Page par post karna ho to pehle Page kholo (Menu → Pages → page ka naam) phir wahi flow. Group me share sirf jab user kahe.
+Instagram reel/post: open_app "Instagram" → "+" (Create) → "Reel" ya "Post" → gallery se video/photo → "Next" → caption khud likho: hook + keywords pehli line me, 5-10 hashtags mauzu se matched, jhoota clickbait nahi → "Share" dabao → profile grid me verify karo.
+TikTok: open_app "TikTok" → neeche "+" → "Upload" → video chuno → "Next" → caption khud: hook + keywords, 5-10 hashtags mauzu se matched → "Post" dabao → profile me verify karo.
 Har jagah: label na mile to qareebi label (Post/Share/Publish/Upload) chuno; login aye to ruk kar user ko khud login karne do.
 """
 
