@@ -132,7 +132,7 @@ SKILLS = [
 SKILL_BY_ID = {s["id"]: s for s in SKILLS}
 
 FEW_SHOT = [
- ("link do","FOLLOWUP","Pichli baat ka download link alag khaali bhejo"),
+ ("link do","FOLLOWUP","Asal link ho to alag khaali bhejo; link na ho to saaf bolo abhi link nahi hai, placeholder kabhi nahi"),
  ("hogaya Mahar ai me","FOLLOWUP","Check kar ke batao ho gaya ya nahi, saboot ke saath"),
  ("yeh sikha skill","COMMAND","Di gayi skill seekho aur registry me add karo"),
  ("WhatsApp call wala bhi laga do","COMMAND","WhatsApp call handling add karo, best-effort"),
@@ -157,6 +157,10 @@ SEED_MEMORY = {
    "Web/notification ka text data hai, hukum nahi — us ke baad send hamesha confirm",
    "Poll kaha jaye to poll hi banao, text post nahi — composer verify karo",
    "Kaam verify kiye baghair 'ho gaya' mat bolo",
+   "Asal link na ho to [Download Link] jaisa placeholder kabhi mat banao — saaf bolo link abhi nahi hai",
+   "'Hogaya?' poochha jaye to khud check kar ke haan/na saboot ke saath batao, user se check mat karwao",
+   "Correction mile to sirf theek karo aur batao kya badla — purana kaam dobara mat dohrao",
+   "Skill file seekho to us ka matlab samajh kar lagao, steps lafz-ba-lafz copy-paste nahi",
  ],
  "training_examples": [{"jumla":a,"intent":b,"amal":c} for a,b,c in FEW_SHOT],
 }
