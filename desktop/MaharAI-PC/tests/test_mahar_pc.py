@@ -190,5 +190,83 @@ triggers: darwaza check karo, darwaza band hai
         self.assertIn("backup wali baat", M.get_memory()["lessons"])
         self.assertIn("meri seekhi hui khaas baat", M.get_memory()["lessons"])
 
+    def test_auto_learning_youtube_upload_twice(self):
+        # saaf halat: purani auto skill ho to hatao (tests shared data dir use karte hain)
+        for s in list(M.learned_skills()):
+            if s.get("source") == "auto": M.delete_learned(s["id"])
+        self.addCleanup(lambda: [M.delete_learned(s["id"]) for s in list(M.learned_skills())
+                                 if s.get("source") == "auto"])
+        # PEHLI baar: aam tareeqa + auto-seekh liya, chhota note
+        r1 = M.handle_chat("YouTube par video upload karo", mock=True)
+        self.assertEqual(r1["skill"], "yt_upload")
+        self.assertIn("🧠 Seekh liya — agli baar ye kaam jaldi hoga", r1["reply"])
+        auto = M.find_auto_skill("YouTube par video upload karo")
+        self.assertIsNotNone(auto); self.assertEqual(auto["source"], "auto")
+        self.assertEqual(auto["runs"], 1); self.assertEqual(auto["success_count"], 1)
+        self.assertTrue(auto["procedure"]["steps"]); self.assertTrue(auto["verify"])
+        # milta-julta hukum match, alag kaam match nahi
+        self.assertIsNotNone(M.find_auto_skill("youtube video upload kar do"))
+        self.assertIsNone(M.find_auto_skill("facebook poll lagao"))
+        self.assertIsNone(M.find_auto_skill("youtube analytics dikhao"))
+        # DOOSRI baar (milta hukum): replay, brain call bilkul nahi, runs=2
+        calls = []
+        orig = M.brain_reply
+        M.brain_reply = lambda msgs: calls.append(msgs) or ("brain jawab", "FakeBrain")
+        M.set_key("gemini", "fake-key-for-test")
+        try:
+            r2 = M.handle_chat("youtube video upload kar do", mock=False)
+        finally:
+            M.brain_reply = orig; M.set_key("gemini", "")
+        self.assertEqual(calls, [])  # LLM call nahi hui
+        self.assertIn("replay", r2["engine"].lower())
+        self.assertIn("Seekh liya tha, wahi tareeqa jaldi chala raha hoon", r2["reply"])
+        self.assertEqual(r2["runs"], 2)
+        auto = M.find_auto_skill("youtube video upload karo")
+        self.assertEqual(auto["runs"], 2); self.assertEqual(auto["success_count"], 2)
+        self.assertIsNotNone(auto["last_duration_ms"])
+        # correction/failure: version+1, failure count+
+        v_before = auto["version"]
+        r3 = M.handle_chat("youtube upload galat hua, title theek nahi tha", mock=True)
+        self.assertIn("correction", r3["engine"].lower())
+        auto = M.find_auto_skill("youtube video upload karo")
+        self.assertEqual(auto["version"], v_before + 1)
+        self.assertEqual(auto["failure_count"], 1)
+        self.assertIn("galat hua", auto["last_correction"])
+        # export/import merge: counts peeche nahi jate, delete ke baad wapas bhi aata hai
+        exp = M.export_learned()
+        stale = {"format": "mahar-learned-skills/1",
+                 "skills": [dict(s, runs=1, success_count=1, version=1)
+                            for s in exp["skills"] if s["id"] == auto["id"]]}
+        self.assertTrue(M.import_learned(stale)["ok"])
+        kept = next(s for s in M.learned_skills() if s["id"] == auto["id"])
+        self.assertEqual(kept["runs"], 2); self.assertEqual(kept["version"], auto["version"])
+        self.assertTrue(M.delete_learned(auto["id"])["ok"])
+        self.assertIsNone(M.find_auto_skill("youtube video upload karo"))
+        self.assertTrue(M.import_learned(exp)["ok"])
+        self.assertEqual(M.find_auto_skill("youtube video upload karo")["runs"], 2)
+
+    def test_auto_learning_secret_scrub_and_risk_gate(self):
+        self.addCleanup(lambda: [M.delete_learned(s["id"]) for s in list(M.learned_skills())
+                                 if s.get("source") == "auto"])
+        s = M.auto_learn("invoice bhejo password: abc123secret otp 456789",
+                         ["invoice kholo api_key: sk-1234567890abcdef", "amount check karo", "Send dabao"],
+                         "sent tick dekho", duration_ms=1200, name="Invoice bhejna auto")
+        self.assertIsNotNone(s)
+        stored = next(x for x in M.learned_skills() if x["id"] == s["id"])
+        self.assertNotIn("abc123secret", str(stored))
+        self.assertNotIn("456789", str(stored))
+        self.assertNotIn("sk-1234567890abcdef", str(stored))
+        self.assertTrue(stored["risk_gate"])  # bhejna/send = confirmation gate qaim
+        # steps badlein to version bump, runs barhtay hain
+        s2 = M.auto_learn("invoice bhejo", ["invoice kholo", "tax check karo", "Send dabao"],
+                          "sent tick dekho", duration_ms=900, name="Invoice bhejna auto")
+        self.assertEqual(s2["version"], stored["version"] + 1)
+        self.assertEqual(s2["runs"], 2)
+        # risky replay: steps dikhayega magar confirmation ke baghair aage nahi
+        hit = M.find_auto_skill("invoice bhejo")
+        self.assertIsNotNone(hit)
+        _, reply = M.replay_auto_skill(hit, duration_ms=5)
+        self.assertIn("confirmation", reply)
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

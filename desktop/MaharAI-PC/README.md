@@ -54,6 +54,18 @@ har mashhoor app ka naqsha aur upload buttons, memory/save, safety, data saver,
 offline queue, call mode waghera). Ye file Skills panel se upload/paste karo to
 saari skills aik saath seekh lega.
 
+## 🧠 Auto-learning (v1.3)
+
+Jo kaam karwao ge, Mahar AI wo **khud seekh lega** — "seekho" bolna zaroori nahi.
+Pehli baar kaam aam tareeqay se hoga aur neeche chhota note ayega:
+"🧠 Seekh liya — agli baar ye kaam jaldi hoga". Dobara wahi ya milta-julta hukum
+do to seekha hua tareeqa **local replay** hoga, bina LLM/API call ke, is liye jaldi.
+Har seekhi skill mein steps, verification, runs/kamyab/fail counts aur waqt save
+hota hai; galti batao to version barh jata hai. Password/OTP/API key kabhi record
+nahi hotay, aur risk wale kaam (paisa/delete/bhejna) par confirmation gate qaim
+rehta hai. Seekhi skills 🎓 Skills panel mein dikhti hain, wahan se delete bhi ho
+sakti hain; backup export/import mein counts ke saath merge hoti hain.
+
 ## Imandari wali baatein
 
 - Key storage obfuscation hai, bank-grade encryption nahi — PC apna rakho, key share mat karo.

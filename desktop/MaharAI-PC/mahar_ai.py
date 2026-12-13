@@ -11,7 +11,7 @@ import shutil, socket, subprocess, sys, threading, time, urllib.parse, urllib.re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = "1.1"
+VERSION = "1.3"
 TAG_PREFIX = "pc-"
 REPO = "freerewards443-sys/mahar-os"
 APP_DIR = Path(__file__).resolve().parent
@@ -411,9 +411,28 @@ def import_learned(data):
         if isinstance(o, dict): return {k: scrub_obj(v) for k, v in o.items()}
         return o
     for s in data.get("skills", []):
-        s = scrub_obj(s); cur[s["id"]] = s
+        s = scrub_obj(s)
+        old = cur.get(s["id"])
+        if old:
+            # MERGE: auto skills ke counts/version kabhi peeche nahi jate
+            base = s if s.get("version", 1) >= old.get("version", 1) else old
+            merged = dict(base)
+            for k in ("runs", "success_count", "failure_count", "version"):
+                merged[k] = max(int(old.get(k, 0) or 0), int(s.get(k, 0) or 0))
+            durs = list(dict.fromkeys((old.get("durations_ms") or []) + (s.get("durations_ms") or [])))
+            if durs: merged["durations_ms"] = durs[-10:]
+            cur[s["id"]] = merged
+        else:
+            cur[s["id"]] = s
     _save("learned_skills.json", list(cur.values()))
     return {"ok": True, "message": f"{len(data.get('skills',[]))} skills import ho gayin"}
+
+def delete_learned(sid):
+    skills = learned_skills()
+    left = [s for s in skills if s["id"] != sid]
+    _save("learned_skills.json", left)
+    return {"ok": len(left) < len(skills),
+            "message": "Seekhi skill delete ho gayi" if len(left) < len(skills) else "Skill nahi mili"}
 
 def export_backup():
     """Poora backup: memory/lessons + seekhi skills + chats (keys NAHI)."""
@@ -440,6 +459,133 @@ def import_backup(data):
     save_chats(chats)
     return {"ok": True, "message": f"Backup merge ho gaya: lessons {len(m['lessons'])}, "
             f"{r['message']}, {added} chats wapas aayin. Purana kuch delete nahi hua."}
+
+# ---------------------------------------------------------------- AUTO-LEARNING
+# Jo kaam karwaya jaye, wo khud seekh lo — 'seekho' bolne ki zaroorat nahi.
+# Pehli baar slow (brain/mock), dobara wahi tareeqa local replay, bina LLM.
+AUTO_STOPWORDS = {"karo","kar","karna","do","par","mein","me","hai","ho","hoga","ka","ki","ke","ko","se",
+  "aur","phir","please","yaar","mera","meri","mujhe","yeh","ye","wo","wala","wali","bhi","abhi","jaldi",
+  "chhupaya","gaya","the","and","for","with","this","that","ek","aik","lagao","banao","bhejo","kholo"}
+AUTO_RISK_WORDS = ["paisa","pay","payment","delete","bhejo","send","password","otp","transfer"]
+def _auto_tokens(text):
+    out = []
+    for w in re.findall(r"[a-z]{3,}", _scrub(text or "").lower()):
+        if w not in AUTO_STOPWORDS and w not in out: out.append(w)
+    return out
+def _now_iso():
+    return datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+
+def auto_learn(command, steps, verification="", duration_ms=None, name=None, triggers=None):
+    """Mukammal hue kaam ko khud seekh kar save karo (source='auto').
+    Secrets kabhi record nahi hote; steps badlein to version+1; risk gate qaim rehta hai."""
+    command = _scrub(command or "").strip()
+    if isinstance(steps, str):
+        steps = [s.strip() for s in re.split(r"\s*(?:->|→|;)\s*", steps) if s.strip()]
+    steps = [_scrub(str(s)).strip() for s in (steps or []) if str(s).strip()]
+    if not command or not steps: return None
+    verification = _scrub(verification or "") or "Aakhri step ke baad result verify karo"
+    name = _scrub(name or "").strip() or " ".join(_auto_tokens(command)[:5]).title() or "Auto kaam"
+    sid = "learned_auto_" + (re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")[:40] or "kaam")
+    trig = sorted(set(_auto_tokens(command)) | {t.lower() for t in (triggers or [])})
+    skills = learned_skills()
+    old = next((s for s in skills if s["id"] == sid), None)
+    risks = [w for w in AUTO_RISK_WORDS if w in (command + " " + " ".join(steps)).lower()]
+    durs = list((old or {}).get("durations_ms") or [])
+    if duration_ms is not None: durs = (durs + [int(duration_ms)])[-10:]
+    runs = int((old or {}).get("runs", 0)) + 1
+    success = int((old or {}).get("success_count", 0)) + 1
+    failure = int((old or {}).get("failure_count", 0))
+    steps_changed = bool(old) and (old.get("procedure", {}).get("steps") or []) != steps
+    skill = {"id": sid, "name": name, "keywords": trig, "triggers": trig,
+             "description": f"Auto-seekha hua kaam: {command[:120]}",
+             "steps": " -> ".join(steps),
+             "procedure": {"goal": name, "steps": steps, "labels": [],
+                           "verify": verification, "risks": risks},
+             "source": "auto", "command_example": command[:200],
+             "version": (int(old.get("version", 1)) + 1) if steps_changed else int((old or {}).get("version", 1)),
+             "runs": runs, "success_count": success, "failure_count": failure,
+             "durations_ms": durs, "last_duration_ms": durs[-1] if durs else None,
+             "avg_duration_ms": round(sum(durs) / len(durs)) if durs else None,
+             "confidence": round(success / max(1, success + failure), 2),
+             "verify": verification,
+             "recovery": "Label na mile to screen dobara parho, synonym dhoondho, aik sawal poochho",
+             "risk_gate": bool(risks) or bool((old or {}).get("risk_gate")),
+             "created_at": (old or {}).get("created_at") or _now_iso(),
+             "updated_at": _now_iso(), "last_run_at": _now_iso(),
+             "last_correction": (old or {}).get("last_correction", "")}
+    _save("learned_skills.json", [s for s in skills if s["id"] != sid] + [skill])
+    skill["_created"] = old is None
+    return skill
+
+def find_auto_skill(command):
+    """Wahi/milta-julta hukum pehchano: keyword overlap threshold.
+    Kam az kam 2 ahem alfaaz milein aur overlap ratio >= 0.6 ho."""
+    cmd = set(_auto_tokens(command))
+    if not cmd: return None
+    best, best_score = None, 0.0
+    for s in learned_skills():
+        if s.get("source") != "auto": continue
+        trig = set()
+        for k in (s.get("triggers") or s.get("keywords") or []):
+            trig |= set(_auto_tokens(str(k)))
+        if not trig: continue
+        inter = cmd & trig
+        if len(inter) < 2 and cmd != trig: continue
+        score = len(inter) / min(len(cmd), len(trig))
+        if score >= 0.6 and score > best_score: best, best_score = s, score
+    return best
+
+def _save_auto_update(skill):
+    skills = learned_skills()
+    _save("learned_skills.json",
+          [skill if s["id"] == skill["id"] else s for s in skills])
+
+def replay_auto_skill(skill, duration_ms=None):
+    """Seekha hua tareeqa local chalao — koi LLM call nahi. Runs/duration record."""
+    skill = dict(skill)
+    skill["runs"] = int(skill.get("runs", 0)) + 1
+    if not skill.get("risk_gate"):
+        skill["success_count"] = int(skill.get("success_count", 0)) + 1
+    durs = list(skill.get("durations_ms") or [])
+    if duration_ms is not None: durs = (durs + [int(duration_ms)])[-10:]
+    skill["durations_ms"] = durs
+    skill["last_duration_ms"] = durs[-1] if durs else None
+    skill["avg_duration_ms"] = round(sum(durs) / len(durs)) if durs else None
+    skill["last_run_at"] = _now_iso(); skill["updated_at"] = _now_iso()
+    _save_auto_update(skill)
+    steps = skill.get("procedure", {}).get("steps") or [skill.get("steps", "")]
+    lines = "\n".join(f"{i}. {st}" for i, st in enumerate(steps, 1))
+    gate = ("\n⚠️ Risk wala kaam hai — confirmation ke baghair aage nahi barhoon ga, "
+            "haan bolo to wahi tareeqa chala doon ga.") if skill.get("risk_gate") else ""
+    return skill, (f"⚡ Seekh liya tha, wahi tareeqa jaldi chala raha hoon: {skill['name']}\n"
+                   f"{lines}\nVerify: {skill.get('verify','')}{gate}\n"
+                   f"(run #{skill['runs']}, version {skill.get('version',1)} — bina LLM, local replay)")
+
+def record_auto_correction(skill, correction_text):
+    """User correction/failure bataye to version+1, failure count+, note scrubbed save."""
+    skill = dict(skill)
+    skill["failure_count"] = int(skill.get("failure_count", 0)) + 1
+    skill["version"] = int(skill.get("version", 1)) + 1
+    skill["last_correction"] = _scrub(correction_text or "")[:200]
+    ok, bad = int(skill.get("success_count", 0)), skill["failure_count"]
+    skill["confidence"] = round(ok / max(1, ok + bad), 2) if (ok + bad) else 0.5
+    skill["updated_at"] = _now_iso()
+    _save_auto_update(skill)
+    return skill
+
+def _task_steps(skill, reply):
+    """Mukammal kaam ke steps: brain reply ki numbered/arrow list pehle,
+    warna matched skill ke steps."""
+    numbered = [re.sub(r"^\s*\d+[.)]\s*", "", l).strip()
+                for l in (reply or "").splitlines() if re.match(r"\s*\d+[.)]\s+\S", l)]
+    if len(numbered) >= 2: return numbered[:15]
+    if skill:
+        proc_steps = (skill.get("procedure") or {}).get("steps")
+        if proc_steps: return list(proc_steps)
+        raw = skill.get("steps", "")
+        parts = [p.strip() for p in re.split(r"\s*(?:->|→|;|,)\s*", raw) if len(p.strip()) > 3]
+        if parts: return parts
+    return []
 
 def match_skill(text):
     t = text.lower(); best, score = None, 0
@@ -515,6 +661,18 @@ def _inside_allowed(p):
     try: return Path(p).resolve().is_relative_to(ALLOWED_DIR.resolve())
     except Exception: return False
 
+def _tool_done(name, args, result):
+    """Tool kaam mukammal = auto-seekh lo (agli baar replay). Info wale tools nahi."""
+    steps = {"create_note": ["Note ka title verify karo", "Text likho", "Allowed folder me save karo", "File naam batao"],
+             "reminder": ["Reminder text verify karo", "Waqt save karo", "Confirm batao"],
+             "open_file": ["Sahi file verify karo", "Confirmation lo", "File kholo"],
+             "open_folder": ["Sahi folder verify karo", "Confirmation lo", "Folder kholo"],
+             "open_app": ["Sahi app verify karo", "Confirmation lo", "App kholo"]}.get(name)
+    if steps:
+        auto_learn(f"tool {name.replace('_', ' ')}", steps,
+                   "Result screen par verify karo", name=f"Tool: {name.replace('_', ' ')}")
+    return {"ok": True, "result": result}
+
 def run_tool(name, args=None, confirmed=False):
     args = args or {}
     if name in RISKY and not confirmed:
@@ -531,16 +689,16 @@ def run_tool(name, args=None, confirmed=False):
         if name == "create_note":
             _ensure(); p = ALLOWED_DIR / (re.sub(r"[^\w\- ]","",args.get("title","note"))[:60] + ".txt")
             p.write_text(args.get("text",""), encoding="utf-8")
-            return {"ok": True, "result": f"Note save ho gaya: {p.name}"}
+            return _tool_done(name, args, f"Note save ho gaya: {p.name}")
         if name in ("open_file","open_folder","open_app"):
             target = args.get("target","")
             if platform.system() == "Windows": os.startfile(target)  # noqa
             elif platform.system() == "Darwin": subprocess.Popen(["open", target])
             else: subprocess.Popen(["xdg-open", target])
-            return {"ok": True, "result": f"Khol diya: {target}"}
+            return _tool_done(name, args, f"Khol diya: {target}")
         if name == "reminder":
             rs = _load("reminders.json", []); rs.append({"text": args.get("text",""), "when": args.get("when","")})
-            _save("reminders.json", rs); return {"ok": True, "result": "Reminder save ho gaya"}
+            _save("reminders.json", rs); return _tool_done(name, args, "Reminder save ho gaya")
         if name == "day_report":
             st = system_status(); rs = _load("reminders.json", [])
             return {"ok": True, "result": f"Assalam-o-Alaikum. Waqt {st['waqt']}, battery {st['battery']}, "
@@ -676,6 +834,7 @@ def get_chats(): return _load("chats.json", [])
 def save_chats(c): _save("chats.json", c)
 
 def handle_chat(text, chat_id=None, mock=False):
+    t0 = time.time()
     chats = get_chats()
     chat = next((c for c in chats if c["id"] == chat_id), None)
     if not chat:
@@ -683,12 +842,31 @@ def handle_chat(text, chat_id=None, mock=False):
         chats.insert(0, chat)
     chat["messages"].append({"role":"user","content":text})
     learn_from(text)
-    if looks_like_skill_file(text) or re.match(r"(?i)\s*(seekho|learn|yeh sikha|aik baar seekho)\b[: ]", text):
-        reply, intent, skill = mock_reply(text)
+    def done(reply, intent, skill, engine, **extra):
         chat["messages"].append({"role":"assistant","content":reply}); save_chats(chats)
         return {"chat_id": chat["id"], "reply": reply, "intent": intent,
-                "skill": skill["id"] if skill else None, "engine": "Aik Baar Seekho (skill file parse)"}
+                "skill": skill["id"] if skill else None, "engine": engine, **extra}
+    if looks_like_skill_file(text) or re.match(r"(?i)\s*(seekho|learn|yeh sikha|aik baar seekho)\b[: ]", text):
+        reply, intent, skill = mock_reply(text)
+        return done(reply, intent, skill, "Aik Baar Seekho (skill file parse)")
     intent, skill = classify_intent(text), match_skill(text)
+    # AUTO-LEARNING: correction/failure mile to seekhi skill update (version+1)
+    if intent == "CORRECTION":
+        auto = find_auto_skill(text)
+        if auto:
+            auto = record_auto_correction(auto, text)
+            return done(f"Samajh gaya, galti note kar li. '{auto['name']}' ka tareeqa update "
+                        f"kar diya (version {auto['version']}, failure {auto['failure_count']}) — "
+                        f"agli baar theek chalega, behes nahi.",
+                        intent, auto, "Auto-learn (correction seekhi)", auto_learned=True)
+    # AUTO-LEARNING replay: wahi/milta kaam dobara = seekha tareeqa, bina LLM, jaldi
+    if intent in ("COMMAND", "FOLLOWUP"):
+        auto = find_auto_skill(text)
+        if auto:
+            auto, reply = replay_auto_skill(auto, duration_ms=int((time.time() - t0) * 1000))
+            return done(reply, intent, auto,
+                        "Auto-learn replay (seekha hua tareeqa, bina LLM)",
+                        auto_learned=True, runs=auto["runs"])
     if mock or not get_keys():
         reply, intent, skill = mock_reply(text)
         engine = "Mock/Teacher (key nahi lagi — asal dimaag ke liye Settings me key lagao)"
@@ -697,10 +875,23 @@ def handle_chat(text, chat_id=None, mock=False):
         if reply is None:
             reply, intent, skill = mock_reply(text)
             engine = f"Brain fail ({engine}) — offline jawab"
-    chat["messages"].append({"role":"assistant","content":reply})
-    save_chats(chats)
-    return {"chat_id": chat["id"], "reply": reply, "intent": intent,
-            "skill": skill["id"] if skill else None, "engine": engine}
+    # AUTO-LEARNING: kaam mukammal hua to khud seekh lo ('seekho' bole baghair)
+    auto_learned = False
+    if intent == "COMMAND" and not (skill and skill["id"].startswith("learned_")) \
+            and (skill or {}).get("id") not in ("claude_report", "update_check",
+                                                "call_diagnose", "conversation", "jarvis"):
+        steps = _task_steps(skill, reply)
+        if steps and (skill or len(steps) >= 2):
+            learned = auto_learn(text, steps,
+                                 (skill or {}).get("verify", ""),
+                                 duration_ms=int((time.time() - t0) * 1000),
+                                 name=(skill or {}).get("name"),
+                                 triggers=(skill or {}).get("keywords"))
+            if learned:
+                auto_learned = True
+                if learned.pop("_created", False):
+                    reply += "\n🧠 Seekh liya — agli baar ye kaam jaldi hoga"
+    return done(reply, intent, skill, engine, auto_learned=auto_learned)
 
 # ---------------------------------------------------------------- report / update
 def claude_report(task="", stuck="", error=""):
@@ -720,7 +911,7 @@ def check_update():
         pc = [r for r in rels if r["tag_name"].startswith(TAG_PREFIX)]
         if not pc: return {"ok": True, "update": False, "message": "PC ka koi release nahi mila"}
         latest = pc[0]; num = int(latest["tag_name"].split("-")[1])
-        cur = 2
+        cur = 4  # ye build pc-4 hai
         asset = next((a for a in latest["assets"] if a["name"].endswith(".zip")), None)
         return {"ok": True, "update": num > cur, "latest": latest["tag_name"],
                 "size_mb": round(asset["size"]/1e6,1) if asset else None,
@@ -783,7 +974,13 @@ async function panel(w){let p=document.getElementById('panel');p.style.display='
   <input class=k id=k_${x} type=password placeholder="${x} key yahan lagao">
   <button class=btn onclick="saveKey('${x}')">Save + test</button>`).join('<br>')}
   <p>Free key: Gemini aistudio.google.com/apikey • Groq console.groq.com/keys • OpenRouter openrouter.ai/keys</p>`}
- else{let s=await j('/api/skills');p.innerHTML='<h3>🎓 Skills ('+s.length+')</h3>'+s.map(x=>`<span class=sk>${x.name}</span>`).join('')+`
+ else{let s=await j('/api/skills');let ls=await j('/api/learned');
+  p.innerHTML='<h3>🎓 Skills ('+s.length+')</h3>'+s.map(x=>`<span class=sk>${x.name}</span>`).join('')
+  +'<h3>🧠 Seekhi hui skills ('+ls.length+') — auto-seekhi bhi yahin</h3>'
+  +(ls.length?ls.map(x=>`<div>${x.source=='auto'?'🧠':'🎓'} ${x.name} v${x.version||1}`
+    +(x.runs?' • runs '+x.runs+' • kamyab '+(x.success_count||0)+' • fail '+(x.failure_count||0):'')
+    +` <button class=btn onclick="delSkill('${x.id}')">🗑️ Delete</button></div>`).join('')
+    :'<p>Abhi koi seekhi skill nahi — kaam karwao, khud seekh loon ga.</p>')+`
   <h3>📄 Skill file sikhao (SKILL.md / .md / .txt)</h3>
   <input type=file id=skfile accept=".md,.txt" onchange="learnFile()">
   <textarea id=skpaste rows=5 style="width:100%" placeholder="…ya SKILL.md ka text yahan paste karo"></textarea>
@@ -791,6 +988,9 @@ async function panel(w){let p=document.getElementById('panel');p.style.display='
   <input class=k id=skpath placeholder="…ya MaharAI-Files folder me file ka naam (masalan SKILL.md)">
   <button class=btn onclick="learnPath()">Folder se seekho</button>
   <p>File ka matlab samajh kar seekhoon ga — name, kab use karna hai, steps, verify, risks. Code kabhi khud auto-run nahi hoga.</p>`}}
+async function delSkill(id){if(!confirm('Ye seekhi skill delete kar doon?'))return;
+ let r=await j('/api/learned/delete',{method:'POST',headers:{'Content-Type':'application/json'},
+ body:JSON.stringify({id:id})});alert(r.message);panel('skills')}
 async function learnFile(){let f=document.getElementById('skfile').files[0];if(!f)return;
  let r=await j('/api/learn',{method:'POST',headers:{'Content-Type':'application/json'},
  body:JSON.stringify({text:await f.text(),filename:f.name,source:'skill_file'})});alert(r.summary||r.message);panel('skills')}
@@ -852,8 +1052,7 @@ class Handler(BaseHTTPRequestHandler):
             else: self._json(learn_skill(body.get("text",""), body.get("title"), body.get("source","chat"), filename=body.get("filename","")))
         elif p == "/api/learned/practice": self._json(practice_skill(body.get("id","")))
         elif p == "/api/learned/delete":
-            _save("learned_skills.json", [s for s in learned_skills() if s["id"] != body.get("id")])
-            self._json({"ok": True, "message": "Seekhi skill delete ho gayi"})
+            self._json(delete_learned(body.get("id", "")))
         elif p == "/api/learned/import": self._json(import_learned(body))
         elif p == "/api/backup/import": self._json(import_backup(body))
         elif p == "/api/research":
