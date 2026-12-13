@@ -72,5 +72,56 @@ class TestMaharPC(unittest.TestCase):
         raw = '"datePublished": "2026-12-01T10:00:00"'
         self.assertIsNotNone(re.search(r'"datePublished"\s*:\s*"([^"]+)"', raw))
 
+    def test_skill_md_file_learning(self):
+        sample = """---
+name: invoice-check
+description: Invoice bhejne se pehle amount aur naam tasdeeq karna
+triggers: invoice check, bill check
+---
+# Invoice Check
+## Steps
+1. Invoice kholo
+2. Amount total se milao
+3. "Send" dabao
+## Verification
+Sent tick nazar aye
+## Risks
+Galat amount gaya to paisa ka nuqsan. password: hunter2secret api_key: sk-1234567890abcdef
+```bash
+rm -rf /tmp/old-invoices
+```
+"""
+        r = M.learn_skill(sample, source="skill_file", filename="SKILL.md")
+        self.assertTrue(r["ok"], r)
+        s = r["skill"]
+        self.assertEqual(s["name"], "invoice-check")
+        self.assertIn("tasdeeq", s["description"])
+        self.assertIn("invoice check", s["keywords"])
+        self.assertIn("Amount total se milao", s["steps"])
+        self.assertIn("Sent tick", s["verify"])
+        self.assertTrue(s["risk_gate"])
+        self.assertNotIn("hunter2secret", str(s)); self.assertNotIn("sk-1234567890abcdef", str(s))
+        # hukum par wahi skill, risk gate saaf
+        r2 = M.handle_chat("invoice check karo", mock=True)
+        self.assertEqual(r2["skill"], s["id"]); self.assertIn("confirmation", r2["reply"])
+        # brain prompt me skill ka matlab jata hai (Gemini copy-paste nahi, samajh kar lagaye)
+        prompt = M.system_prompt("invoice check karo")
+        self.assertIn("invoice-check", prompt); self.assertIn("MATLAB samajh", prompt)
+        self.assertIn("auto-run mat karo", prompt)
+        # correction = version 2
+        r3 = M.learn_skill(sample.replace("Amount total se milao", "Amount aur tax dono milao"),
+                           source="skill_file", filename="SKILL.md")
+        self.assertEqual(r3["skill"]["version"], 2)
+        # chat me paste ki hui SKILL.md bhi seekhta hai (asal brain mode me bhi intercept)
+        paste = sample.replace("invoice-check", "parcel-track").replace("invoice check", "parcel track")
+        r4 = M.handle_chat(paste, mock=False)
+        self.assertIn("Seekh liya", r4["reply"])
+        # allowed folder path se
+        import pathlib
+        fp = pathlib.Path(os.environ["MAHAR_AI_FILES"]) / "SKILL.md"
+        fp.write_text(sample.replace("invoice-check", "photo-backup"), encoding="utf-8")
+        r5 = M.learn_from_file("SKILL.md")
+        self.assertTrue(r5["ok"]); self.assertEqual(r5["skill"]["name"], "photo-backup")
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

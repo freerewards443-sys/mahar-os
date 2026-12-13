@@ -32,6 +32,22 @@ Key na ho to app mock/teacher mode me jawab deti hai; asal dimaag key se chalega
 - Voice: browser mic (Chrome/Edge) se bol kar hukum
 - 📧 Muse ko report (email tayyar, Send tum dabao ge), ⬆️ update check
 
+## 🎓 Skill file sikhao (SKILL.md)
+
+Haan — **SKILL.md / .md / .txt skill file do, Mahar AI us ka matlab samajh kar seekh lega**
+(copy-paste nahi). Teen tareeqay:
+
+1. **🎓 Skills** button → file choose karo (upload)
+2. Wahi panel me file ka text **paste** karo — ya chat me seedha SKILL.md paste kar do
+3. File `~/MaharAI-Files/` folder me rakho aur naam likh kar sikhao
+
+File se ye nikalta hai: `name`, `description` (matlab), `triggers` (kab use karna hai),
+`## Steps`, `## Verification`, `## Risks`. Phir hukum par wahi skill chalti hai aur
+Gemini ko skill ka matlab prompt me jata hai taake haal ke hisaab se lagaye.
+Dobara corrected file do to skill ka **naya version** ban jata hai.
+Password/API key file me ho to save nahi hota (chhupa diya jata hai), aur file ke
+code/commands **kabhi khud auto-run nahi hote** — risk wale step par pehle confirmation.
+
 ## Imandari wali baatein
 
 - Key storage obfuscation hai, bank-grade encryption nahi — PC apna rakho, key share mat karo.
