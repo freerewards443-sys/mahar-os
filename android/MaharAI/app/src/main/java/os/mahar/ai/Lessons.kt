@@ -23,11 +23,16 @@ object Lessons {
     fun taskKey(raw: String): String {
         var t = AppMastery.normalize(raw)
         for ((alias, canon) in AppMastery.ALIASES) {
+            // Action lafz alias me na khoye: "download" -> "files" ban
+            // jaye to download wala hukum upload replay se match ho
+            // sakta hai (test ne pakra tha)
+            if (alias in ACTION_WORDS) continue
             t = t.replace(Regex("\\b" + Regex.escape(alias) + "\\b"), canon)
         }
         val stop = setOf("bhai", "yaar", "please", "zara", "mujhe", "mere", "mera",
             "meri", "ko", "par", "pe", "mein", "me", "ka", "ki", "ke", "hai",
-            "ho", "kar", "karo", "karna", "do", "de", "aur", "aik", "ek")
+            "ho", "kar", "karo", "karna", "do", "de", "aur", "aik", "ek",
+            "se", "bhi", "wala", "wali", "ab", "phir", "dusri", "dusra")
         val words = t.split(" ").filter { it.isNotBlank() && it !in stop }
         return words.distinct().sorted().joinToString(" ").take(80)
     }
