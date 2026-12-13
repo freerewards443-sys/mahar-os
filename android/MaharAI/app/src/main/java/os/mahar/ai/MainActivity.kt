@@ -49,6 +49,10 @@ class MainActivity : Activity() {
     private lateinit var speakerBtn: TextView
     private lateinit var researchChip: TextView
     private lateinit var offlineChip: TextView
+    private lateinit var dataChip: TextView
+    private lateinit var queueChip: TextView
+    private var executingQueuedId: Long = -1L
+    private var netCallback: android.net.ConnectivityManager.NetworkCallback? = null
     private var researchOn = false
     @Volatile private var busy = false
     private var typingRow: View? = null
@@ -117,6 +121,9 @@ class MainActivity : Activity() {
         if (intent?.getBooleanExtra("show_bubble", false) == true) {
             OverlayService.show(this)
         }
+        // v2.2: net aate hi offline queue khud chale
+        registerNetCallback()
+        main.postDelayed({ drainQueue() }, 2000)
     }
 
     override fun onNewIntent(intent: Intent?) {
@@ -140,6 +147,8 @@ class MainActivity : Activity() {
         if (::accBanner.isInitialized) updateAccBanner()
         updateSpeakerIcon()
         if (::callChip.isInitialized) updateCallChip()
+        updateDataChip(); updateQueueChip()
+        main.postDelayed({ drainQueue() }, 800)
         // Wapsi par call report (boli + notification)
         try { CallMode.announcePendingReports(this) } catch (e: Exception) { }
         // Mic ON chhoda tha aur bubble nahi hai to chat me hi sunna jaari rakho
@@ -355,6 +364,34 @@ class MainActivity : Activity() {
             startActivity(Intent(this, FeaturesActivity::class.java))
         }
         chipRow.addView(featuresChip, fclp)
+        // v2.2: Seekho / Data Bachao / Offline queue chips
+        val seekhoChip = Ui.chip(this, p, "🎓 Seekho")
+        val sklp = Ui.lp(LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT)
+        sklp.leftMargin = Ui.dp(this, 8)
+        seekhoChip.setOnClickListener { showSeekhoDialog() }
+        chipRow.addView(seekhoChip, sklp)
+        dataChip = Ui.chip(this, p, "")
+        val dclp = Ui.lp(LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT)
+        dclp.leftMargin = Ui.dp(this, 8)
+        dataChip.setOnClickListener {
+            Prefs.setDataBachao(this, !Prefs.dataBachao(this))
+            updateDataChip()
+            if (::web.isInitialized) applyWebSettings()
+            Toast.makeText(this, if (Prefs.dataBachao(this))
+                "📶 Data Bachao ON — text-only, tasveer/video auto-load band, " +
+                "bari download sirf Wi-Fi par"
+            else "Data Bachao OFF", Toast.LENGTH_LONG).show()
+        }
+        chipRow.addView(dataChip, dclp)
+        queueChip = Ui.chip(this, p, "")
+        val qclp = Ui.lp(LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT)
+        qclp.leftMargin = Ui.dp(this, 8)
+        queueChip.setOnClickListener { showQueueDialog() }
+        chipRow.addView(queueChip, qclp)
+        updateDataChip(); updateQueueChip()
         // Feature toggles: OFF feature home se chhup jata hai
         if (!FeatureToggles.isOn(this, "games"))
             gamesChip.visibility = View.GONE
@@ -532,6 +569,149 @@ class MainActivity : Activity() {
         researchChip.setTextColor(if (researchOn) p.onAccent else p.text)
     }
 
+    private fun updateDataChip() {
+        if (!::dataChip.isInitialized) return
+        val on = Prefs.dataBachao(this)
+        dataChip.text = "📶 Data Bachao: " + if (on) "ON" else "OFF"
+        dataChip.background = if (on) Ui.rounded(p.accent, 20f, this)
+            else Ui.rounded(p.surface, 20f, this, p.border, 1)
+        dataChip.setTextColor(if (on) p.onAccent else p.text)
+    }
+
+    private fun updateQueueChip() {
+        if (!::queueChip.isInitialized) return
+        val n = try { OfflineQueue.list(this).size } catch (e: Exception) { 0 }
+        queueChip.visibility = if (n > 0) View.VISIBLE else View.GONE
+        queueChip.text = "🕐 Queue ($n)"
+    }
+
+    /** 🎓 Seekho: seekhi skills + tareeqa + export. */
+    private fun showSeekhoDialog() {
+        val skills = try { Seekho.all(this) } catch (e: Exception) { emptyList() }
+        val msg = StringBuilder()
+        msg.append("Aik Baar Seekho — teen tareeqay:\n")
+        msg.append("1) Skill file (SKILL.md/.md/.txt) 📎 attach karo\n")
+        msg.append("2) Chat me batao: \"seekho: chai banana: paani ubalo -> " +
+            "patti dalo -> doodh dalo\"\n")
+        msg.append("3) Screenshot/video attach kar ke likho \"ye seekh lo\"\n\n")
+        msg.append(if (skills.isEmpty()) "Abhi koi skill nahi seekhi."
+            else Seekho.summaryList(this))
+        android.app.AlertDialog.Builder(this)
+            .setTitle("🎓 Seekhi hui skills (${skills.size})")
+            .setMessage(msg.toString())
+            .setPositiveButton("📤 Skills export karo") { _, _ ->
+                try {
+                    val f = java.io.File(FileBridge.inboxDir(this),
+                        "mahar-learned-skills.json")
+                    f.writeText(Seekho.exportJson(this))
+                    FileBridge.shareFile(this, f,
+                        "Seekhi skills bhejo (PC me bhi chalegi)")
+                } catch (e: Exception) {
+                    Toast.makeText(this, "Export nahi hua", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("Band karo", null)
+            .show()
+    }
+
+    /** 🕐 Offline queue: dekho / chalao / cancel. */
+    private fun showQueueDialog() {
+        val items = OfflineQueue.list(this)
+        if (items.isEmpty()) {
+            Toast.makeText(this, "Queue khaali hai", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val labels = items.map {
+            (if (it.risky) "⚠️ " else "🕐 ") + it.text.take(60)
+        }.toTypedArray()
+        android.app.AlertDialog.Builder(this)
+            .setTitle("🕐 Offline hukum queue (${items.size})")
+            .setMessage("Net aate hi ye khud chalenge. Kisi par dabao to " +
+                "abhi chalao ya cancel karo.")
+            .setItems(labels) { _, which ->
+                val item = items[which]
+                android.app.AlertDialog.Builder(this)
+                    .setTitle(item.text.take(80))
+                    .setMessage(if (item.risky)
+                        "Ye risky kaam hai — chalane se pehle tumhari ijazat chahiye."
+                    else "Ye hukum queue me hai.")
+                    .setPositiveButton("▶ Abhi chalao") { _, _ ->
+                        OfflineQueue.remove(this, item.id)
+                        updateQueueChip()
+                        executingQueuedId = item.id
+                        sendMessage(item.text)
+                    }
+                    .setNegativeButton("✕ Cancel karo") { _, _ ->
+                        OfflineQueue.remove(this, item.id)
+                        updateQueueChip()
+                        Toast.makeText(this, "Queue se hata diya",
+                            Toast.LENGTH_SHORT).show()
+                    }
+                    .setNeutralButton("Rehne do", null)
+                    .show()
+            }
+            .setNegativeButton("Band karo", null)
+            .show()
+    }
+
+    /**
+     * Net aa gaya: queue ka pehla hukum khud chalao.
+     * Risky hukum par pehle ijazat — notification + chat me sawal.
+     */
+    private fun drainQueue() {
+        if (busy || !Offline.isOnline(this)) return
+        val items = try { OfflineQueue.list(this) } catch (e: Exception) { return }
+        if (items.isEmpty()) { updateQueueChip(); return }
+        val item = items.first()
+        if (item.risky) {
+            OfflineQueue.notify(this, "🕐 Queue wala hukum ijazat mangta hai",
+                item.text.take(90))
+            runOnUiThread {
+                addBubble("ai", "🕐 Net aa gaya. Queue wala hukum risky hai, " +
+                    "is liye pehle tumhari ijazat chahiye:\n\"" + item.text +
+                    "\"\nChalaun?", animate = true)
+                val yes = actionBtn("▶ Haan chalao") {
+                    OfflineQueue.remove(this, item.id)
+                    updateQueueChip()
+                    executingQueuedId = item.id
+                    sendMessage(item.text)
+                }
+                chatBox.addView(yes)
+                val no = actionBtn("✕ Cancel karo") {
+                    OfflineQueue.remove(this, item.id)
+                    updateQueueChip()
+                    addBubble("ai", "Queue wala hukum cancel kar diya.",
+                        animate = true)
+                }
+                chatBox.addView(no)
+                scrollToBottom()
+            }
+            return
+        }
+        OfflineQueue.remove(this, item.id)
+        updateQueueChip()
+        executingQueuedId = item.id
+        OfflineQueue.notify(this, "🕐 Queue wala hukum chal raha hai",
+            item.text.take(90))
+        runOnUiThread { sendMessage(item.text) }
+    }
+
+    private fun registerNetCallback() {
+        if (netCallback != null) return
+        try {
+            val cm = getSystemService(android.content.Context
+                .CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+            val cb = object : android.net.ConnectivityManager
+                .NetworkCallback() {
+                override fun onAvailable(network: android.net.Network) {
+                    main.postDelayed({ drainQueue() }, 1200)
+                }
+            }
+            cm.registerDefaultNetworkCallback(cb)
+            netCallback = cb
+        } catch (e: Exception) { }
+    }
+
     private fun updateCallChip() {
         if (!::callChip.isInitialized) return
         val on = CallMode.enabled(this)
@@ -704,6 +884,11 @@ class MainActivity : Activity() {
         s.builtInZoomControls = true
         s.displayZoomControls = false
         s.mediaPlaybackRequiresUserGesture = false
+        // Data Bachao: tasveer/video auto-load band, sirf text
+        val dataBachao = try { Prefs.dataBachao(this) } catch (e: Exception) { false }
+        s.loadsImagesAutomatically = !dataBachao
+        s.blockNetworkImage = dataBachao
+        if (dataBachao) s.mediaPlaybackRequiresUserGesture = true
         if (desktopMode) {
             s.userAgentString = "Mozilla/5.0 (X11; Linux x86_64) " +
                 "AppleWebKit/537.36 (KHTML, like Gecko) " +
@@ -1664,6 +1849,13 @@ class MainActivity : Activity() {
 
     private var pendingSendAtts: List<Attachments.Att> = emptyList()
 
+    private fun readAttText(att: Attachments.Att): String = try {
+        contentResolver.openInputStream(att.uri)?.use {
+            it.readBytes().take(2_000_000).toByteArray()
+                .toString(Charsets.UTF_8)
+        } ?: ""
+    } catch (e: Exception) { "" }
+
     private fun sendMessage(rawText: String) {
         val text = rawText.trim()
         if ((text.isEmpty() && pendingAtts.isEmpty()) || busy) return
@@ -1698,10 +1890,94 @@ class MainActivity : Activity() {
             if (pendingSendAtts.isNotEmpty()) {
                 val atts = pendingSendAtts
                 pendingSendAtts = emptyList()
+                // v2.2 SEEKHO: skill file / backup / screenshot-video se seekhna
+                val learnIntent = Seekho.isLearnCommand(lastUserText) ||
+                    lastUserText.lowercase().let {
+                        it.contains("seekh") || it.contains("sikha") ||
+                        it.contains("skill") || it.contains("import") ||
+                        it.contains("backup")
+                    }
+                for (att in atts) {
+                    val lower = att.name.lowercase()
+                    val isText = lower.endsWith(".md") || lower.endsWith(".txt") ||
+                        lower.endsWith(".json") || att.mime.startsWith("text")
+                    if (isText) {
+                        val body = readAttText(att)
+                        if (body.isNotBlank() &&
+                            (body.contains("mahar-learned-skills/1") ||
+                             body.contains("mahar-ai-backup/1"))) {
+                            finishAnswer(chat, Backup.importJson(this, body, null))
+                            return
+                        }
+                        if (body.isNotBlank() &&
+                            (learnIntent || Seekho.looksLikeSkillFile(body) ||
+                             lower == "skill.md")) {
+                            val r = Seekho.learn(this, body, "skill_file", att.name)
+                            finishAnswer(chat, "🎓 " + r.message)
+                            return
+                        }
+                    }
+                }
+                if (learnIntent && atts.any {
+                        it.mime.startsWith("image") ||
+                        it.mime.startsWith("video") }) {
+                    // Dekh kar seekho: vision se steps nikalo, skill banao
+                    val seen = Attachments.analyze(this, atts,
+                        "Is screenshot/video ko gaur se dekho. Jo kaam ho raha " +
+                        "hai us ke steps numbered list me likho: pehle kya, " +
+                        "phir kya, konsa button/label dabana hai, aakhir me " +
+                        "verify kaise hoga. Sirf steps likho, lecture nahi.") {
+                        step -> addStep(step)
+                    }
+                    val title = lastUserText.replace(
+                        Regex("(?i)ye|yeh|seekh lo|sikha do|skill"), "")
+                        .trim().take(50)
+                    val r = Seekho.learn(this, seen, "screenshot",
+                        atts.first().name)
+                    finishAnswer(chat, "👁️ Dekh kar seekh liya.\n🎓 " + r.message +
+                        if (title.isNotBlank()) "" else "")
+                    return
+                }
                 val answer = Attachments.analyze(this, atts, lastUserText) {
                     step -> addStep(step)
                 }
                 finishAnswer(chat, answer)
+                return
+            }
+            // v2.2: chat bata kar / skill file paste kar ke seekhna
+            if (Seekho.isLearnCommand(lastUserText) ||
+                Seekho.looksLikeSkillFile(lastUserText)) {
+                val r = Seekho.learn(this, Seekho.learnBody(lastUserText),
+                    "chat")
+                finishAnswer(chat, "🎓 " + r.message)
+                return
+            }
+            val low22 = lastUserText.lowercase()
+            if (low22.contains("seekhi skill") ||
+                low22.contains("seekhi hui skill") ||
+                low22 == "skills dikhao") {
+                finishAnswer(chat, "🎓 Seekhi hui skills:\n" +
+                    Seekho.summaryList(this))
+                return
+            }
+            if (low22.contains("data bachao")) {
+                val on = !(low22.contains("off") || low22.contains("band"))
+                Prefs.setDataBachao(this, on)
+                runOnUiThread {
+                    updateDataChip()
+                    if (::web.isInitialized) applyWebSettings()
+                }
+                finishAnswer(chat, if (on)
+                    "📶 Data Bachao ON kar diya — ab text-only jawab, " +
+                    "browser me tasveer/video auto-load band, research " +
+                    "sirf khulasa, awaaz offline, bari download sirf Wi-Fi par."
+                else "📶 Data Bachao OFF kar diya.")
+                return
+            }
+            if (low22.contains("queue") &&
+                (low22.contains("dikhao") || low22.contains("kya hai") ||
+                 low22.contains("list"))) {
+                finishAnswer(chat, OfflineQueue.summary(this))
                 return
             }
             // FEATURE COMMANDS: reminder / kharcha / briefing (local, tez)
@@ -1857,11 +2133,24 @@ class MainActivity : Activity() {
                     "ai" -> history.add(AiEngine.Turn("assistant", m.text))
                 }
             }
-            // Internet/API key na ho to saaf batao + offline salahiyat dikhao
+            // Internet/API key na ho: hukum QUEUE me save, net aate hi khud
             if (!Prefs.hasAnyKey(this) || !Offline.isOnline(this)) {
-                val why = if (!Prefs.hasAnyKey(this))
-                    "Abhi API key nahi lagi, is liye online dimaag nahi chal sakta."
-                else "Internet band hai, is liye online jawab nahi de sakta."
+                if (!Offline.isOnline(this) && Prefs.hasAnyKey(this)) {
+                    val item = OfflineQueue.enqueue(this, lastUserText)
+                    runOnUiThread { updateQueueChip() }
+                    finishAnswer(chat,
+                        "📴 Internet band hai — tumhara hukum queue me save " +
+                        "kar liya hai 🕐\n\"" + item.text + "\"\n" +
+                        "Net aate hi khud chala kar report doon ga, dobara " +
+                        "kehna nahi parega." +
+                        if (item.risky) "\n⚠️ Ye risky kaam hai — chalane se " +
+                            "pehle tumhari ijazat loon ga." else "" +
+                        "\n\nTab tak offline kaam chal sakte hain:\n" +
+                        Offline.offlineHelp())
+                    return
+                }
+                val why = "Abhi API key nahi lagi, is liye online dimaag " +
+                    "nahi chal sakta."
                 finishAnswer(chat, "📴 $why\n\n" + Offline.offlineHelp())
                 return
             }
@@ -1871,7 +2160,7 @@ class MainActivity : Activity() {
                 showBrowser()
                 val result = loadAndRead(normalizeUrl(fast.query))
                 history.add(AiEngine.Turn("user",
-                    "TOOL RESULT: " + result.take(3500) +
+                    "TOOL RESULT: " + result.take(if (Prefs.dataBachao(this)) 1400 else 3500) +
                     "\nAb is search result se mukammal jawab do, links ke saath."))
             }
 
@@ -2029,6 +2318,13 @@ class MainActivity : Activity() {
             typewriterBubble(answer)
         }
         AgentState.updateStatus("Ho gaya ✅ — mic dabao aur agla hukum do")
+        // Queue wala hukum mukammal: report notification + agla chalao
+        if (executingQueuedId >= 0) {
+            executingQueuedId = -1L
+            OfflineQueue.notify(this, "🕐 Queue wala hukum ho gaya ✅",
+                answer.take(110))
+            main.postDelayed({ drainQueue() }, 1500)
+        }
         // Voice rule: app andar text only, bubble par awaaz
         if (Prefs.shouldSpeakReply(this,
                 OverlayService.ownAppForeground()))
@@ -2732,7 +3028,8 @@ class MainActivity : Activity() {
         }
         latch.await(10, TimeUnit.SECONDS)
         Thread.sleep(900)
-        return result + "\n\n" + readPage().take(3500)
+        return result + "\n\n" + readPage().take(
+            if (Prefs.dataBachao(this)) 1400 else 3500)
     }
 
     private fun readPage(): String {

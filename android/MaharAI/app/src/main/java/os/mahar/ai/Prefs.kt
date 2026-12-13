@@ -228,6 +228,9 @@ object Prefs {
     /** Bubble mic toggle — OFF ho to speech recognition bilkul nahi chalti. */
     fun micEnabled(ctx: Context): Boolean = sp(ctx).getBoolean("mic_enabled", false)
     fun setMicEnabled(ctx: Context, v: Boolean) { sp(ctx).edit().putBoolean("mic_enabled", v).apply() }
+    /** Data Bachao: ON ho to online awaaz band + bari download sirf Wi-Fi par. */
+    fun dataBachao(ctx: Context): Boolean = sp(ctx).getBoolean("data_bachao", false)
+    fun setDataBachao(ctx: Context, v: Boolean) { sp(ctx).edit().putBoolean("data_bachao", v).apply() }
     /** Upload defaults — autonomy: sawal kam, kaam zyada. Settings se badlo. */
     fun defaultVisibility(ctx: Context): String =
         sp(ctx).getString("upload_visibility", "Public") ?: "Public"

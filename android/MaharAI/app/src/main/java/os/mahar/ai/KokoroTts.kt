@@ -58,6 +58,11 @@ object KokoroTts {
 
     fun download(ctx: Context, onProgress: (Int) -> Unit,
                  onDone: (Boolean, String) -> Unit) {
+        // Data Bachao ON + Wi-Fi nahi = voice pack download roko
+        if (!DataBachao.canBigDownload(ctx)) {
+            onDone(false, DataBachao.BLOCKED_MSG)
+            return
+        }
         Thread {
             try {
                 val tmp = File(ctx.cacheDir, "kokoro.tar.bz2")

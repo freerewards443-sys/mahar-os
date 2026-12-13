@@ -57,6 +57,7 @@ class SettingsActivity : Activity() {
         root.addView(Ui.space(this, 18))
 
         providersSection()
+        seekhoDataSection()
         featuresSection()
         skillsSection()
         callModeSection()
@@ -72,6 +73,60 @@ class SettingsActivity : Activity() {
         aboutSection()
         setContentView(scroll)
         refreshPerms()
+    }
+
+    /** v2.2: Aik Baar Seekho + Data Bachao + Offline queue. */
+    private fun seekhoDataSection() {
+        sectionTitle("🎓 Aik Baar Seekho · 📶 Data Bachao")
+        val card = Ui.card(this, p)
+        val skills = try { Seekho.all(this) } catch (e: Exception) { emptyList() }
+        card.addView(Ui.text(this,
+            "Skill file (SKILL.md/.md/.txt) chat me attach karo, ya batao " +
+            "\"seekho: ...\", ya screenshot/video de kar \"ye seekh lo\" — " +
+            "aik baar me seekh loon ga. PC wala backup/skills file bhi " +
+            "attach karo to merge ho jayega, purana delete nahi hoga.\n" +
+            "Seekhi skills: ${skills.size}" +
+            if (skills.isNotEmpty()) "\n" + Seekho.summaryList(this) else "",
+            13f, p.muted))
+        card.addView(Ui.space(this, 12))
+        card.addView(switchRow("📶 Data Bachao mode",
+            "Text-only jawab, browser me tasveer/video auto-load band, " +
+            "research sirf khulasa, awaaz offline, bari download sirf Wi-Fi par",
+            Prefs.dataBachao(this)) { on ->
+            Prefs.setDataBachao(this, on)
+            Toast.makeText(this, if (on) "Data Bachao ON" else "Data Bachao OFF",
+                Toast.LENGTH_SHORT).show()
+        })
+        card.addView(Ui.space(this, 12))
+        val queue = try { OfflineQueue.list(this) } catch (e: Exception) { emptyList() }
+        card.addView(Ui.text(this,
+            "🕐 Offline hukum queue: ${queue.size} hukum intezaar me hain. " +
+            "Net aate hi khud chalenge (risky par pehle ijazat).",
+            13f, p.muted))
+        if (queue.isNotEmpty()) {
+            card.addView(Ui.space(this, 8))
+            val clearBtn = Ui.ghostButton(this, p, "🕐 Queue saaf karo")
+            clearBtn.setOnClickListener {
+                OfflineQueue.clear(this)
+                Toast.makeText(this, "Queue saaf ho gayi", Toast.LENGTH_SHORT).show()
+                recreate()
+            }
+            card.addView(clearBtn, Ui.lp())
+        }
+        card.addView(Ui.space(this, 8))
+        val exportBtn = Ui.ghostButton(this, p, "📤 Seekhi skills export karo")
+        exportBtn.setOnClickListener {
+            try {
+                val f = java.io.File(FileBridge.inboxDir(this),
+                    "mahar-learned-skills.json")
+                f.writeText(Seekho.exportJson(this))
+                FileBridge.shareFile(this, f, "Seekhi skills bhejo")
+            } catch (e: Exception) {
+                Toast.makeText(this, "Export nahi hua", Toast.LENGTH_SHORT).show()
+            }
+        }
+        card.addView(exportBtn, Ui.lp())
+        root.addView(card)
     }
 
     private fun updateSection() {

@@ -32,6 +32,15 @@ object Knowledge {
         // Self-learning: user ki sikhai baatein + pehle kamyab tareeqa
         sb.append(Lessons.lessonsPrompt(ctx))
         if (userText.isNotBlank()) sb.append(Lessons.similarPrompt(ctx, userText))
+        // Aik Baar Seekho: seekhi hui skill ka matlab prompt me
+        try { sb.append(Seekho.promptFor(ctx, userText)) } catch (e: Exception) { }
+        // Data Bachao: kam internet wala jawab
+        try {
+            if (Prefs.dataBachao(ctx)) sb.append(
+                "\nDATA BACHAO MODE ON hai: jawab chhota aur text-only rakho, " +
+                "tasveer/video khud mat mango/load karo, research me sirf " +
+                "khulasa + link do, bari download Wi-Fi ke baghair mat karo.\n")
+        } catch (e: Exception) { }
         // Gallery "Mahar AI" folder ki halat (upload ke liye)
         try { sb.append(GalleryFolder.promptContext(ctx)) } catch (e: Exception) { }
         // Accessibility ki asal halat — andaza nahi

@@ -621,4 +621,21 @@ class CoreLogicTest {
         assertTrue(out.any { it.key == "poll banana" })
         assertEquals("[9]", out.first { it.key == "youtube upload" }.stepsJson)
     }
+
+    @Test fun browserLoginSwitchCloseSkillSelection() {
+        fun best(text: String) = Skills.ALL
+            .maxByOrNull { Skills.score(it, text) }?.id
+        assertEquals("website_login", best("website par login karo"))
+        assertEquals("website_login", best("session expire ho gaya hai"))
+        assertEquals("browser_switch_close", best("account switch karo"))
+        assertEquals("browser_switch_close", best("browser band karo"))
+        assertEquals("browser_switch_close", best("tab band karo"))
+        assertEquals("browser_switch_close", best("doosri profile kholo"))
+        // Login skill me gatekeeper usool mojood hon
+        val login = Skills.ALL.first { it.id == "website_login" }
+        assertTrue(login.steps.contains("pending"))
+        assertTrue(login.verification.contains("LIVE") ||
+            login.structure.contains("LIVE-CHECK"))
+        assertTrue(Lessons.PC_SEED_LESSONS.size >= 10)
+    }
 }

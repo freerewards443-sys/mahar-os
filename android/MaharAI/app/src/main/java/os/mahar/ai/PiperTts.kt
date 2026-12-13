@@ -158,6 +158,11 @@ object PiperTts {
     /** Voice pack download. onProgress 0..100, -1 = files khul rahi hain. */
     fun downloadPack(ctx: Context, id: String, onProgress: (Int) -> Unit,
                      onDone: (Boolean, String) -> Unit) {
+        // Data Bachao ON + Wi-Fi nahi = voice pack download roko
+        if (!DataBachao.canBigDownload(ctx)) {
+            onDone(false, DataBachao.BLOCKED_MSG)
+            return
+        }
         Thread {
             try {
                 val pack = pack(id)

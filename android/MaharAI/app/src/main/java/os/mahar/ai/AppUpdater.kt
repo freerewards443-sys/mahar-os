@@ -123,6 +123,13 @@ object AppUpdater {
 
     private fun download(act: Activity, rel: Release,
                          onMessage: (String) -> Unit) {
+        // Data Bachao ON + Wi-Fi nahi = bari APK download roko
+        if (!DataBachao.canBigDownload(act)) {
+            Toast.makeText(act, DataBachao.BLOCKED_MSG,
+                Toast.LENGTH_LONG).show()
+            onMessage(DataBachao.BLOCKED_MSG)
+            return
+        }
         val bar = ProgressBar(act, null,
             android.R.attr.progressBarStyleHorizontal).apply {
             max = 100; progress = 0

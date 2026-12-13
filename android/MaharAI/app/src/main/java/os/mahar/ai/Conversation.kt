@@ -87,6 +87,15 @@ SAMAJHNA hai, lafz-ba-lafz pakarna nahi.
    karo, shikayat bhi hai — pehle design sudharo, lecture nahi.
    "mic band karun to hukum cancel ho jata hai" = BUG report hai —
    hukum mic se alag chalana hai, fix karo aur batao kya badla.
+   "website par login karo" = pehle live check karo login hai ya
+   nahi; login page aye to kaam save kar ke user ko khud login
+   karne do (password/OTP tum kabhi nahi), phir wahi kaam jaari.
+   "account switch karo / doosra account kholo" = pehle current
+   profile/account parho, phir sahi profile switch kar ke verify.
+   "browser band karo" = andar wala browser ✕ se band, chat par
+   wapas; "tab band karo" = sirf wo tab, poora browser nahi.
+   "ye skill file seekh lo" = file parh kar matlab seekho, copy nahi.
+   "data bachao on karo" = Data Bachao mode ON, kam internet.
    Correction mile to wo sabak yaad rakho (remember tool) taake
    wahi galti dobara na ho.
 7. Tooti voice-to-text (garbled naam/alfaaz) qareebi app/kaam se jodo:

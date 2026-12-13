@@ -254,8 +254,8 @@ class FilesActivity : Activity() {
 
     private fun showFileMenu(file: File) {
         val options = arrayOf(
-            "📂 Kholo", "💬 Chat me lagao", "📤 Share karo (Muse ko bhejo)",
-            "🗑 Delete karo")
+            "📂 Kholo", "💬 Chat me lagao", "🎓 Ye skill seekh lo",
+            "📤 Share karo (Muse ko bhejo)", "🗑 Delete karo")
         AlertDialog.Builder(this)
             .setTitle(file.name)
             .setItems(options) { _, which ->
@@ -265,8 +265,9 @@ class FilesActivity : Activity() {
                             "Is file ko kholne wali app phone me nahi mili.",
                             Toast.LENGTH_LONG).show()
                     1 -> attachToChat(file)
-                    2 -> FileBridge.shareFile(this, file, "File kis ko bhejoon?")
-                    3 -> AlertDialog.Builder(this)
+                    2 -> learnFromFile(file)
+                    3 -> FileBridge.shareFile(this, file, "File kis ko bhejoon?")
+                    4 -> AlertDialog.Builder(this)
                         .setTitle("File delete karoon?")
                         .setMessage("\"" + file.name + "\" inbox se delete ho jayegi.")
                         .setPositiveButton("Delete karo") { _, _ ->
@@ -277,6 +278,33 @@ class FilesActivity : Activity() {
                         .show()
                 }
             }
+            .show()
+    }
+
+    /** 🎓 Skill file / PC backup inbox se seedha seekho/import. */
+    private fun learnFromFile(file: File) {
+        val lower = file.name.lowercase()
+        if (!lower.endsWith(".md") && !lower.endsWith(".txt") &&
+            !lower.endsWith(".json")) {
+            Toast.makeText(this,
+                "Skill file .md/.txt/.json hoti hai — ye file seekh nahi sakta.",
+                Toast.LENGTH_LONG).show()
+            return
+        }
+        val body = try { file.readText().take(2_000_000) }
+            catch (e: Exception) { "" }
+        if (body.isBlank()) {
+            Toast.makeText(this, "File khaali hai.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val msg = if (body.contains("mahar-learned-skills/1") ||
+            body.contains("mahar-ai-backup/1"))
+            Backup.importJson(this, body, null)
+        else "🎓 " + Seekho.learn(this, body, "skill_file", file.name).message
+        AlertDialog.Builder(this)
+            .setTitle("🎓 Seekh liya")
+            .setMessage(msg)
+            .setPositiveButton("Theek hai", null)
             .show()
     }
 

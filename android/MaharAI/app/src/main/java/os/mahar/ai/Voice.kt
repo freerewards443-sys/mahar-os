@@ -211,8 +211,13 @@ object Voice {
             // Awaaz ka intekhab: default Microsoft online Uzma (natural
             // Pakistani Urdu). Online fail/internet na ho to offline
             // Piper, phir Google — khamoshi kabhi nahi.
+            // Data Bachao ON ho to online Edge/Azure awaaz bilkul skip —
+            // sirf offline Piper/Kokoro/Google, mobile data mehfooz.
+            val dataBachao = DataBachao.isOn(ctx)
+            val bachaoNote = if (dataBachao)
+                " (Data Bachao ON — online awaaz band)" else ""
             val choice = Prefs.voiceChoice(ctx)
-            if (choice == "uzma" || choice == "asad") {
+            if (!dataBachao && (choice == "uzma" || choice == "asad")) {
                 val voice = if (choice == "asad") EdgeTts.VOICE_ASAD
                     else EdgeTts.VOICE_UZMA
                 if (EdgeTts.speak(ctx, clean, voice)) {
@@ -223,7 +228,7 @@ object Voice {
             if (choice == "kokoro" && KokoroTts.isDownloaded(ctx)) {
                 if (KokoroTts.speak(ctx, clean)) {
                     Prefs.setVoiceStatus(ctx,
-                        "Kokoro Hindi awaaz (offline) ✅")
+                        "Kokoro Hindi awaaz (offline) ✅" + bachaoNote)
                     speaking = false
                     return@Thread
                 }
@@ -231,12 +236,13 @@ object Voice {
             if (choice != "google" && PiperTts.isDownloaded(ctx)) {
                 if (PiperTts.speak(ctx, clean)) {
                     Prefs.setVoiceStatus(ctx,
-                        "Piper offline awaaz (internet ke baghair) ✅")
+                        "Piper offline awaaz (internet ke baghair) ✅" + bachaoNote)
                     speaking = false
                     return@Thread
                 }
             }
-            Prefs.setVoiceStatus(ctx, "Google phone awaaz (offline) ✅")
+            Prefs.setVoiceStatus(ctx,
+                "Google phone awaaz (offline) ✅" + bachaoNote)
             var waited = 0
             while (!ttsReady && waited < 3000) { Thread.sleep(200); waited += 200 }
             val chunks = chunkSentences(SpeechText.prepare(clean))

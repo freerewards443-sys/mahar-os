@@ -300,6 +300,11 @@ object Backup {
             .put("k", l.key).put("c", l.command).put("s", l.stepsJson)
             .put("ts", l.ts))
         root.put("learned", learnedArr)
+        // Aik Baar Seekho skills bhi backup me (PC format, merge-safe)
+        try {
+            root.put("learned_skills",
+                JSONObject(Seekho.exportJson(ctx)).optJSONArray("skills"))
+        } catch (e: Exception) { }
         root.put("user_name", Prefs.userName(ctx))
         val reminders = JSONArray()
         for (r in Reminders.all(ctx)) reminders.put(JSONObject()
@@ -322,8 +327,96 @@ object Backup {
         return root.toString(2)
     }
 
+    /**
+     * PC se seekha hua mobile me: mahar-learned-skills/1 ya PC backup
+     * (mahar-ai-backup/1) — MERGE hota hai, purana kuch delete nahi.
+     */
+    fun importPc(ctx: Context, root: JSONObject): String? {
+        val format = root.optString("format")
+        val skillsArr = when {
+            format == "mahar-learned-skills/1" -> root.optJSONArray("skills")
+            format == "mahar-ai-backup/1" ->
+                root.optJSONArray("learned_skills")
+            root.has("skills") && root.has("memory") ->
+                root.optJSONArray("skills") // training backup shakl
+            else -> null
+        }
+        if (skillsArr == null && format != "mahar-ai-backup/1" &&
+            !root.has("memory")) return null
+        var skillMsg = ""
+        if (skillsArr != null) {
+            val wrapped = JSONObject()
+                .put("format", "mahar-learned-skills/1")
+                .put("skills", skillsArr)
+            skillMsg = Seekho.importJson(ctx, wrapped.toString()).message
+        }
+        // PC memory: lessons + pasand/rules merge (delete kabhi nahi)
+        var lessonCount = 0
+        val mem = root.optJSONObject("memory")
+        if (mem != null) {
+            val lessonsIn = mutableListOf<String>()
+            val la = mem.optJSONArray("lessons")
+            if (la != null) for (i in 0 until la.length()) {
+                val l = Seekho.scrub(la.optString(i)).trim()
+                if (l.isNotBlank()) lessonsIn.add(l)
+            }
+            if (lessonsIn.isNotEmpty()) {
+                Lessons.importMerge(ctx, lessonsIn, emptyList())
+                lessonCount = lessonsIn.size
+            }
+            for (section in listOf("preferences", "confirmation_rules")) {
+                val obj = mem.optJSONObject(section) ?: continue
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val v = Seekho.scrub(obj.optString(k)).trim()
+                    if (v.isNotBlank()) Prefs.addMemory(ctx,
+                        if (section == "confirmation_rules")
+                            "Rule ($k): $v" else "Pasand ($k): $v")
+                }
+            }
+        }
+        // PC chats bhi merge (id se duplicate nahi)
+        var chatCount = 0
+        val chatsArr = root.optJSONArray("chats")
+        if (chatsArr != null) {
+            val chats = Prefs.loadChats(ctx)
+            val have = chats.map { it.id }.toSet()
+            for (i in 0 until chatsArr.length()) {
+                val co = chatsArr.optJSONObject(i) ?: continue
+                val cid = co.optString("id")
+                if (cid.isNotBlank() && cid in have) continue
+                val msgs = mutableListOf<Prefs.Msg>()
+                val ma = co.optJSONArray("msgs")
+                    ?: co.optJSONArray("messages")
+                if (ma != null) for (j in 0 until ma.length()) {
+                    val mo = ma.optJSONObject(j) ?: continue
+                    msgs.add(Prefs.Msg(mo.optString("role"),
+                        mo.optString("text"), mo.optLong("time")))
+                }
+                if (msgs.isNotEmpty()) {
+                    chats.add(Prefs.Chat(
+                        cid.ifBlank {
+                            System.currentTimeMillis().toString() + "_pc" + i },
+                        co.optString("title", "PC chat"), msgs,
+                        System.currentTimeMillis()))
+                    chatCount++
+                }
+            }
+            if (chatCount > 0) Prefs.saveChats(ctx, chats)
+        }
+        return "PC se seekha hua mobile me aa gaya ✅ " +
+            listOf(skillMsg,
+                if (lessonCount > 0) "$lessonCount lessons merge huay" else "",
+                if (chatCount > 0) "$chatCount chats aayin" else "")
+                .filter { it.isNotBlank() }.joinToString(" · ") +
+            ". Purana kuch delete nahi hua."
+    }
+
     fun importJson(ctx: Context, raw: String, password: String?): String {
         val root = JSONObject(raw)
+        // PC formats pehle (skills/lessons backup)
+        importPc(ctx, root)?.let { return it }
         if (root.optString("app") != "Mahar AI")
             return "Ye Mahar AI ki backup file nahi lagti."
         var chatCount = 0
@@ -369,6 +462,14 @@ object Backup {
                     o.optString("c"), o.optString("s"), o.optLong("ts")))
             }
             Lessons.importMerge(ctx, lessonsIn, learnedIn)
+        }
+        // Seekhi skills (Aik Baar Seekho) merge — purani rehti hain
+        root.optJSONArray("learned_skills")?.let { arr ->
+            try {
+                Seekho.importJson(ctx, JSONObject()
+                    .put("format", "mahar-learned-skills/1")
+                    .put("skills", arr).toString())
+            } catch (e: Exception) { }
         }
         root.optString("user_name").takeIf { it.isNotBlank() }
             ?.let { Prefs.setUserName(ctx, it) }
