@@ -860,9 +860,9 @@ class SettingsActivity : Activity() {
         sectionTitle("🎓 Seekhi hui baatein")
         val card = Ui.card(this, p)
         card.addView(Ui.text(this,
-            "Jo kaam aik dafa kamyab ho jaye, us ka tareeqa main yaad kar " +
-            "leta hoon — agli dafa wahi hukum do ge to seedha wahi tareeqa " +
-            "chalega. Tum correction do (\"nahi, pehle X dabao\") to wo " +
+            "Jo kaam aik dafa kamyab ho jaye, us ka tareeqa main khud seekh " +
+            "leta hoon (\"seekho\" kehna nahi parta) — agli dafa wahi ya " +
+            "milta-julta hukum do ge to wahi tareeqa seedha, jaldi chalega. Tum correction do (\"nahi, pehle X dabao\") to wo " +
             "bhi seekh leta hoon. Ye sab sirf is phone par rehta hai.",
             13f, p.muted))
         val learned = Lessons.learned(this)
@@ -887,6 +887,13 @@ class SettingsActivity : Activity() {
             }
             row.addView(del)
             card.addView(row)
+            val secs = if (l.durationMs > 0)
+                " · aakhri dafa ${l.durationMs / 1000}s" else ""
+            val appTxt = if (l.app.isNotBlank()) " · ${l.app}" else ""
+            card.addView(Ui.text(this,
+                "   v${l.version} · ${l.runs} dafa chala · " +
+                "✅ ${l.successes} · ❌ ${l.failures}$secs$appTxt",
+                12f, p.muted))
         }
         for (lesson in lessons) {
             card.addView(Ui.space(this, 12))

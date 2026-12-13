@@ -32,45 +32,250 @@ object Lessons {
         return words.distinct().sorted().joinToString(" ").take(80)
     }
 
+    /**
+     * Seekha hua tareeqa (auto-learning v2.3). Naye fields default ke
+     * saath hain taake purana JSON/backup (sirf k/c/s/ts) bhi chal jaye.
+     * version: steps badle to +1. runs/successes/failures: replay aur
+     * record dono ginay jate hain. durationMs: aakhri kamyab run ka waqt.
+     * app/labels/verify: kis app me, konse labels dabay, aakhri result
+     * ki pehli line (tasdeeq ke liye).
+     */
     data class Learned(val key: String, val command: String,
-                       val stepsJson: String, val ts: Long)
+                       val stepsJson: String, val ts: Long,
+                       val version: Int = 1, val runs: Int = 0,
+                       val successes: Int = 0, val failures: Int = 0,
+                       val durationMs: Long = 0, val app: String = "",
+                       val labels: String = "", val verify: String = "")
+
+    fun learnedToJson(l: Learned): JSONObject = JSONObject()
+        .put("k", l.key).put("c", l.command).put("s", l.stepsJson)
+        .put("ts", l.ts).put("v", l.version).put("runs", l.runs)
+        .put("ok", l.successes).put("fail", l.failures)
+        .put("dur", l.durationMs).put("app", l.app)
+        .put("labels", l.labels).put("verify", l.verify)
+
+    /** Purana JSON (bina naye fields) bhi parh leta hai — defaults lagte hain. */
+    fun learnedFromJson(o: JSONObject): Learned = Learned(
+        o.optString("k"), o.optString("c"), o.optString("s"),
+        o.optLong("ts"), o.optInt("v", 1).coerceAtLeast(1),
+        o.optInt("runs"), o.optInt("ok"), o.optInt("fail"),
+        o.optLong("dur"), o.optString("app"), o.optString("labels"),
+        o.optString("verify"))
 
     fun learned(ctx: Context): MutableList<Learned> {
         val out = mutableListOf<Learned>()
         try {
             val arr = JSONArray(sp(ctx).getString("learned", "[]") ?: "[]")
-            for (i in 0 until arr.length()) {
-                val o = arr.getJSONObject(i)
-                out.add(Learned(o.optString("k"), o.optString("c"),
-                    o.optString("s"), o.optLong("ts")))
-            }
+            for (i in 0 until arr.length())
+                out.add(learnedFromJson(arr.getJSONObject(i)))
         } catch (e: Exception) { }
         return out
     }
 
     private fun saveLearned(ctx: Context, list: List<Learned>) {
         val arr = JSONArray()
-        for (l in list.takeLast(40)) {
-            arr.put(JSONObject().put("k", l.key).put("c", l.command)
-                .put("s", l.stepsJson).put("ts", l.ts))
-        }
+        for (l in list.takeLast(40)) arr.put(learnedToJson(l))
         sp(ctx).edit().putString("learned", arr.toString()).apply()
     }
 
-    /** Kamyab steps yaad karo (sirf app-control steps, browser nahi). */
-    fun recordSuccess(ctx: Context, command: String, stepJsons: List<String>) {
-        val appSteps = stepJsons.filter {
-            it.contains("open_app") || it.contains("tap_text") ||
-                it.contains("type_text") || it.contains("share_latest_video") ||
-                it.contains("scroll") || it.contains("press")
+    // ---------- Auto-learning: sirf kamyab steps, secret kabhi nahi ----------
+
+    /** Tool result fail hai? (MainActivity.stepFailed bhi yahi istemal karta hai) */
+    fun isFailureResult(result: String): Boolean {
+        val r = result.lowercase()
+        return listOf("nahi mila", "nahi mili", "nahi hua", "ijazat nahi di",
+            "on nahi hai", "masla aya", "khul nahi sakti", "nahi daba",
+            "jagah nahi mili", "parha nahi gaya").any { r.contains(it) } ||
+            result.contains("⛔")
+    }
+
+    /** (stepJson, result) joron me se sirf kamyab steps. Pure. */
+    fun onlySuccessful(pairs: List<Pair<String, String>>): List<String> =
+        pairs.filter { !isFailureResult(it.second) }.map { it.first }
+
+    private val SECRET_WORD = Regex(
+        "(?i)\\b(password|passwd|otp|pin\\s*code|api[ _-]?key|secret|" +
+            "token|bearer|cvv)\\b")
+    private val TOKEN_LIKE = Regex(
+        "\\b(sk-|AIza|ghp_|gho_|xox[bap]-)[A-Za-z0-9_\\-]{8,}\\b")
+
+    /**
+     * Aik step record ke qabil hai ya nahi — secret wala step DROP.
+     * type_text me password/OTP/PIN/api-key jaisi value, sirf digits
+     * (4-8, OTP/PIN shakl), ya token jaisi lambi bina-space value
+     * kabhi save nahi hoti. Jis step me secret lafz aye wo bhi drop
+     * (maslan "Password" field par tap). Pure.
+     */
+    fun scrubStep(stepJson: String): String? {
+        val o = try { JSONObject(stepJson) } catch (e: Exception) {
+            return null }
+        val tool = o.optString("tool")
+        if (tool !in setOf("open_app", "tap_text", "type_text",
+                "share_latest_video", "share_media", "batch_tap",
+                "scroll", "press")) return null
+        val allText = o.toString()
+        if (SECRET_WORD.containsMatchIn(allText)) return null
+        if (TOKEN_LIKE.containsMatchIn(allText)) return null
+        if (tool == "type_text") {
+            val t = o.optString("text").trim()
+            if (t.isEmpty()) return null
+            if (t.matches(Regex("\\d{4,8}"))) return null // OTP/PIN shakl
+            // Bina space lambi mixed value = key/token jaisi, drop
+            if (!t.contains(" ") && t.length >= 20 &&
+                t.any { it.isDigit() } && t.any { it.isLetter() })
+                return null
+            o.put("text", Seekho.scrub(t))
         }
-        if (appSteps.size < 2) return
+        return o.toString()
+    }
+
+    /** Record honay walay saaf steps (app-control, secret-free). Pure. */
+    fun cleanSteps(stepJsons: List<String>): List<String> =
+        stepJsons.mapNotNull { scrubStep(it) }
+
+    private fun stepsOf(l: Learned): List<String> = try {
+        val arr = JSONArray(l.stepsJson)
+        (0 until arr.length()).map { arr.optString(it) }
+    } catch (e: Exception) { emptyList() }
+
+    private fun appAndLabels(steps: List<String>): Pair<String, String> {
+        var app = ""
+        val labels = mutableListOf<String>()
+        for (s in steps) {
+            val o = try { JSONObject(s) } catch (e: Exception) { continue }
+            when (o.optString("tool")) {
+                "open_app" -> if (app.isBlank())
+                    app = o.optString("name")
+                "share_latest_video", "share_media" ->
+                    if (app.isBlank()) app = o.optString("target")
+                "tap_text" -> o.optString("text").takeIf { it.isNotBlank() }
+                    ?.let { labels.add(it) }
+                "batch_tap" -> o.optJSONArray("labels")?.let { a ->
+                    for (i in 0 until a.length()) labels.add(a.optString(i))
+                }
+            }
+        }
+        return app.take(40) to labels.distinct().joinToString(", ").take(160)
+    }
+
+    enum class RecordOutcome { NEW, VERSION_BUMP, SAME, NOT_RECORDED }
+
+    /**
+     * Kamyab steps list me record karo. Wahi/milta-julta kaam pehle se
+     * hai aur steps badal gaye hain to version+1 (naya tareeqa jeeta),
+     * steps wahi hain to sirf counts barhte hain. Pure — test hoti hai.
+     */
+    fun recordInto(list: List<Learned>, command: String,
+                   stepJsons: List<String>, durationMs: Long = 0,
+                   verify: String = "",
+                   now: Long = System.currentTimeMillis()):
+            Pair<List<Learned>, RecordOutcome> {
+        val steps = cleanSteps(stepJsons)
+        if (steps.size < 2) return list to RecordOutcome.NOT_RECORDED
+        val cleanCmd = Seekho.scrub(command).take(120)
+        val key = taskKey(cleanCmd)
+        if (key.isBlank()) return list to RecordOutcome.NOT_RECORDED
+        val existing = list.lastOrNull { it.key == key }
+            ?: findSimilarIn(list, cleanCmd)
+        val (app, labels) = appAndLabels(steps)
+        val cleanVerify = Seekho.scrub(
+            verify.lineSequence().firstOrNull().orEmpty()).take(120)
+        if (existing == null) {
+            val fresh = Learned(key, cleanCmd, JSONArray(steps).toString(),
+                now, version = 1, runs = 1, successes = 1, failures = 0,
+                durationMs = durationMs, app = app, labels = labels,
+                verify = cleanVerify)
+            return (list + fresh).takeLast(40) to RecordOutcome.NEW
+        }
+        val sameSteps = stepsOf(existing) == steps
+        val updated = existing.copy(
+            command = cleanCmd, stepsJson = JSONArray(steps).toString(),
+            ts = now,
+            version = if (sameSteps) existing.version
+                else existing.version + 1,
+            runs = existing.runs + 1,
+            successes = existing.successes + 1,
+            durationMs = if (durationMs > 0) durationMs
+                else existing.durationMs,
+            app = app.ifBlank { existing.app }, labels = labels,
+            verify = cleanVerify.ifBlank { existing.verify })
+        val out = list.filter { it.key != existing.key } + updated
+        return out.takeLast(40) to
+            if (sameSteps) RecordOutcome.SAME
+            else RecordOutcome.VERSION_BUMP
+    }
+
+    /**
+     * Kamyab kaam auto-seekho — user ko "seekho" kehna nahi parta.
+     * Return outcome: NEW/VERSION_BUMP par hi status dikhana hai.
+     */
+    fun recordSuccess(ctx: Context, command: String,
+                      stepJsons: List<String>, durationMs: Long = 0,
+                      verify: String = ""): RecordOutcome {
+        val (list, outcome) = recordInto(learned(ctx), command, stepJsons,
+            durationMs, verify)
+        if (outcome != RecordOutcome.NOT_RECORDED) saveLearned(ctx, list)
+        return outcome
+    }
+
+    /** Replay ka natija ginno: runs/success/failure + waqt. Pure. */
+    fun noteReplayIn(list: List<Learned>, key: String, ok: Boolean,
+                     durationMs: Long = 0): List<Learned> =
+        list.map { l ->
+            if (l.key != key) l else l.copy(
+                runs = l.runs + 1,
+                successes = l.successes + if (ok) 1 else 0,
+                failures = l.failures + if (ok) 0 else 1,
+                durationMs = if (ok && durationMs > 0) durationMs
+                    else l.durationMs,
+                ts = System.currentTimeMillis())
+        }
+
+    fun noteReplay(ctx: Context, key: String, ok: Boolean,
+                   durationMs: Long = 0) {
+        saveLearned(ctx, noteReplayIn(learned(ctx), key, ok, durationMs))
+    }
+
+    // ---------- Milta-julta kaam pehchano (sirf exact nahi) ----------
+
+    private val ACTION_WORDS = setOf("upload", "download", "post", "bhejo",
+        "bhej", "send", "delete", "kholo", "open", "lagao", "chalao",
+        "play", "record", "share", "call", "search", "dhundo", "likho",
+        "banao", "band", "install", "save", "check")
+    private val APP_WORDS = setOf("youtube", "whatsapp", "facebook",
+        "instagram", "tiktok", "gmail", "chrome", "settings", "gallery",
+        "camera", "maps", "phone", "daraz", "telegram", "snapchat",
+        "twitter", "spotify", "files", "messages", "clock", "calculator")
+
+    /**
+     * Overlap score 0..1. Guard: kaam ka verb (upload vs download) ya
+     * app (YouTube vs Facebook) alag ho to 0 — ghalat replay nahi hoga.
+     * Pure.
+     */
+    fun similarity(command: String, learnedKey: String): Double {
+        val a = taskKey(command).split(" ").filter { it.isNotBlank() }.toSet()
+        val b = learnedKey.split(" ").filter { it.isNotBlank() }.toSet()
+        if (a.isEmpty() || b.isEmpty()) return 0.0
+        val aAct = a intersect ACTION_WORDS
+        val bAct = b intersect ACTION_WORDS
+        if (aAct.isNotEmpty() && bAct.isNotEmpty() &&
+            (aAct intersect bAct).isEmpty()) return 0.0
+        val aApp = a intersect APP_WORDS
+        val bApp = b intersect APP_WORDS
+        if (aApp.isNotEmpty() && bApp.isNotEmpty() &&
+            (aApp intersect bApp).isEmpty()) return 0.0
+        val overlap = (a intersect b).size
+        if (overlap < 2) return 0.0
+        return overlap.toDouble() / minOf(a.size, b.size)
+    }
+
+    /** Exact ya milta-julta seekha tareeqa (score >= 0.6). Pure. */
+    fun findSimilarIn(list: List<Learned>, command: String): Learned? {
         val key = taskKey(command)
-        if (key.isBlank()) return
-        val list = learned(ctx).filter { it.key != key }.toMutableList()
-        list.add(Learned(key, command.take(120),
-            JSONArray(appSteps).toString(), System.currentTimeMillis()))
-        saveLearned(ctx, list)
+        list.lastOrNull { it.key == key }?.let { return it }
+        return list.map { it to similarity(command, it.key) }
+            .filter { it.second >= 0.6 }
+            .maxByOrNull { it.second }?.first
     }
 
     fun findExact(ctx: Context, command: String): Learned? {
@@ -78,21 +283,18 @@ object Lessons {
         return learned(ctx).lastOrNull { it.key == key }
     }
 
-    /** Milta-julta purana tareeqa prompt ke liye (steps ki saaf list). */
+    /** Replay ke liye: exact ya milta-julta, warna null (LLM plan). */
+    fun findSimilar(ctx: Context, command: String): Learned? =
+        findSimilarIn(learned(ctx), command)
+
+    /** Milta-julta purana tareeqa prompt ke liye (replay fail ho to). */
     fun similarPrompt(ctx: Context, command: String): String {
-        val keyWords = taskKey(command).split(" ").toSet()
-        val hit = learned(ctx).maxByOrNull { l ->
-            l.key.split(" ").count { it in keyWords }
-        } ?: return ""
-        val overlap = hit.key.split(" ").count { it in keyWords }
-        if (overlap < 2) return ""
-        val steps = try {
-            val arr = JSONArray(hit.stepsJson)
-            (0 until arr.length()).map { arr.optString(it) }
-        } catch (e: Exception) { emptyList() }
+        val hit = findSimilar(ctx, command) ?: return ""
+        val steps = stepsOf(hit)
         if (steps.isEmpty()) return ""
-        return "SEEKHA HUA TAREEQA (ye kaam pehle kamyab ho chuka hai, " +
-            "yahi steps istemal karo, sirf naam/title jaisi cheez badlo):\n" +
+        return "SEEKHA HUA TAREEQA v${hit.version} (ye kaam pehle kamyab " +
+            "ho chuka hai, yahi steps istemal karo, sirf naam/title jaisi " +
+            "cheez badlo):\n" +
             steps.joinToString("\n") { "- $it" } + "\n"
     }
 
@@ -130,11 +332,29 @@ object Lessons {
         return out.takeLast(40)
     }
 
-    /** Seekhay hue tareeqay merge: same key par backup wala naya jeet-ta hai, baqi puranay rehte hain. Pure. */
+    /**
+     * Seekhay hue tareeqay merge: same key par zyada version wala jeeta
+     * hai (tie par naya ts), counts dono ke max rehte hain taake wahi
+     * backup dobara import karne se gintee phool na jaye. Pure.
+     */
     fun mergeLearned(existing: List<Learned>, incoming: List<Learned>): List<Learned> {
         val byKey = LinkedHashMap<String, Learned>()
-        for (l in existing) byKey[l.key] = l
-        for (l in incoming) if (l.key.isNotBlank()) byKey[l.key] = l
+        for (l in existing + incoming) {
+            if (l.key.isBlank()) continue
+            val cur = byKey[l.key]
+            byKey[l.key] = if (cur == null) l else {
+                val winner = when {
+                    l.version != cur.version ->
+                        if (l.version > cur.version) l else cur
+                    else -> if (l.ts >= cur.ts) l else cur
+                }
+                winner.copy(
+                    runs = maxOf(cur.runs, l.runs),
+                    successes = maxOf(cur.successes, l.successes),
+                    failures = maxOf(cur.failures, l.failures),
+                    version = maxOf(cur.version, l.version))
+            }
+        }
         return byKey.values.toList().takeLast(40)
     }
 

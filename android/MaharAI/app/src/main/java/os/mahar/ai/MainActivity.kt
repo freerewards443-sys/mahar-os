@@ -59,6 +59,8 @@ class MainActivity : Activity() {
     private var lastUserText = ""
     // Tainted rule: pichla tool result bahar ki text tha (web/screen)
     private var lastResultTainted = false
+    // Seekha tareeqa replay ho raha hai: waits chhote (kaam jaldi ho)
+    private var replayingLearned = false
     // Duplicate guard ke liye aakhri likha caption
     private var lastTypedText = ""
     private var lastErrorText = ""
@@ -2071,9 +2073,15 @@ class MainActivity : Activity() {
                 }
                 return
             }
-            // SEEKHA HUA TAREEQA: wahi hukum dobara = wahi steps seedha,
-            // dobara sochna nahi (tez + pakka)
-            val learned = Lessons.findExact(this, lastUserText)
+            // AUTO-LEARNING replay: wahi ya milta-julta kaam pehle
+            // seekha hua hai to wahi steps seedha, LLM call ke baghair
+            // (tez). Risky steps par executeTool ke confirmation gates
+            // replay me bhi waisay hi lagte hain. Step fail ho (screen
+            // badal gayi) to replay rukta hai aur LLM plan seekhe steps
+            // ke saath (Knowledge.similarPrompt) aage badhta hai; naya
+            // kamyab tareeqa version+1 ban kar save hota hai.
+            var replayOkSteps = listOf<Pair<String, String>>()
+            val learned = Lessons.findSimilar(this, lastUserText)
             if (learned != null && MaharAccessibilityService.isOn()) {
                 val steps = try {
                     val arr = JSONArray(learned.stepsJson)
@@ -2082,22 +2090,38 @@ class MainActivity : Activity() {
                     }
                 } catch (e: Exception) { emptyList() }
                 if (steps.size >= 2) {
-                    addStep("🧠 Ye kaam pehle seekha hua hai — wahi tareeqa " +
-                        "chala raha hoon…")
+                    addStep("🧠 Ye kaam pehle seekha hua hai " +
+                        "(v${learned.version}) — wahi tareeqa chala " +
+                        "raha hoon…")
+                    val t0 = System.currentTimeMillis()
                     var lastResult = ""
                     var okAll = true
-                    for (step in steps) {
-                        if (AgentState.stopped) { okAll = false; break }
-                        lastResult = executeTool(step)
-                        if (stepFailed(lastResult)) { okAll = false; break }
-                    }
+                    val donePairs = mutableListOf<Pair<String, String>>()
+                    replayingLearned = true
+                    try {
+                        for (step in steps) {
+                            if (AgentState.stopped) { okAll = false; break }
+                            lastResult = executeTool(step)
+                            if (stepFailed(lastResult)) {
+                                okAll = false; break
+                            }
+                            donePairs.add(step.toString() to lastResult)
+                        }
+                    } finally { replayingLearned = false }
+                    Lessons.noteReplay(this, learned.key, okAll,
+                        System.currentTimeMillis() - t0)
                     if (okAll) {
-                        finishAnswer(chat, "Ho gaya ✅ (seekhe hue tareeqe se)\n" +
-                            lastResult.lineSequence().firstOrNull().orEmpty())
+                        finishAnswer(chat, "Ho gaya ✅ (seekhe hue " +
+                            "tareeqe se, baghair dobara soche)\n" +
+                            lastResult.lineSequence()
+                                .firstOrNull().orEmpty())
                         return
                     }
-                    addStep("Seekha tareeqa is dafa nahi chala — naya plan " +
-                        "bana raha hoon…")
+                    // Jo steps chal gaye wo naye record ka hissa rahen
+                    replayOkSteps = donePairs
+                    addStep("Seekha tareeqa is dafa pura nahi chala " +
+                        "(screen badli lagti hai) — naya plan bana " +
+                        "raha hoon, phir ye bhi seekh loon ga…")
                 }
             }
             // FAST-PATH: saade hukum bina LLM call ke foran
@@ -2169,7 +2193,10 @@ class MainActivity : Activity() {
             var toolSteps = 0
             var planFailures = 0
             var jsonRetries = 0
-            val executedSteps = mutableListOf<String>()
+            val taskStartMs = System.currentTimeMillis()
+            // (step, result) joray — record sirf kamyab steps ka hota hai
+            val executedPairs = replayOkSteps.toMutableList()
+            var lastToolResult = replayOkSteps.lastOrNull()?.second ?: ""
             while (llmCalls < 6 && toolSteps < 20) {
                 if (AgentState.waitIfPaused()) {
                     finalText = "Kaam rok diya gaya hai. Jab chaho, phir keh do."
@@ -2209,7 +2236,6 @@ class MainActivity : Activity() {
                 for ((i, step) in steps.withIndex()) {
                     if (AgentState.stopped) break
                     toolSteps++
-                    executedSteps.add(step.toString())
                     // Plan checklist: ticking steps user ko dikhte hain
                     val arg = step.optString("name").ifBlank {
                         step.optString("text") }.ifBlank {
@@ -2220,6 +2246,8 @@ class MainActivity : Activity() {
                     if (steps.size > 1) addStep(PhoneHarness
                         .checklistLine(i, steps.size, label, false))
                     val result = executeTool(step)
+                    executedPairs.add(step.toString() to result)
+                    lastToolResult = result
                     if (steps.size > 1 && !stepFailed(result))
                         addStep(PhoneHarness.checklistLine(
                             i, steps.size, label, true))
@@ -2261,9 +2289,21 @@ class MainActivity : Activity() {
                     "Sawal chhota kar ke phir poochho."
                 }
             }
-            if (executedSteps.size >= 2 && finalText != null &&
+            // AUTO-LEARNING: jo kaam kamyab ho gaya, us ke sirf
+            // kamyab steps khud seekh lo — "seekho" kehna nahi parta.
+            // Status sirf pehli dafa / naya version bane tab.
+            val okSteps = Lessons.onlySuccessful(executedPairs)
+            if (okSteps.size >= 2 && finalText != null &&
                 !finalText!!.contains("rok diya")) {
-                Lessons.recordSuccess(this, lastUserText, executedSteps)
+                val outcome = Lessons.recordSuccess(this, lastUserText,
+                    okSteps,
+                    System.currentTimeMillis() - taskStartMs,
+                    lastToolResult)
+                if (outcome == Lessons.RecordOutcome.NEW ||
+                    outcome == Lessons.RecordOutcome.VERSION_BUMP) {
+                    addStep("🧠 Seekh liya — agli baar ye kaam " +
+                        "jaldi hoga")
+                }
             }
             finishAnswer(chat, finalText ?: "Jawab nahi ban saka. Dobara try karo.")
         } catch (e: AiEngine.AiError) {
@@ -2303,11 +2343,13 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun stepFailed(result: String): Boolean {
-        val r = result.lowercase()
-        return listOf("nahi mila", "nahi mili", "nahi hua", "ijazat nahi di",
-            "on nahi hai", "masla aya", "khul nahi sakti", "nahi daba",
-            "jagah nahi mili", "parha nahi gaya").any { r.contains(it) }
+    private fun stepFailed(result: String): Boolean =
+        Lessons.isFailureResult(result)
+
+    /** Tool waits: replay me chhote (seekha kaam jaldi), warna aam. */
+    private fun pause(ms: Long) {
+        Thread.sleep(if (replayingLearned)
+            maxOf(250L, (ms * 0.55).toLong()) else ms)
     }
 
     private fun finishAnswer(chat: Prefs.Chat, answer: String) {
@@ -2452,7 +2494,7 @@ class MainActivity : Activity() {
                     val down = tool.optString("direction", "down") != "up"
                     addStep(if (down) "⬇ Scroll kar raha hoon…" else "⬆ Scroll kar raha hoon…")
                     if (svc.scroll(down)) {
-                        Thread.sleep(450)
+                        pause(450)
                         "Scroll ho gaya. Nayi screen:\n" + svc.screenText().take(1800)
                     } else "Scroll nahi hua — shayad screen scroll nahi hoti."
                 }
@@ -2465,7 +2507,7 @@ class MainActivity : Activity() {
                     val key = tool.optString("key", "back")
                     addStep("🔘 $key dab raha hoon…")
                     if (svc.press(key)) {
-                        Thread.sleep(600)
+                        pause(600)
                         "Ho gaya. Screen:\n" + svc.screenText().take(1800)
                     } else "Ye button nahi daba."
                 }
@@ -2546,9 +2588,9 @@ class MainActivity : Activity() {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return try {
             OverlayService.show(this)
-            Thread.sleep(350)
+            pause(350)
             startActivity(intent)
-            Thread.sleep(2200)
+            pause(2200)
             val svc = MaharAccessibilityService.instance
             when {
                 pkg == null ->
@@ -2594,9 +2636,9 @@ class MainActivity : Activity() {
         }
         return try {
             OverlayService.show(this)
-            Thread.sleep(350)
+            pause(350)
             startActivity(intent)
-            Thread.sleep(2200)
+            pause(2200)
             val svc = MaharAccessibilityService.instance
             if (svc != null) {
                 "Video \"${video.name}\" ${target.ifBlank { "app" }} me bhej di. " +
@@ -2661,7 +2703,7 @@ class MainActivity : Activity() {
         OverlayService.show(this)
         val before = Harness.perceive(this)
         val ok = svc.tapText(target)
-        Thread.sleep(750)
+        pause(750)
         val after = Harness.perceive(this)
         val verifyNote = Harness.verifyChange(before, after)
             ?.let { "\n" + it } ?: ""
@@ -2702,7 +2744,7 @@ class MainActivity : Activity() {
             addStep("⛔ Check-then-act: element hila hua tha, tap abort.")
             return abort
         }
-        Thread.sleep(750)
+        pause(750)
         lastResultTainted = true
         return "Daba diya. Nayi screen:\n" + svc.screenText().take(1500) +
             "\n" + PhoneHarness.formatElements(svc.elements()) +
@@ -2726,7 +2768,7 @@ class MainActivity : Activity() {
                     "parh kar naya plan banao.)")
                 break
             }
-            Thread.sleep(500)
+            pause(500)
         }
         return out.toString().trim()
     }
@@ -2798,7 +2840,7 @@ class MainActivity : Activity() {
         addStep("⌨️ Likh raha hoon: ${text.take(60)}")
         OverlayService.show(this)
         val ok = svc.typeText(text)
-        Thread.sleep(400)
+        pause(400)
         return if (ok) "Likh diya. Screen:\n" + svc.screenText().take(1800)
         else "Likhne ki jagah nahi mili. Pehle us field par tap_text karo."
     }
@@ -2864,7 +2906,7 @@ class MainActivity : Activity() {
         }
         addStep("📱 $label khol raha hoon…")
         OverlayService.show(this)
-        Thread.sleep(350)
+        pause(350)
         // Deep link: seedha wahi screen (search/upload/chat/settings)
         val deep = deepLinkIntent(label, pkg, action, query)
         var opened = false
@@ -2886,7 +2928,7 @@ class MainActivity : Activity() {
                 return "\"$label\" khul nahi sakti (${e.javaClass.simpleName})."
             }
         }
-        Thread.sleep(1800)
+        pause(1800)
         val svc = MaharAccessibilityService.instance
         return if (svc != null) {
             "$label khul gayi. Screen:\n" + svc.screenText().take(1800)

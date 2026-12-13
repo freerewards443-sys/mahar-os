@@ -296,9 +296,8 @@ object Backup {
         // Seekhi hui baatein + tareeqay bhi backup me — update/restore par na khoyen
         root.put("lessons", JSONArray(Lessons.lessons(ctx)))
         val learnedArr = JSONArray()
-        for (l in Lessons.learned(ctx)) learnedArr.put(JSONObject()
-            .put("k", l.key).put("c", l.command).put("s", l.stepsJson)
-            .put("ts", l.ts))
+        for (l in Lessons.learned(ctx))
+            learnedArr.put(Lessons.learnedToJson(l))
         root.put("learned", learnedArr)
         // Aik Baar Seekho skills bhi backup me (PC format, merge-safe)
         try {
@@ -458,8 +457,8 @@ object Backup {
             val learnedIn = mutableListOf<Lessons.Learned>()
             if (learnedArr != null) for (i in 0 until learnedArr.length()) {
                 val o = learnedArr.optJSONObject(i) ?: continue
-                learnedIn.add(Lessons.Learned(o.optString("k"),
-                    o.optString("c"), o.optString("s"), o.optLong("ts")))
+                // Purana backup (sirf k/c/s/ts) bhi chal jata hai
+                learnedIn.add(Lessons.learnedFromJson(o))
             }
             Lessons.importMerge(ctx, lessonsIn, learnedIn)
         }
