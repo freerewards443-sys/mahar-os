@@ -374,11 +374,13 @@ Intent.POLL ->
 (s.contains("poll") || s.contains("option 1") ||
 s.contains("add option") || s.contains("ask a question")) &&
 (s.contains("option") || s.contains("choices"))
-Intent.REEL -> s.contains("reel") || s.contains("add audio")
+Intent.REEL -> (s.contains("reel") || s.contains("add audio")) &&
+!s.contains("upload a video")
 Intent.STORY -> s.contains("your story") ||
 s.contains("add to story") || s.contains("story")
-Intent.VIDEO -> s.contains("title") || s.contains("upload") ||
-s.contains("visibility") || s.contains("next")
+Intent.VIDEO -> (s.contains("title") || s.contains("upload") ||
+s.contains("visibility")) &&
+AtlasExtra.composerKind(screenText) != "REEL"
 Intent.PHOTO_POST -> s.contains("caption") ||
 s.contains("create post") || s.contains("share")
 Intent.TEXT_POST -> s.contains("what's on your mind") ||
@@ -402,7 +404,15 @@ return null
 val intent = detectIntent(userText)
 if (intent == Intent.OTHER) return null
 val perception = Harness.perceive(ctx)?: return null
-if (screenMatches(intent, perception.screenText)) return null
+val kind = AtlasExtra.composerKind(perception.screenText)
+val kindOk = when (intent) {
+Intent.POLL -> kind == "POLL" || kind == "UNKNOWN"
+Intent.REEL -> kind == "REEL" || kind == "UNKNOWN"
+Intent.VIDEO -> kind != "REEL" && kind != "POLL"
+Intent.TEXT_POST, Intent.PHOTO_POST -> kind != "POLL" && kind != "REEL"
+else -> true
+}
+if (kindOk && screenMatches(intent, perception.screenText)) return null
 return "⛔ FEATURE GATE: user ne ${intent.name} manga tha lekin " +
 "screen ${perception.appName} par '${perception.screenName}' " +
 "lagti hai — ye sahi composer nahi lagta. Publish/send MAT " +

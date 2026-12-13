@@ -638,4 +638,25 @@ class CoreLogicTest {
             login.structure.contains("LIVE-CHECK"))
         assertTrue(Lessons.PC_SEED_LESSONS.size >= 10)
     }
+
+    @Test fun atlasComposerAndGate() {
+        assertEquals("POLL", AtlasExtra.composerKind(
+            "Create poll Ask a question Option 1 Option 2 Add option"))
+        assertEquals("REEL", AtlasExtra.composerKind(
+            "New reel Add audio Next Share"))
+        assertEquals("LOGIN", AtlasExtra.composerKind(
+            "Email Password Log in Forgot password"))
+        // Reel screen par video-upload intent match nahi hona chahiye
+        assertFalse(FeatureGate.screenMatches(FeatureGate.Intent.VIDEO,
+            "New reel Add audio Next"))
+        assertTrue(FeatureGate.screenMatches(FeatureGate.Intent.REEL,
+            "New reel Add audio Next"))
+        assertFalse(FeatureGate.screenMatches(FeatureGate.Intent.POLL,
+            "Create post What's on your mind Post"))
+        // Har app ke extra upload/composer screens + web sites mojood
+        assertTrue(AtlasExtra.EXTRA_SCREENS.size >= 10)
+        assertTrue(AtlasExtra.WEB_SITES.size >= 6)
+        assertTrue(AtlasExtra.webForText("youtube.com par upload karo")
+            .contains("youtube", ignoreCase = true))
+    }
 }

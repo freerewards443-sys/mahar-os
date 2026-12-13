@@ -301,9 +301,13 @@ object PlatformAtlas {
             }
 
     /** Screen signature se pehchano konsi screen hai. */
+    /** Asal screens + upload/composer wali extra screens (AtlasExtra). */
+    fun allScreens(app: AppMap): List<Screen> =
+        app.screens + (AtlasExtra.EXTRA_SCREENS[app.name] ?: emptyList())
+
     fun identifyScreen(app: AppMap, screenText: String): Screen? {
         val text = screenText.lowercase()
-        return app.screens.maxByOrNull { screen ->
+        return allScreens(app).maxByOrNull { screen ->
             screen.signature.count { text.contains(it.lowercase()) }
         }?.takeIf { screen ->
             screen.signature.any { text.contains(it.lowercase()) }
@@ -337,12 +341,17 @@ object PlatformAtlas {
         } else {
             sb.append(" (screen pehchani nahi gayi — pehle screen parho).\n")
             sb.append("App ke mashhoor rastay:\n")
-            for (s in app.screens) {
+            for (s in allScreens(app)) {
                 sb.append("- ").append(s.name).append(": ")
                     .append(s.paths).append("\n")
             }
         }
         sb.append("Dialogs: ").append(app.dialogs).append("\n")
+        val kind = AtlasExtra.composerKind(screenText)
+        if (kind != "UNKNOWN") sb.append("COMPOSER PEHCHAN: ye screen ")
+            .append(kind).append(" composer lagti hai — publish se pehle ")
+            .append("intent gate se verify karo (poll manga tha to poll ")
+            .append("composer, reel manga tha to reel editor).\n")
         learnedNote(ctx, app.name)?.let {
             sb.append("Seekha hua layout note: ").append(it).append("\n")
         }
@@ -377,16 +386,17 @@ object PlatformAtlas {
                     (t.contains("youtube") || t.contains("yt "))) ||
                 (app.name == "Gallery/Photos" &&
                     (t.contains("gallery") || t.contains("photos")))
-        } ?: return ""
+        } ?: return AtlasExtra.webForText(userText)
         val sb = StringBuilder("\nPLATFORM ATLAS — ")
             .append(app.name).append(" ka map:\n")
-        for (screen in app.screens) {
+        for (screen in allScreens(app)) {
             sb.append("Screen '").append(screen.name).append("': ")
                 .append(screen.elements.joinToString(", ") {
                     it.label + " (" + it.area + ")"
                 }).append(". Rasta: ").append(screen.paths).append("\n")
         }
         sb.append("Dialogs: ").append(app.dialogs).append("\n")
+        sb.append(AtlasExtra.webForText(userText))
         return sb.toString()
     }
 }
