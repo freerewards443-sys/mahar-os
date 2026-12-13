@@ -146,7 +146,11 @@ class SeekhoTest {
         assertEquals(s.name, back.name)
         assertEquals(s.steps, back.steps)
         assertEquals(s.triggers, back.triggers)
-        assertEquals(s.codeCommands, back.codeCommands)
+        // Import par secrets scrub hotay hain — code line badal sakti hai,
+        // lekin rm wali line rehti hai aur secret nahi rehta
+        assertEquals(s.codeCommands.size, back.codeCommands.size)
+        assertTrue(back.codeCommands.any { it.contains("rm -rf") })
+        assertFalse(back.codeCommands.joinToString(" ").contains("sk-"))
         assertEquals(s.version, back.version)
         assertEquals(s.riskGate, back.riskGate)
     }
