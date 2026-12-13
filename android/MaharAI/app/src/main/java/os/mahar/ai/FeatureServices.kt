@@ -281,7 +281,7 @@ object Backup {
     fun exportJson(ctx: Context, password: String?): String {
         val root = JSONObject()
         root.put("app", "Mahar AI")
-        root.put("version", 1)
+        root.put("version", 2)
         root.put("time", System.currentTimeMillis())
         val chats = JSONArray()
         for (chat in Prefs.loadChats(ctx)) {
@@ -293,6 +293,13 @@ object Backup {
         }
         root.put("chats", chats)
         root.put("memories", JSONArray(Prefs.memories(ctx)))
+        // Seekhi hui baatein + tareeqay bhi backup me — update/restore par na khoyen
+        root.put("lessons", JSONArray(Lessons.lessons(ctx)))
+        val learnedArr = JSONArray()
+        for (l in Lessons.learned(ctx)) learnedArr.put(JSONObject()
+            .put("k", l.key).put("c", l.command).put("s", l.stepsJson)
+            .put("ts", l.ts))
+        root.put("learned", learnedArr)
         root.put("user_name", Prefs.userName(ctx))
         val reminders = JSONArray()
         for (r in Reminders.all(ctx)) reminders.put(JSONObject()
@@ -348,6 +355,20 @@ object Backup {
                 if (m.isNotBlank() && m !in memories) memories.add(m)
             }
             Prefs.saveMemories(ctx, memories)
+        }
+        val lessonsArr = root.optJSONArray("lessons")
+        val learnedArr = root.optJSONArray("learned")
+        if (lessonsArr != null || learnedArr != null) {
+            val lessonsIn = mutableListOf<String>()
+            if (lessonsArr != null) for (i in 0 until lessonsArr.length())
+                lessonsIn.add(lessonsArr.optString(i))
+            val learnedIn = mutableListOf<Lessons.Learned>()
+            if (learnedArr != null) for (i in 0 until learnedArr.length()) {
+                val o = learnedArr.optJSONObject(i) ?: continue
+                learnedIn.add(Lessons.Learned(o.optString("k"),
+                    o.optString("c"), o.optString("s"), o.optLong("ts")))
+            }
+            Lessons.importMerge(ctx, lessonsIn, learnedIn)
         }
         root.optString("user_name").takeIf { it.isNotBlank() }
             ?.let { Prefs.setUserName(ctx, it) }

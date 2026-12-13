@@ -605,4 +605,20 @@ class CoreLogicTest {
         assertFalse(CallMode.shouldHandle(true, "hamesha", 3, "saved", false))
         assertFalse(CallMode.shouldHandle(true, "hamesha", 3, "unknown", true))
     }
+
+    @Test fun updateBackupMergeKeepsOldSkills() {
+        // Update/restore par purani seekhi baatein kabhi delete nahi hotin
+        val merged = Lessons.mergeLessons(
+            listOf("meri purani baat", "dusri baat"),
+            listOf("dusri baat", "backup wali baat"))
+        assertEquals(listOf("meri purani baat", "dusri baat",
+            "backup wali baat"), merged)
+        val old = Lessons.Learned("youtube upload", "upload karo", "[1]", 1L)
+        val keep = Lessons.Learned("poll banana", "poll lagao", "[2]", 2L)
+        val newer = Lessons.Learned("youtube upload", "upload karo", "[9]", 3L)
+        val out = Lessons.mergeLearned(listOf(old, keep), listOf(newer))
+        assertEquals(2, out.size)
+        assertTrue(out.any { it.key == "poll banana" })
+        assertEquals("[9]", out.first { it.key == "youtube upload" }.stepsJson)
+    }
 }

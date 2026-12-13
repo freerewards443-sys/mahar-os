@@ -123,6 +123,26 @@ object Lessons {
         if (!list.contains(clean)) { list.add(clean); saveLessons(ctx, list) }
     }
 
+    /** Backup restore = MERGE: purani lessons rehti hain, nayi add hoti hain. Pure. */
+    fun mergeLessons(existing: List<String>, incoming: List<String>): List<String> {
+        val out = existing.toMutableList()
+        for (l in incoming) { val c = l.trim(); if (c.isNotBlank() && c !in out) out.add(c) }
+        return out.takeLast(40)
+    }
+
+    /** Seekhay hue tareeqay merge: same key par backup wala naya jeet-ta hai, baqi puranay rehte hain. Pure. */
+    fun mergeLearned(existing: List<Learned>, incoming: List<Learned>): List<Learned> {
+        val byKey = LinkedHashMap<String, Learned>()
+        for (l in existing) byKey[l.key] = l
+        for (l in incoming) if (l.key.isNotBlank()) byKey[l.key] = l
+        return byKey.values.toList().takeLast(40)
+    }
+
+    fun importMerge(ctx: Context, lessonsIn: List<String>, learnedIn: List<Learned>) {
+        saveLessons(ctx, mergeLessons(lessons(ctx), lessonsIn))
+        saveLearned(ctx, mergeLearned(learned(ctx), learnedIn))
+    }
+
     fun deleteLesson(ctx: Context, lesson: String) {
         saveLessons(ctx, lessons(ctx).filter { it != lesson })
     }

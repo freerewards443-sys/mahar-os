@@ -167,7 +167,34 @@ SEED_MEMORY = {
 def get_memory():
     m = _load("memory.json", None)
     if not m:
-        m = json.loads(json.dumps(SEED_MEMORY)); _save("memory.json", m)
+        m = json.loads(json.dumps(SEED_MEMORY))
+        m["_seed_seen"] = list(SEED_MEMORY["lessons"]); _save("memory.json", m)
+        return m
+    # UPDATE MERGE: purani memory kabhi overwrite nahi — naye seed
+    # lessons/rules sirf ADD hotay hain, user ki seekhi baatein rehti hain.
+    changed = False
+    for section in ("preferences", "confirmation_rules"):
+        cur = m.setdefault(section, {})
+        for k, v in SEED_MEMORY[section].items():
+            if k not in cur: cur[k] = v; changed = True
+    lessons = m.setdefault("lessons", [])
+    seen = m.get("_seed_seen")
+    if seen is None:  # purana data: mojooda seed lessons seen maan lo
+        seen = [l for l in SEED_MEMORY["lessons"] if l in lessons]
+        # jo seed lesson purani file me nahi, wo naya hai — add karo
+        for l in SEED_MEMORY["lessons"]:
+            if l not in lessons: lessons.append(l); changed = True
+        m["_seed_seen"] = list(SEED_MEMORY["lessons"]); changed = True
+    else:
+        for l in SEED_MEMORY["lessons"]:
+            if l not in seen:
+                if l not in lessons: lessons.append(l)
+                seen.append(l); changed = True
+    ex = m.setdefault("training_examples", [])
+    have = {e.get("jumla") for e in ex if isinstance(e, dict)}
+    for e in SEED_MEMORY["training_examples"]:
+        if e["jumla"] not in have: ex.append(e); changed = True
+    if changed: _save("memory.json", m)
     return m
 def save_memory(m): _save("memory.json", m)
 
@@ -350,6 +377,32 @@ def import_learned(data):
         s = scrub_obj(s); cur[s["id"]] = s
     _save("learned_skills.json", list(cur.values()))
     return {"ok": True, "message": f"{len(data.get('skills',[]))} skills import ho gayin"}
+
+def export_backup():
+    """Poora backup: memory/lessons + seekhi skills + chats (keys NAHI)."""
+    return {"format": "mahar-ai-backup/1", "memory": get_memory(),
+            "learned_skills": learned_skills(), "chats": get_chats()}
+def import_backup(data):
+    """Restore = MERGE, overwrite kabhi nahi: purana bhi rahe, backup bhi aye."""
+    if data.get("format") != "mahar-ai-backup/1":
+        return {"ok": False, "message": "Format galat hai (mahar-ai-backup/1 chahiye)"}
+    m = get_memory(); inc = data.get("memory") or {}
+    for section in ("preferences", "confirmation_rules"):
+        for k, v in (inc.get(section) or {}).items():
+            m.setdefault(section, {}).setdefault(k, v)
+    for l in inc.get("lessons", []):
+        if l not in m["lessons"]: m["lessons"].append(_scrub(str(l)))
+    save_memory(m)
+    r = import_learned({"format": "mahar-learned-skills/1",
+                        "skills": data.get("learned_skills", [])})
+    chats = get_chats(); have = {c.get("id") for c in chats if isinstance(c, dict)}
+    added = 0
+    for c in data.get("chats", []):
+        if isinstance(c, dict) and c.get("id") not in have:
+            chats.append(c); added += 1
+    save_chats(chats)
+    return {"ok": True, "message": f"Backup merge ho gaya: lessons {len(m['lessons'])}, "
+            f"{r['message']}, {added} chats wapas aayin. Purana kuch delete nahi hua."}
 
 def match_skill(text):
     t = text.lower(); best, score = None, 0
@@ -741,6 +794,7 @@ class Handler(BaseHTTPRequestHandler):
         elif p == "/api/skills": self._json(all_skills())
         elif p == "/api/learned": self._json(learned_skills())
         elif p == "/api/learned/export": self._json(export_learned())
+        elif p == "/api/backup/export": self._json(export_backup())
         elif p == "/api/keys": self._json({k: bool(v) for k,v in get_keys().items()})
         elif p == "/api/memory": self._json(get_memory())
         elif p == "/api/status": self._json(system_status())
@@ -764,6 +818,7 @@ class Handler(BaseHTTPRequestHandler):
             _save("learned_skills.json", [s for s in learned_skills() if s["id"] != body.get("id")])
             self._json({"ok": True, "message": "Seekhi skill delete ho gayi"})
         elif p == "/api/learned/import": self._json(import_learned(body))
+        elif p == "/api/backup/import": self._json(import_backup(body))
         elif p == "/api/research":
             try:
                 res = browser_search(body.get("query",""))

@@ -123,5 +123,33 @@ rm -rf /tmp/old-invoices
         r5 = M.learn_from_file("SKILL.md")
         self.assertTrue(r5["ok"]); self.assertEqual(r5["skill"]["name"], "photo-backup")
 
+    def test_update_keeps_old_data_and_merges_seed(self):
+        # PURANI version ka data simulate karo: apni lesson + seekhi skill,
+        # seed lessons adhooray (update se pehle wali halat)
+        old = {"preferences": {"zabaan": "meri apni pasand"},
+               "confirmation_rules": {},
+               "lessons": ["meri seekhi hui khaas baat", M.SEED_MEMORY["lessons"][0]],
+               "training_examples": []}
+        M._save("memory.json", old)
+        M._save("learned_skills.json", [{"id": "meri-skill", "name": "meri-skill",
+                 "keywords": ["meri skill"], "steps": "step1"}])
+        m = M.get_memory()  # nayi version load = update ke baad pehli dafa
+        self.assertIn("meri seekhi hui khaas baat", m["lessons"])  # purana raha
+        self.assertEqual(m["preferences"]["zabaan"], "meri apni pasand")  # overwrite nahi
+        for l in M.SEED_MEMORY["lessons"]:
+            self.assertIn(l, m["lessons"])  # naye seed lessons merge ho gaye
+        self.assertIn("paisa", m["confirmation_rules"])
+        self.assertEqual(M.learned_skills()[0]["id"], "meri-skill")
+        # user seed lesson delete kare to update dobara nahi layega
+        m["lessons"].remove(M.SEED_MEMORY["lessons"][1]); M.save_memory(m)
+        self.assertNotIn(M.SEED_MEMORY["lessons"][1], M.get_memory()["lessons"])
+        # backup export/import merge: purana delete nahi hota
+        bak = M.export_backup()
+        self.assertEqual(bak["format"], "mahar-ai-backup/1")
+        bak["memory"]["lessons"].append("backup wali baat")
+        r = M.import_backup(bak); self.assertTrue(r["ok"], r)
+        self.assertIn("backup wali baat", M.get_memory()["lessons"])
+        self.assertIn("meri seekhi hui khaas baat", M.get_memory()["lessons"])
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
