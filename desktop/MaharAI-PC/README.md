@@ -48,6 +48,12 @@ Dobara corrected file do to skill ka **naya version** ban jata hai.
 Password/API key file me ho to save nahi hota (chhupa diya jata hai), aur file ke
 code/commands **kabhi khud auto-run nahi hote** — risk wale step par pehle confirmation.
 
+**Skill pack:** `skill-packs/muse-skill-pack.md` mein 59 generic personal-assistant
+skills aik hi file mein hain (baat samajhna, har language, research, browser/login/switch,
+har mashhoor app ka naqsha aur upload buttons, memory/save, safety, data saver,
+offline queue, call mode waghera). Ye file Skills panel se upload/paste karo to
+saari skills aik saath seekh lega.
+
 ## Imandari wali baatein
 
 - Key storage obfuscation hai, bank-grade encryption nahi — PC apna rakho, key share mat karo.

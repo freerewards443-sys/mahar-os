@@ -123,6 +123,45 @@ rm -rf /tmp/old-invoices
         r5 = M.learn_from_file("SKILL.md")
         self.assertTrue(r5["ok"]); self.assertEqual(r5["skill"]["name"], "photo-backup")
 
+    def test_skill_pack_multi_skill_file(self):
+        pack = """# Test Pack
+## Skill: chai-check
+name: chai-check
+description: Chai tayyar hai ya nahi check karna
+triggers: chai check karo, chai tayyar hai
+### Steps
+- Rang dekho
+- Khushboo soongho
+### Verification
+- Rang gehra ho
+### Risks
+- Garam chai se haath jal sakta hai
+## Skill: darwaza-check
+name: darwaza-check
+description: Darwaza band hai ya nahi check karna
+triggers: darwaza check karo, darwaza band hai
+### Steps
+- Handle ghumao
+- Kundi dekho
+### Verification
+- Darwaza khulay nahi
+### Risks
+- Chabi andar reh sakti hai
+"""
+        r = M.learn_skill(pack, source="skill_file", filename="pack.md")
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(len(r["skills"]), 2)
+        self.assertEqual(M.match_skill("chai check karo")["name"], "chai-check")
+        self.assertEqual(M.match_skill("darwaza check karo")["name"], "darwaza-check")
+        # asal Muse skill pack file bhi parse ho, 40+ skills
+        import pathlib
+        p = pathlib.Path(__file__).parent.parent / "skill-packs" / "muse-skill-pack.md"
+        chunks = M.split_skill_pack(p.read_text(encoding="utf-8"))
+        self.assertGreaterEqual(len(chunks), 40)
+        for chunk in chunks:
+            parsed = M.parse_skill_file(chunk, "muse-skill-pack.md")
+            self.assertTrue(parsed["name"] and parsed["steps"] and parsed["triggers"], parsed)
+
     def test_update_keeps_old_data_and_merges_seed(self):
         # PURANI version ka data simulate karo: apni lesson + seekhi skill,
         # seed lessons adhooray (update se pehle wali halat)

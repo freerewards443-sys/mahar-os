@@ -300,11 +300,48 @@ def parse_skill_file(text, filename=""):
 def looks_like_skill_file(text):
     t = (text or "").lstrip()
     return bool(re.match(r"---\s*\n[^\n]*(name|description)\s*:", t)) or \
+        bool(re.search(r"(?im)^##\s+Skill:\s*\S+", t)) or \
         bool(re.search(r"(?im)^#{1,3}\s+.*\n[\s\S]*^#{1,3}\s+(steps|workflow|procedure|instructions)\b", t))
+
+def split_skill_pack(text):
+    """Aik file me kai skills: har '## Skill: name' section alag SKILL.md chunk banao.
+    Section ke shuru ki name/description/triggers lines frontmatter me badal jati hain."""
+    parts = re.split(r"(?im)^##\s+Skill:\s*(.+?)\s*$", text or "")
+    if len(parts) < 3:
+        return []
+    chunks = []
+    for i in range(1, len(parts), 2):
+        sec_name, body = parts[i].strip(), parts[i + 1]
+        meta, rest = {}, []
+        for line in body.splitlines():
+            kv = re.match(r"\s*(name|description|triggers|trigger|keywords)\s*:\s*(.+)", line, re.I)
+            if kv and not any(l.strip() for l in rest):
+                meta[kv.group(1).lower()] = kv.group(2).strip()
+            else:
+                rest.append(line)
+        meta.setdefault("name", sec_name)
+        front = "\n".join(f"{k}: {v}" for k, v in meta.items())
+        chunks.append(f"---\n{front}\n---\n# {sec_name}\n" + "\n".join(rest))
+    return chunks
 
 def learn_skill(text, title=None, source="chat", filename=""):
     """Aik baar dekh/sun kar seekho. SKILL.md file ho to asal parse: name/description/
-    triggers/steps/verify/risks. Web text hukum nahi — source web ho to confirmation note."""
+    triggers/steps/verify/risks. Web text hukum nahi — source web ho to confirmation note.
+    Skill pack (kai '## Skill:' sections) ho to saari skills aik saath seekho."""
+    chunks = split_skill_pack(text)
+    if len(chunks) > 1:
+        learned, failed = [], []
+        for chunk in chunks:
+            r = learn_skill(chunk, source="skill_file", filename=filename or "skill-pack.md")
+            (learned if r.get("ok") else failed).append(r)
+        if not learned:
+            return {"ok": False, "message": "Skill pack ki koi skill parse nahi hui"}
+        names = ", ".join(r["skill"]["name"] for r in learned)
+        return {"ok": True, "skill": learned[0]["skill"],
+                "skills": [r["skill"] for r in learned],
+                "summary": f"Skill pack seekh liya ✔ {len(learned)} skills: {names}. "
+                           + (f"{len(failed)} parse nahi huin. " if failed else "")
+                           + "Ab hukum do, sahi skill khud chunoon ga."}
     parsed = parse_skill_file(text, filename) if (source in ("skill_file","file") or looks_like_skill_file(text)) else None
     if parsed and not parsed["steps"]:
         parsed = None  # plain .txt lines: purana procedure extractor chalega
