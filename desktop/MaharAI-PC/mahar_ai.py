@@ -140,6 +140,9 @@ FEW_SHOT = [
  ("mic band karun to hukum cancel ho jata hai","CORRECTION","Hukum mic se alag chaley, cancel na ho"),
  ("call kyon nahi utha rahe","QUESTION","Call diagnose: asal halat check kar ke rukawat batao"),
  ("report bhejo","COMMAND","Muse ko report tayyar karo"),
+ ("us ko bhej do","COMMAND","Adhoora hukum bhi hukum hai — referent ghayab ho to kis ko/kya aik sawal options ke saath, andaze par mat bhejo"),
+ ("ye wala nahi dusra","CORRECTION","Behes nahi, dusra wala lagao, purana kaam dobara mat dohrao"),
+ ("jawab lamba ho gaya chhota rakho hamesha","CORRECTION","Lesson save karo, jawab chhota rakho"),
 ]
 
 # ---------------------------------------------------------------- memory
@@ -161,6 +164,9 @@ SEED_MEMORY = {
    "'Hogaya?' poochha jaye to khud check kar ke haan/na saboot ke saath batao, user se check mat karwao",
    "Correction mile to sirf theek karo aur batao kya badla — purana kaam dobara mat dohrao",
    "Skill file seekho to us ka matlab samajh kar lagao, steps lafz-ba-lafz copy-paste nahi",
+   "Adhoora ya voice se toota hukum bhi COMMAND hai, FOLLOWUP nahi — context se matlab lo, referent ghayab ya risk wala kaam (bhejna/delete/paisa) ho to pehle aik chhoti confirmation",
+   "Sawal wala jumla QUESTION hai chahe mangi cheez (screenshot/file) attach na hui ho — saaf bolo cheez nahi mili, content invent mat karo",
+   "Short hukum pichli baat se jodo: 'band karo' matlab jo abhi chal raha hai wahi band; 'link do' par asal link na ho to saaf bolo, placeholder kabhi nahi",
  ],
  "training_examples": [{"jumla":a,"intent":b,"amal":c} for a,b,c in FEW_SHOT],
 }
@@ -199,7 +205,7 @@ def get_memory():
 def save_memory(m): _save("memory.json", m)
 
 # ---------------------------------------------------------------- intent + skill match
-CORRECTION_WORDS = ["galat","nahi chahiye","ajeeb","bekar","cancel ho jata","nahi ho raha","kyon nahi","masla","bug","fix karo","theek karo"]
+CORRECTION_WORDS = ["galat","nahi chahiye","ajeeb","bekar","cancel ho jata","nahi ho raha","kyon nahi","masla","bug","fix karo","theek karo","wala nahi","lamba ho gaya","chhota rakho"]
 QUESTION_WORDS = ["kya","kyon","kaise","kab","kahan","kitna","hai?","?","batao"]
 COMMAND_WORDS = ["karo","lagao","banao","bhejo","kholo","sikha","add karo","do","rakho","chalao","likho","dhoondho"]
 def classify_intent(text):
@@ -207,8 +213,9 @@ def classify_intent(text):
     for phrase, intent, _ in FEW_SHOT:
         if phrase.lower() in t: return intent
     if any(w in t for w in CORRECTION_WORDS): return "CORRECTION"
-    if len(t.split()) <= 4 and any(w in t for w in ["link","hogaya","ho gaya","phir se","wo wala","us ko"]): return "FOLLOWUP"
+    # adhoora hukum bhi hukum hai: command lafz ho to COMMAND, followup baad me
     if any(w in t for w in COMMAND_WORDS): return "COMMAND"
+    if len(t.split()) <= 4 and any(w in t for w in ["link","hogaya","ho gaya","phir se","wo wala","us ko"]): return "FOLLOWUP"
     if any(w in t for w in QUESTION_WORDS): return "QUESTION"
     return "CHAT"
 

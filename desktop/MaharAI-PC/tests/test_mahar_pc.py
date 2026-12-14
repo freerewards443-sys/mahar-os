@@ -10,7 +10,11 @@ class TestMaharPC(unittest.TestCase):
                  "WhatsApp call wala bhi laga do":"COMMAND",
                  "design premium rakho yaar ajeeb lag raha hai":"CORRECTION",
                  "mic band karun to hukum cancel ho jata hai":"CORRECTION",
-                 "call kyon nahi utha rahe":"QUESTION"}
+                 "call kyon nahi utha rahe":"QUESTION",
+                 "us ko bhej do":"COMMAND","ye wala nahi dusra":"CORRECTION",
+                 "jawab lamba ho gaya chhota rakho hamesha":"CORRECTION",
+                 "band karo":"COMMAND",
+                 "ye screenshot dekho is me kya likha hai":"QUESTION"}
         for text, want in cases.items():
             self.assertEqual(M.classify_intent(text), want, text)
     def test_skills_registry(self):
