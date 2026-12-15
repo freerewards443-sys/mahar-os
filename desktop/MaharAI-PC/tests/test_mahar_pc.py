@@ -14,7 +14,17 @@ class TestMaharPC(unittest.TestCase):
                  "us ko bhej do":"COMMAND","ye wala nahi dusra":"CORRECTION",
                  "jawab lamba ho gaya chhota rakho hamesha":"CORRECTION",
                  "band karo":"COMMAND",
-                 "ye screenshot dekho is me kya likha hai":"QUESTION"}
+                 "ye screenshot dekho is me kya likha hai":"QUESTION",
+                 "kal subah 9 baje dawai ka reminder laga do":"COMMAND",
+                 "aaj mausam kaisa hai?":"QUESTION",
+                 "yaar aaj boht thak gaya hoon":"CHAT",
+                 "nahi, maine subah kaha tha shaam nahi":"CORRECTION",
+                 "FB par poll bana sakte ho, kaunsi video pehle aye?":"COMMAND",
+                 "kya tum poll bana sakte ho?":"QUESTION",
+                 "shukriya, boht acha kaam kiya tum ne":"CHAT",
+                 "kal wali meeting ka reminder laga do":"COMMAND",
+                 "purani files delete kar do":"COMMAND",
+                 "acha theek hai":"CHAT"}
         for text, want in cases.items():
             self.assertEqual(M.classify_intent(text), want, text)
     def test_skills_registry(self):

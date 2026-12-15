@@ -21,3 +21,14 @@ Har roz 2 ghante ki class (Rehan ka hukum 2026-12-13). Curriculum rotate:
 - Local tests: 14/14 pass (naye intent cases shamil).
 - Backup: training/backup-2026-12-14.json (61 skills mahar-learned-skills/1 format me import-qabil, 16 lessons, memory; chats/keys nahi).
 - Kal: topic (b) intent — sawal/hukum/chat/correction, aik bundled sawal, khud kaam shuru karna.
+
+## 2026-12-15 — Topic (b) intent: sawal/hukum/chat/correction, aik bundled sawal, khud kaam shuru
+- Brain: asal Gemini (custom.gemini surrogate), 3 calls kul (teach + test batch + retest batch). Rate limit nahi aaya.
+- Sikhaya: hukum/sawal/chat/correction pehchano; hukum saaf + maloomat poori to "karoon?" mat poochho, khud shuru (bara kaam: pehle aik line); maloomat adhoori to saare missing points aik bundled sawal me options ke saath; bundled hukum aik hi kaam; "kar sakte ho?" tafseel ke saath hukum, baghair tafseel sawal; risk wala hukum (delete/paisa/bhejna) pehle confirmation; chat/shukriya par purana kaam dobara nahi.
+- Test brain (12 misalein): amal 12/12 sahi, intent label 11/12 — adhoore hukum ("meeting ka reminder laga do", waqt/jagah ghayab) ko QUESTION kaha, halanke amal (bundled sawal) sahi tha.
+- Test local classifier (wahi 12): 10/12 — "maine subah kaha tha" correction na pehchana (CHAT kaha), tafseel wala "poll bana sakte ho?" QUESTION kaha.
+- Galti theek ki: 4 naye seed lessons + 4 nayi misalein (FEW_SHOT) mahar_ai.py me; classifier fix ("kaha tha" correction; "sakte ho"+tafseel = COMMAND; command lafz word-boundary par — "dollar" ke andar "do" hukum nahi, ye bug retest me mila). Lessons asal memory me merge: 16 → 20, misalein 11 → 15.
+- Retest brain (6 nayi misalein): intent + amal 6/6 sahi (adhoora hukum ab COMMAND + bundled sawal). Local retest (6 nayi): 6/6.
+- Local tests: 14/14 pass (naye intent cases shamil).
+- Backup: training/backup-2026-12-15.json (61 skills mahar-learned-skills/1 format me import-qabil, 20 lessons, memory; chats/keys nahi).
+- Kal: topic (c) research — search, source kholna, date/source check, link ke saath jawab, andaza nahi.
