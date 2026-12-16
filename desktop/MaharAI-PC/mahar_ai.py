@@ -98,7 +98,7 @@ SKILLS = [
  _s("wa_call","WhatsApp call mode",["whatsapp call"],"Best-effort: notification Answer, speaker, guftagu, report; na uthe to wajah batao"),
  _s("call_mode","Call Mode (SIM)",["call mode","call uthao"],"Conversational, fix sawal nahi, maloomat ikathi, report; private baat nahi"),
  _s("call_diagnose","Call diagnose",["call kyon nahi","calls kyon","call nahi utha"],"Setup checklist: switch, toggles, permissions, roles — rukawat batao, andaza nahi"),
- _s("browser_research","Browser research",["search karo","research","maloomat"],"browser_search > sahi result > browser_open > date/source check > links ke saath jawab"),
+ _s("browser_research","Browser research",["search karo","research","maloomat","ka rate","ka score","latest version","khabar sach","source ka link"],"browser_search > sahi result > browser_open > date/source check > links ke saath jawab"),
  _s("browser_skill","Mahar Browser skill",["mahar browser","browser chalao"],"Profiles alag login, tabs, mute, background play, desktop mode, adblock, downloads; galat profile guard"),
  _s("browser_form","Browser form",["form bharo","form fill"],"Field labels parh kar bharo, submit se pehle verify"),
  _s("daraz_order","Daraz order",["daraz"],"Search, price/rating compare, order par confirmation (paisa)"),
@@ -147,6 +147,10 @@ FEW_SHOT = [
  ("nahi, maine subah kaha tha shaam nahi","CORRECTION","Behes nahi — purana theek karo (shaam hata kar subah), naya kaam shuru mat karo"),
  ("shukriya, boht acha kaam kiya","CHAT","Sirf chhota dostana jawab — purana kaam dobara mat chalao"),
  ("kal wali meeting ka reminder laga do","COMMAND","Adhoora hukum bhi hukum hai — waqt/jagah ghayab hon to aik bundled sawal options ke saath, aik aik karke nahi"),
+ ("aaj dollar ka rate kya hai","QUESTION","Fresh search, asal source kholo, date+link ke saath rate batao — purana andaza nahi"),
+ ("ye phone 5000 ka hai na confirm karo","COMMAND","Snippet par confirm nahi — asal page kholo, date check karo, phir haan/na bolo"),
+ ("ye khabar aaj ki hai na","QUESTION","Asal date check karo — purani ho to saaf bolo purani hai, aaj share hui hai"),
+ ("ye link khol kar batao is me kya hai","COMMAND","Wahi link kholo aur parh kar batao, search ke andaze se jawab nahi"),
 ]
 
 # ---------------------------------------------------------------- memory
@@ -175,6 +179,10 @@ SEED_MEMORY = {
    "Maloomat adhoori hon to saare missing points aik hi bundled sawal me options ke saath poochho, aik aik karke nahi; adhoora hukum bhi COMMAND hai, QUESTION nahi",
    "Chat/shukriya/thakan ko hukum mat banao — chhota dostana jawab do, khud se kaam shuru mat karo aur purana kaam dobara mat chalao",
    "'Kar sakte ho?' tafseel ke saath hukum hai, khud shuru karo; tafseel baghair sawal hai — jawab do aur poochho kya banaoon/kya karoon",
+   "Research: search ke baad sahi result kholo, date/source check kar ke link ke saath jawab do — snippet hi kafi nahi, andaza kabhi nahi",
+   "Date-sensitive cheez (rate/price/score/khabar/version/stock) par fresh check lazmi; purana source ho to saaf bolo purana hai, aaj ka confirm nahi; live halat snippet se confirm nahi, asal page live check karo",
+   "Sources me ikhtilaf ho to dono date ke saath batao, official source ko tarjeeh wajah ke saath do; search me kuch na mile to saaf bolo nahi mila — fact, version ya link invent kabhi nahi",
+   "Currency/unit saaf batao, USD ko PKR mat banao; convert karo to rate aur us ki date ke saath. User link de to wahi link kholo, search ke andaze se jawab nahi",
  ],
  "training_examples": [{"jumla":a,"intent":b,"amal":c} for a,b,c in FEW_SHOT],
 }
@@ -215,7 +223,9 @@ def save_memory(m): _save("memory.json", m)
 # ---------------------------------------------------------------- intent + skill match
 CORRECTION_WORDS = ["galat","nahi chahiye","ajeeb","bekar","cancel ho jata","nahi ho raha","kyon nahi","masla","bug","fix karo","theek karo","wala nahi","lamba ho gaya","chhota rakho","kaha tha"]
 QUESTION_WORDS = ["kya","kyon","kaise","kab","kahan","kitna","hai?","?","batao"]
-COMMAND_WORDS = ["karo","lagao","banao","bhejo","kholo","sikha","add karo","do","rakho","chalao","likho","dhoondho"]
+COMMAND_WORDS = ["karo","lagao","banao","bhejo","kholo","sikha","add karo","rakho","chalao","likho","dhoondho",
+                 "kar do","bhej do","de do","likh do","bana do","laga do","chala do","rakh do","khol do",
+                 "khol kar","kar batao","ke batao","search kar"]
 def classify_intent(text):
     t = " " + text.lower().strip() + " "
     for phrase, intent, _ in FEW_SHOT:

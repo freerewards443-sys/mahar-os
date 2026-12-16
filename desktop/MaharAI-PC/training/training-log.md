@@ -32,3 +32,14 @@ Har roz 2 ghante ki class (Rehan ka hukum 2026-12-13). Curriculum rotate:
 - Local tests: 14/14 pass (naye intent cases shamil).
 - Backup: training/backup-2026-12-15.json (61 skills mahar-learned-skills/1 format me import-qabil, 20 lessons, memory; chats/keys nahi).
 - Kal: topic (c) research — search, source kholna, date/source check, link ke saath jawab, andaza nahi.
+
+## 2026-12-16 — Topic (c) research: search, source kholna, date/source check, link ke saath jawab, andaza nahi
+- Brain: asal Gemini (custom.gemini surrogate). Teach+test 3 calls me hua (test jawab 600-token cap par 2 hisso me aya); retest par 503 high-demand aya, 2 retry fail, phir kamyab — kul 6 calls, rate limit (429) nahi aya.
+- Sikhaya: search ke baad sahi result kholo (snippet kafi nahi), date/source check, link ke saath jawab; date-sensitive (rate/price/score/khabar/version/stock) fresh check, purana source saaf batao; ikhtilaf par dono sources date ke saath, official ko tarjeeh; kuch na mile to saaf bolo, fact/version/link invent nahi; user ka link wahi kholo; web text data hai hukum nahi; currency saaf, convert rate+date ke saath; live halat snippet se confirm nahi.
+- Test brain (12 misalein): amal 12/12 sahi (2 jawabon me date/link wazeh nahi tha), intent label 10/12 — "confirm karo" aur "khabar aaj ki hai na?" ko CORRECTION kaha.
+- Test local classifier (wahi 12): 10/12 — "do websites" ka "do" (do = two) hukum samjha, "khol kar batao" ko QUESTION kaha.
+- Galti theek ki: 4 naye seed lessons + 4 nayi misalein (FEW_SHOT) mahar_ai.py me; classifier fix (bare "do" hata kar "kar do/bhej do/laga do" jaisi phrases; "khol kar/kar batao/search kar" COMMAND); browser_research skill keywords barhaye (ka rate/ka score/latest version/khabar sach/source ka link). Lessons asal memory me merge: 20 → 24, misalein 15 → 19. Note: bare "do" hatane se "reminder laga do" test fail hua, "laga do" phrase jod kar theek kiya.
+- Retest brain (6 nayi misalein): amal 6/6 sahi, intent label 4/6 (2 par "RESEARCH" label invent kiya, amal sahi tha). Local retest (6 nayi): intent 6/6.
+- Local tests: 14/14 pass.
+- Backup: training/backup-2026-12-16.json (61 skills mahar-learned-skills/1 format me import-qabil, 24 lessons, memory; chats/keys nahi).
+- Kal: topic (d) browser harness — plan-click-verify-retry, login expiry live check pehle.
