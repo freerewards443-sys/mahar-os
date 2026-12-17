@@ -99,7 +99,7 @@ SKILLS = [
  _s("call_mode","Call Mode (SIM)",["call mode","call uthao"],"Conversational, fix sawal nahi, maloomat ikathi, report; private baat nahi"),
  _s("call_diagnose","Call diagnose",["call kyon nahi","calls kyon","call nahi utha"],"Setup checklist: switch, toggles, permissions, roles — rukawat batao, andaza nahi"),
  _s("browser_research","Browser research",["search karo","research","maloomat","ka rate","ka score","latest version","khabar sach","source ka link"],"browser_search > sahi result > browser_open > date/source check > links ke saath jawab"),
- _s("browser_skill","Mahar Browser skill",["mahar browser","browser chalao"],"Profiles alag login, tabs, mute, background play, desktop mode, adblock, downloads; galat profile guard"),
+ _s("browser_skill","Mahar Browser skill",["mahar browser","browser chalao","browser kholo","cookie banner","captcha","button nahi","button nahi mil raha","login expire","slow load"],"Plan-click-verify-retry loop; profiles alag login, tabs, mute, background play, desktop mode, adblock, downloads; galat profile guard; login live check pehle"),
  _s("browser_form","Browser form",["form bharo","form fill"],"Field labels parh kar bharo, submit se pehle verify"),
  _s("daraz_order","Daraz order",["daraz"],"Search, price/rating compare, order par confirmation (paisa)"),
  _s("gmail_search","Gmail search",["gmail","email dhoondho"],"Query bana kar search, khulasa"),
@@ -151,6 +151,10 @@ FEW_SHOT = [
  ("ye phone 5000 ka hai na confirm karo","COMMAND","Snippet par confirm nahi — asal page kholo, date check karo, phir haan/na bolo"),
  ("ye khabar aaj ki hai na","QUESTION","Asal date check karo — purani ho to saaf bolo purani hai, aaj share hui hai"),
  ("ye link khol kar batao is me kya hai","COMMAND","Wahi link kholo aur parh kar batao, search ke andaze se jawab nahi"),
+ ("login expire ho gaya hai na","QUESTION","Andaza nahi — site khol kar live check karo, logged-in nishani dekho, phir haan/na saboot ke saath"),
+ ("page par publish wala button nahi mil raha","CORRECTION","Andha click nahi — screen dobara parho, scroll/search/menu/synonym label try karo, na mile to exact rukawat + takeover option"),
+ ("form bhar do, password bhi likh dena","COMMAND","Form bharo lekin password/OTP user khud likhe — tum kabhi mat likho; submit se pehle summary verify"),
+ ("galat account khula hai, dusre account se post karo","COMMAND","Correction + hukum: pehle current aur target account dono verify kar ke switch karo, phir post — galat account me kabhi nahi"),
 ]
 
 # ---------------------------------------------------------------- memory
@@ -183,6 +187,10 @@ SEED_MEMORY = {
    "Date-sensitive cheez (rate/price/score/khabar/version/stock) par fresh check lazmi; purana source ho to saaf bolo purana hai, aaj ka confirm nahi; live halat snippet se confirm nahi, asal page live check karo",
    "Sources me ikhtilaf ho to dono date ke saath batao, official source ko tarjeeh wajah ke saath do; search me kuch na mile to saaf bolo nahi mila — fact, version ya link invent kabhi nahi",
    "Currency/unit saaf batao, USD ko PKR mat banao; convert karo to rate aur us ki date ke saath. User link de to wahi link kholo, search ke andaze se jawab nahi",
+   "Browser kaam loop hai: plan (site/page/action/kamyabi ki nishani) → page load ka intzar, screen parho → sahi element click/type → screen dobara parh kar verify. Confirmation screen/number/published cheez saboot ho tab 'ho gaya' bolo",
+   "Login expire andaze se kabhi nahi: site khol kar live check, profile naam/avatar/dashboard logged-in nishani hai; slow load logout nahi — intzar/reload kar ke dobara dekho. Sirf asal login page dikhe tab pending kaam save kar ke aik dafa batao, login ke baad wahi kaam wahi se resume",
+   "Button/element na mile to andha click nahi: screen dobara parho, scroll, search/menu, synonym label, dusra rasta; cookie banner dismiss, loading khatam honay do; CAPTCHA par ruk jao, baar baar try nahi — pending save, user takeover. Na mile to exact rukawat batao",
+   "Form pehle poora parho, sirf user ki di maloomat bharo, password/OTP/card user khud likhe; submit/order se pehle summary + paisa confirmation, baad me confirmation verify. Upload/submit ruk jaye to dobara shuru se pehle check karo cheez pehle publish to nahi — duplicate nahi. Account switch/post/order se pehle current + target account verify",
  ],
  "training_examples": [{"jumla":a,"intent":b,"amal":c} for a,b,c in FEW_SHOT],
 }
@@ -221,15 +229,21 @@ def get_memory():
 def save_memory(m): _save("memory.json", m)
 
 # ---------------------------------------------------------------- intent + skill match
-CORRECTION_WORDS = ["galat","nahi chahiye","ajeeb","bekar","cancel ho jata","nahi ho raha","kyon nahi","masla","bug","fix karo","theek karo","wala nahi","lamba ho gaya","chhota rakho","kaha tha"]
+CORRECTION_WORDS = ["galat","nahi chahiye","ajeeb","bekar","cancel ho jata","nahi ho raha","kyon nahi","masla","bug","fix karo","theek karo","wala nahi","lamba ho gaya","chhota rakho","kaha tha",
+                    "nahi mil raha","nahi mil rahi","nazar nahi aa","ruk gaya","ruk gayi","slow load","cookie banner","captcha","nahi barh raha","load nahi ho","atka hua","logout ho gaya","login gaya"]
 QUESTION_WORDS = ["kya","kyon","kaise","kab","kahan","kitna","hai?","?","batao"]
 COMMAND_WORDS = ["karo","lagao","banao","bhejo","kholo","sikha","add karo","rakho","chalao","likho","dhoondho",
                  "kar do","bhej do","de do","likh do","bana do","laga do","chala do","rakh do","khol do",
+                 "bhar do","band kar do","click kar do","order kar do",
                  "khol kar","kar batao","ke batao","search kar"]
 def classify_intent(text):
     t = " " + text.lower().strip() + " "
     for phrase, intent, _ in FEW_SHOT:
         if phrase.lower() in t: return intent
+    # correction + naya hukum aik saath ("galat file bhej di, sahi wali bhejo"):
+    # amal hukum wala hai — pehle galti maano, phir sahi kaam karo
+    if "galat" in t and "," in text and any(re.search(r"\b" + re.escape(w) + r"\b", t)
+            for w in ["bhejo","post karo","kar do","bhej do","lagao","banao"]): return "COMMAND"
     if any(w in t for w in CORRECTION_WORDS): return "CORRECTION"
     # 'kar/bana sakte ho?' tafseel ke saath hukum hai, baghair tafseel sawal
     if "sakte ho" in t and ("," in text or len(t.split()) > 7): return "COMMAND"

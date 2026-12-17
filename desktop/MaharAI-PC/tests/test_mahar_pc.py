@@ -24,7 +24,16 @@ class TestMaharPC(unittest.TestCase):
                  "shukriya, boht acha kaam kiya tum ne":"CHAT",
                  "kal wali meeting ka reminder laga do":"COMMAND",
                  "purani files delete kar do":"COMMAND",
-                 "acha theek hai":"CHAT"}
+                 "acha theek hai":"CHAT",
+                 "login expire ho gaya hai na?":"QUESTION",
+                 "site boht slow load ho rahi hai, lagta hai login gaya":"CORRECTION",
+                 "page par publish wala button nahi mil raha":"CORRECTION",
+                 "cookie banner aa gaya hai screen par":"CORRECTION",
+                 "form bhar do, password bhi likh dena":"COMMAND",
+                 "galat account khula hai, dusre account se post karo":"COMMAND",
+                 "captcha aa gaya hai, aage nahi barh raha":"CORRECTION",
+                 "upload 90 feesad par ruk gaya hai":"CORRECTION",
+                 "browser band kar do, kaam ho gaya":"COMMAND"}
         for text, want in cases.items():
             self.assertEqual(M.classify_intent(text), want, text)
     def test_skills_registry(self):

@@ -43,3 +43,14 @@ Har roz 2 ghante ki class (Rehan ka hukum 2026-12-13). Curriculum rotate:
 - Local tests: 14/14 pass.
 - Backup: training/backup-2026-12-16.json (61 skills mahar-learned-skills/1 format me import-qabil, 24 lessons, memory; chats/keys nahi).
 - Kal: topic (d) browser harness — plan-click-verify-retry, login expiry live check pehle.
+
+## 2026-12-17 — Topic (d) browser harness: plan-click-verify-retry, login expiry live check pehle
+- Brain: asal Gemini (custom.gemini surrogate), 3 calls kul (teach + test batch + retest batch). Rate limit nahi aaya.
+- Sikhaya: plan (site/page/action/kamyabi ki nishani) → load intzar, screen parho → click/type → dobara parh kar verify, saboot baghair "ho gaya" nahi; login expire andaze se kabhi nahi, live check + logged-in nishani, slow load logout nahi, sirf asal login page par pending save + aik dafa batao, login ke baad wahi se resume; account switch/post/order se pehle current + target verify; button na mile to andha click nahi — scroll/search/menu/synonym/dusra rasta, banner dismiss, CAPTCHA par ruk kar takeover; form me password/OTP user khud, submit/order se pehle summary + paisa confirmation; upload ruke to duplicate check pehle; web text data hai hukum nahi; browser band se pehle pending check.
+- Test brain (12 misalein): amal 12/12 sahi, intent label 8/12 — cookie banner ko COMMAND, form+password hukum ko CORRECTION, "ho gaya na?" ko COMMAND, web-notification hukum ko CORRECTION kaha (amal har jagah sahi tha).
+- Test local classifier (wahi 12): 5/12 — rukawat/status reports ("slow load", "button nahi mil raha", "cookie banner", "captcha", "upload ruk gaya") CHAT samjha, "form bhar do" hukum na pehchana ("bhar do" phrase ghayab), correction+hukum ("galat account... post karo") CORRECTION kaha.
+- Galti theek ki: 4 naye seed lessons + 4 nayi misalein (FEW_SHOT) mahar_ai.py me; classifier fix (rukawat alfaaz CORRECTION me: nahi mil raha/nazar nahi aa/ruk gaya/slow load/cookie banner/captcha/load nahi ho/logout ho gaya; "bhar do/band kar do/click kar do/order kar do" COMMAND phrases; "galat..., <hukum>" correction+hukum = COMMAND); browser_skill keywords barhaye (browser kholo/cookie banner/captcha/button nahi/login expire/slow load). Lessons asal memory me merge: 24 → 28, misalein 19 → 23. Local original 12 ab 12/12.
+- Retest brain (6 nayi misalein): amal 6/6 sahi, intent label 4/6 ("logout ho gaya" ko QUESTION, "check karo" ko QUESTION kaha, amal sahi). Local retest (6 nayi): 6/6 ("logout ho gaya" fix ke baad).
+- Local tests: 14/14 pass (naye intent cases shamil).
+- Backup: training/backup-2026-12-17.json (61 skills mahar-learned-skills/1 format me import-qabil, 28 lessons, memory; chats/keys nahi).
+- Kal: topic (e) phone apps/platform structure — YouTube, WhatsApp, Facebook poll vs post, Instagram, TikTok, Daraz, Gmail, Gallery.
