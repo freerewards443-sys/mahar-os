@@ -56,8 +56,8 @@ class VoiceEnhanceTest {
         assertTrue(s, s.contains("masalan"))
         assertTrue(SpeechText.prepare("Dec 18, 2026")
             .contains("atharah December"))
-        assertTrue(SpeechText.prepare("2026-12-18")
-            .contains("atharah December"))
+        val iso = SpeechText.prepare("2026-12-18")
+        assertTrue(iso, iso.contains("atharah December"))
     }
 
     @Test fun colonBracketsQuotesSaaf() {

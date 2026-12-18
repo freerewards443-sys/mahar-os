@@ -612,7 +612,7 @@ object SpeechText {
             .replace(Regex("[\\)\\]\\}]"), ", ")
             .replace(Regex("[\"'“”‘’«»]"), "")
         // Tareekh pehle (warna slash/time rules bigaad dein ge)
-        s = Regex("\\b(\\d{4})-(\\d{1,2})-(\\d{1,2})\\b").replace(s) { m ->
+        s = Regex("(\\d{4})-(\\d{1,2})-(\\d{1,2})").replace(s) { m ->
             dateWords(m.groupValues[3].toInt(), m.groupValues[2].toInt(),
                 m.groupValues[1].toInt())
         }
