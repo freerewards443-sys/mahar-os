@@ -52,7 +52,7 @@ class VoiceEnhanceTest {
         val s = SpeechText.prepare("18/12/2026 ko Dr. sahab, e.g. kal")
         assertTrue(s, s.contains("atharah December"))
         assertTrue(s, s.contains("do hazaar chhabbees"))
-        assertTrue(s, s.contains("doctor"))
+        assertTrue(s, s.lowercase().contains("doctor"))
         assertTrue(s, s.contains("masalan"))
         assertTrue(SpeechText.prepare("Dec 18, 2026")
             .contains("atharah December"))

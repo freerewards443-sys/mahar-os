@@ -684,7 +684,7 @@ object SpeechText {
         // Mukhaffaf (abbreviations)
         val abbr = listOf(
             "(?i)\\be\\.g\\." to "masalan", "(?i)\\bi\\.e\\." to "yani",
-            "(?i)\\betc\\." to "waghera", "(?i)\\bDr\\." to "doctor",
+            "(?i)\\betc\\." to "waghera", "(?i)\\bDr\\." to "Doctor",
             "(?i)\\bMr\\." to "mister", "(?i)\\bMrs\\." to "missis",
             "(?i)\\bProf\\." to "professor", "(?i)\\bvs\\." to "muqabla",
             "(?i)\\bapprox\\." to "taqreeban", "(?i)\\bgovt\\." to "hukoomat",

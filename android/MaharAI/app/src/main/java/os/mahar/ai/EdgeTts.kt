@@ -109,11 +109,20 @@ object EdgeTts {
      * Natural saans: comma par halka, semicolon/colon par zyada waqfa.
      * Escape PEHLE, phir break tags — user text SSML nahi ban sakta.
      */
-    fun ssmlBody(text: String): String = xmlEscape(text)
-        .replace(Regex(";\\s*"), "; <break time='220ms'/> ")
-        .replace(Regex(":\\s+"), ": <break time='200ms'/> ")
-        .replace(Regex(",\\s*"), ", <break time='160ms'/> ")
-        .replace(Regex("([.!?۔])\\s+"), "$1 <break time='260ms'/> ")
+    fun ssmlBody(text: String): String {
+        // Break jagah pehle placeholder se nishan lagao, phir escape —
+        // warna &lt; ke semicolon par bhi break ghus jata hai (SSML toot-ta hai)
+        var t = text
+            .replace(Regex(";\\s*"), ";\uE001")
+            .replace(Regex(":\\s+"), ":\uE002")
+            .replace(Regex(",\\s*"), ",\uE003")
+            .replace(Regex("([.!?۔])\\s+"), "$1\uE004")
+        t = xmlEscape(t)
+        return t.replace("\uE001", " <break time='220ms'/> ")
+            .replace("\uE002", " <break time='200ms'/> ")
+            .replace("\uE003", " <break time='160ms'/> ")
+            .replace("\uE004", " <break time='260ms'/> ")
+    }
 
     fun buildSsml(text: String, voice: String, rate: Float, pitch: Float): String =
         "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' " +
