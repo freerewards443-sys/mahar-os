@@ -11,7 +11,7 @@ import shutil, socket, subprocess, sys, threading, time, urllib.parse, urllib.re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = "1.4"
+VERSION = "1.5"
 TAG_PREFIX = "pc-"
 REPO = "freerewards443-sys/mahar-os"
 APP_DIR = Path(__file__).resolve().parent
@@ -713,10 +713,40 @@ def planner_guard(steps, retries=0, elapsed_seconds=0):
     return {"ok": True, "reason": ""}
 
 # ---- settings / personality
+# Voice defaults mobile (Prefs.kt) ke mirror: rate 0.97, pitch 1.0.
+# App ke andar auto-awaaz default OFF (mobile rule: andar text, 🔊 Sunao
+# dabao ya toggle ON karo to bolta hai) — pasand is PC par save rehti hai.
+VOICE_DEFAULTS = {"enabled": False, "voice_name": "", "rate": 0.97, "pitch": 1.0}
+VOICE_RATE_RANGE = (0.7, 1.3)
+VOICE_PITCH_RANGE = (0.7, 1.4)
+VOICE_PREVIEW_TEXT = ("Assalam-o-Alaikum, main Mahar AI hoon. "
+                      "Ye meri awaaz hai, kaisi lagi?")
+# Imandari wala note (Settings + README dono me yehi sach):
+VOICE_NOTE = ("Sach ye hai: ye film/Jarvis wali awaaz ka clone nahi hai — "
+              "lehja shaant aur chhota hai, awaaz tumhare browser ki apni hai. "
+              "Edge me Microsoft ki Uzma/Asad neural Urdu awaaz mil sakti hai "
+              "agar us PC par available ho, guarantee nahi; Chrome me aksar "
+              "Urdu/Hindi/English voices milti hain. Gemini ki Urdu awaaz is "
+              "app me nahi hai, aur mobile wali Kokoro awaaz Hindi hai, Urdu "
+              "nahi — PC par wo bhaari download nahi lagaya. Online (neural) "
+              "voice chuno to bolne wala text browser ki service ko ja sakta "
+              "hai; local voice offline chalti hai.")
+def _clamp(v, lo, hi, default):
+    try: return round(min(hi, max(lo, float(v))), 2)
+    except (TypeError, ValueError): return default
+def _voice_settings(raw):
+    v = raw if isinstance(raw, dict) else {}
+    return {"enabled": bool(v.get("enabled", VOICE_DEFAULTS["enabled"])),
+            "voice_name": str(v.get("voice_name") or "")[:200],
+            "rate": _clamp(v.get("rate", VOICE_DEFAULTS["rate"]),
+                           *VOICE_RATE_RANGE, VOICE_DEFAULTS["rate"]),
+            "pitch": _clamp(v.get("pitch", VOICE_DEFAULTS["pitch"]),
+                            *VOICE_PITCH_RANGE, VOICE_DEFAULTS["pitch"])}
 def get_settings():
     s = _load("settings.json", {})
     if not isinstance(s, dict): s = {}
     if s.get("personality") not in PERSONALITIES: s["personality"] = DEFAULT_PERSONALITY
+    s["voice"] = _voice_settings(s.get("voice"))
     return s
 def set_personality(name):
     name = (name or "").strip().lower()
@@ -724,6 +754,197 @@ def set_personality(name):
         raise ValueError("Personality sirf 'brief' ya 'classic' ho sakti hai")
     s = get_settings(); s["personality"] = name; _save("settings.json", s)
     return s
+def set_voice_settings(patch):
+    """Voice pasand save karo: toggle, chuni voice, rate/pitch (hadd ke andar)."""
+    if not isinstance(patch, dict):
+        raise ValueError("Voice settings object chahiye")
+    s = get_settings()
+    merged = dict(s["voice"])
+    for k in VOICE_DEFAULTS:
+        if k in patch: merged[k] = patch[k]
+    s["voice"] = _voice_settings(merged)
+    _save("settings.json", s)
+    return s
+
+# ---- voice: picker score (mobile Voice.scoreVoice ka mirror + Uzma/Asad)
+# JS wala scoreVoice() UI me yehi weights use karta hai — dono saath badlo.
+def score_voice(name, lang, local_service=None, default=False):
+    """Urdu-PK neural sab se upar: Uzma > Asad > ur > hi > en.
+    Browser voices me quality number nahi hota, is liye naam/lang/online
+    nishaniyon par score hai (mobile par quality bhi milti thi)."""
+    tag = (lang or "").lower().replace("_", "-")
+    n = (name or "").lower()
+    score = 0
+    if tag.startswith("ur-pk"): score += 1000
+    elif tag.startswith("ur"): score += 900
+    elif tag.startswith("hi"): score += 600
+    elif tag.startswith("en"): score += 400
+    if "uzma" in n: score += 500
+    elif "asad" in n: score += 480
+    if any(w in n for w in ("neural", "natural", "online", "enhanced",
+                            "wavenet", "premium")): score += 250
+    if "microsoft" in n or "google" in n: score += 60
+    if local_service is False: score += 50  # online voice aksar zyada natural
+    if default: score += 10
+    return score
+def voice_label(name, lang, local_service=None):
+    tag = (lang or "").lower().replace("_", "-")
+    lang_name = ("Urdu" if tag.startswith("ur") else
+                 "Hindi" if tag.startswith("hi") else
+                 "English" if tag.startswith("en") else (lang or "?"))
+    kind = " • online/neural" if (local_service is False or any(
+        w in (name or "").lower() for w in ("neural", "natural", "online"))) else ""
+    return f"{lang_name}{kind} — {name}"
+def rank_voices(voices):
+    """Available voices behtareen pehle (picker + A/B preview isi tartib me)."""
+    out = []
+    for v in voices or []:
+        if not isinstance(v, dict) or not v.get("name"): continue
+        item = {"name": str(v["name"]), "lang": str(v.get("lang") or ""),
+                "voice_uri": str(v.get("voice_uri") or v.get("voiceURI") or ""),
+                "local_service": v.get("local_service", v.get("localService")),
+                "default": bool(v.get("default"))}
+        item["score"] = score_voice(item["name"], item["lang"],
+                                    item["local_service"], item["default"])
+        item["label"] = voice_label(item["name"], item["lang"],
+                                    item["local_service"])
+        out.append(item)
+    return sorted(out, key=lambda x: -x["score"])
+def pick_best_voice(voices, saved_name=""):
+    """Saved pasand pehle (naam ya voiceURI), warna sab se achi ur/hi/en,
+    wo bhi na ho to jo mile — khamoshi se behtar koi awaaz."""
+    ranked = rank_voices(voices)
+    if not ranked: return None
+    if saved_name:
+        hit = next((v for v in ranked
+                    if saved_name in (v["name"], v["voice_uri"])), None)
+        if hit: return hit
+    for prefix in ("ur", "hi", "en"):
+        hit = next((v for v in ranked if v["lang"].lower()
+                    .replace("_", "-").startswith(prefix)), None)
+        if hit: return hit
+    return ranked[0]
+
+# ---- voice: bolne se pehle text ki tayyari (mobile SpeechText ka mirror)
+# Emoji/markdown saaf, numbers/waqt/paisa Roman Urdu alfaaz me — awaaz
+# insaan jaisi lage, robot jaisi nahi. Mobile se aage: lakh/crore, AM/PM,
+# dollar, decimal, "9 baje" (sifar minute nahi bolta).
+_ONES = ("sifar ek do teen chaar paanch chhe saat aath nau das gyarah barah "
+         "terah chaudah pandrah solah satrah atharah unnees bees ikkees "
+         "baees taees chaubees pachchees chhabbees sattaees athaaees untees "
+         "tees iktees battees taintees chauntees paintees chhattees "
+         "saintees artees untaalees chaalees iktaalees bayaalees taintaalees "
+         "chavaalees paitaalees chhiyaalees saintalees artaalees unchaas "
+         "pachaas ikyaavan baavan tirpan chauvan pachpan chhappan sattaavan "
+         "athaavan unsath saath iksath baasath tirsath chausath painsath "
+         "chhiyaasath sarsath arsath unhattar sattar ikhattar bahattar "
+         "tihattar chauhattar pachhattar chhihattar sathattar athhattar "
+         "unaasi assi ikyaasi bayaasi tiraasi chauraasi pachaasi chhiyaasi "
+         "sattaasi athaasi nawaasi nawway ikyaanway baanway tiraanway "
+         "chauraanway pachaanway chhiyaanway sattaanway athaanway "
+         "ninaanway").split()
+def speech_number_words(n):
+    n = int(n)
+    if n < 0: return "minus " + speech_number_words(-n)
+    if n < 100: return _ONES[n]
+    if n < 1000:
+        h, r = divmod(n, 100)
+        return _ONES[h] + " sau" + (" " + _ONES[r] if r else "")
+    for size, word in ((10_000_000, "crore"), (100_000, "lakh"),
+                       (1_000, "hazaar")):
+        if n >= size:
+            q, r = divmod(n, size)
+            return (speech_number_words(q) + " " + word +
+                    (" " + speech_number_words(r) if r else ""))
+    return str(n)
+def _amount_words(raw):
+    """'1,500' / '2.5' -> alfaaz (decimal par asharia + har digit)."""
+    raw = raw.replace(",", "")
+    if "." in raw:
+        whole, frac = raw.split(".", 1)
+        return (speech_number_words(int(whole or 0)) + " asharia " +
+                " ".join(_ONES[int(d)] for d in frac if d.isdigit()))
+    return speech_number_words(int(raw))
+def prepare_speech_text(text):
+    s = text or ""
+    s = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", s)          # markdown link
+    s = re.sub(r"https?://\S+", "", s)                       # bare URL
+    s = re.sub(r"[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F\u200D]", "", s)
+    s = re.sub(r"[*_#`>~]", "", s)
+    s = re.sub(r"(?m)^\s*[-•]\s+", "", s)
+    s = s.replace("\n", ". ")
+    # Paisa pehle (warna number akela bol jayega, rupay reh jayega)
+    s = re.sub(r"(?i)\b(?:rs\.?|pkr)\s*([\d,]+(?:\.\d+)?)",
+               lambda m: _amount_words(m.group(1)) + " rupay", s)
+    s = re.sub(r"\$\s*([\d,]+(?:\.\d+)?)",
+               lambda m: _amount_words(m.group(1)) + " dollar", s)
+    s = re.sub(r"(?i)\b([\d,]+(?:\.\d+)?)\s*(?:rupees?|rs\.?|pkr)\b",
+               lambda m: _amount_words(m.group(1)) + " rupay", s)
+    # Waqt: 14:30 / 9:05 PM / 9:00 -> alfaaz
+    def _time(m):
+        h, minute = int(m.group(1)), int(m.group(2))
+        ampm = (m.group(3) or "").lower()
+        if minute > 59 or h > 23: return m.group(0)
+        suffix = ""
+        if ampm:
+            suffix = " " + ("dopahar" if h == 12 and ampm == "pm" else
+                            "raat" if h == 12 else
+                            "subah" if ampm == "am" else "shaam")
+            h = h % 12 or 12
+        if minute == 0:
+            return speech_number_words(h) + " baje" + suffix
+        return (speech_number_words(h) + " baj kar " +
+                speech_number_words(minute) + " minute" + suffix)
+    s = re.sub(r"\b(\d{1,2}):(\d{2})(?::\d{2})?(?:[ ]?([AaPp][Mm]))?\b"
+               r"(?:\s+baje)?", _time, s)
+    # Feesad + aam mukhaffaf
+    s = re.sub(r"([\d,]+(?:\.\d+)?)\s*%",
+               lambda m: _amount_words(m.group(1)) + " feesad", s)
+    s = re.sub(r"(?i)\be\.g\.", "masalan", s)
+    s = re.sub(r"(?i)\betc\.", "waghera", s)
+    s = re.sub(r"(?i)\bdr\.", "doctor", s)
+    # Decimal, phir baaki numbers alfaaz me
+    s = re.sub(r"\b\d+\.\d+\b", lambda m: _amount_words(m.group(0)), s)
+    s = re.sub(r"\b\d[\d,]*\b",
+               lambda m: speech_number_words(int(m.group(0).replace(",", ""))), s)
+    # Punctuation waqfay: zyada dots/! naram, dash/slash par halka waqfa
+    s = re.sub(r"\.{3,}", ". ", s)
+    s = re.sub(r"!+", "!", s); s = re.sub(r"\?+", "?", s)
+    s = s.replace(" — ", ", ").replace(" - ", ", ").replace("/", ", ")
+    s = re.sub(r"\s+", " ", s).strip()
+    s = re.sub(r"\.\s*\.", ".", s)
+    s = re.sub(r"\s+([,.!?])", r"\1", s)
+    s = s.strip(" .")
+    return s + ("" if not s or s[-1] in ".!?۔" else ".")
+def chunk_sentences(text, max_len=180):
+    """Jumlon me todo — har jumla alag utterance, queue me bina gap.
+    Boht lamba jumla comma/space par todo (Chrome lambi utterance kaat deta hai)."""
+    parts = [p.strip() for p in re.split(r"(?<=[.!?۔])\s+", text or "")
+             if p.strip()]
+    out = []
+    for part in parts:
+        while len(part) > max_len:
+            cut = max(part.rfind(", ", 0, max_len),
+                      part.rfind("; ", 0, max_len),
+                      part.rfind(" ", 0, max_len))
+            if cut < max_len // 3: cut = max_len
+            out.append(part[:cut].strip(" ,;"))
+            part = part[cut:].strip(" ,;")
+        if part: out.append(part)
+    return out
+def summarize_for_voice(text):
+    """Awaz me chhota khulasa, tafseel screen par — lecture nahi (mobile mirror)."""
+    clean = re.sub(r"\s+", " ", (text or "").strip())
+    if len(clean) <= 280: return clean
+    out = ""
+    for sentence in re.split(r"(?<=[.!?۔])\s+", clean):
+        if len(out) + len(sentence) > 260: break
+        out = (out + " " + sentence).strip()
+    summary = out or clean[:260]
+    return summary + " Baaki tafseel screen par hai."
+def spoken_chunks(text):
+    """Jawab -> bolne wale jumlay (chhota khulasa + tayyar text + queue)."""
+    return chunk_sentences(prepare_speech_text(summarize_for_voice(text)))
 def detect_language(text):
     t = " " + (text or "").lower() + " "
     en = sum(w in t for w in [" what ", " time", " date", " please", " show ",
@@ -1252,7 +1473,8 @@ def handle_chat(text, chat_id=None, mock=False, _record_user=True, _depth=0, _st
         extra.setdefault("agent", route_agent(text, skill))
         chat["messages"].append({"role":"assistant","content":reply}); save_chats(chats)
         return {"chat_id": chat["id"], "reply": reply, "intent": intent,
-                "skill": skill["id"] if skill else None, "engine": engine, **extra}
+                "skill": skill["id"] if skill else None, "engine": engine,
+                "spoken": spoken_chunks(reply), **extra}
     # MULTI-COMMAND: ek saans me kai hukum, har hisay ka result alag
     if _depth == 0 and not looks_like_skill_file(text) and not _is_share(text) and \
        not re.match(r"(?i)\s*(seekho|learn|yeh sikha|aik baar seekho)\b[: ]", text):
@@ -1264,6 +1486,7 @@ def handle_chat(text, chat_id=None, mock=False, _record_user=True, _depth=0, _st
             reply = apply_personality(reply, lang=detect_language(text))
             return {"chat_id": chat["id"], "reply": reply, "intent": "COMMAND",
                     "skill": None, "agent": None,
+                    "spoken": spoken_chunks(reply),
                     "engine": f"Multi-command ({len(results)} hisay, har result alag)",
                     "results": results}
     if looks_like_skill_file(text) or re.match(r"(?i)\s*(seekho|learn|yeh sikha|aik baar seekho)\b[: ]", text):
@@ -1388,6 +1611,11 @@ main{display:flex;height:calc(100vh - 80px)}#side{width:240px;background:#111830
 .btn:active{transform:scale(.96)}#panel{padding:14px;display:none;background:#141d3d;overflow:auto;max-height:55vh}
 input.k{width:100%;padding:10px;margin:5px 0;border-radius:10px;border:1px solid #334;background:#0b1020;color:#eef}
 .sk{display:inline-block;background:#1c2650;border-radius:999px;padding:4px 10px;margin:3px;font-size:12px}
+.sunao{display:block;margin-top:8px;padding:5px 12px;border:1px solid #445;border-radius:999px;background:#141d3d;color:#cde;cursor:pointer;font-size:12px}
+.sunao:hover{background:#27336b}.vrow{display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid #26305c}
+.vrow span{flex:1;font-size:13px}.vrow .btn{padding:6px 14px;font-size:13px}
+#vlist{max-height:240px;overflow:auto;margin:8px 0}input[type=range]{width:220px;vertical-align:middle}
+.vsel{color:#5eead4;font-weight:700}
 @media(max-width:700px){#side{display:none}}
 </style></head><body>
 <header><img src="/mascot.png"><div><h1>Mahar AI — PC</h1><div class="sub" id="eng">Roman Urdu assistant • apni free API key lagao</div></div>
@@ -1399,7 +1627,9 @@ input.k{width:100%;padding:10px;margin:5px 0;border-radius:10px;border:1px solid
 <button class="btn" onclick="upd()">⬆️ Update</button></div></header>
 <main><div id="side"><button onclick="newChat()">＋ Nayi chat</button><div id="chats"></div></div>
 <div id="chat"><div id="panel"></div><div id="msgs"></div>
-<div id="bar"><button class="btn" onclick="mic()">🎙️</button>
+<div id="bar"><button class="btn" onclick="mic()" title="Bol kar hukum do">🎙️</button>
+<button class="btn" id="vtoggle" onclick="toggleVoiceBar()" title="Jawab bol kar sunao ON/OFF">🔇 Awaaz</button>
+<button class="btn" id="vstop" onclick="stopSpeaking()" style="display:none" title="Bolna band karo">⏹ Ruko</button>
 <input id="inp" placeholder="Roman Urdu me likho… masalan: YouTube upload karo / din kaisa hai" onkeydown="if(event.key=='Enter')send()">
 <button class="btn" onclick="send()">Bhejo ➤</button></div></div></main>
 <script>
@@ -1407,10 +1637,15 @@ let cid=null;
 async function j(u,o){return (await fetch(u,o)).json()}
 function add(t,who,meta){let d=document.createElement('div');d.className='msg '+who;d.textContent=t;
  if(meta){let m=document.createElement('div');m.className='meta';m.textContent=meta;d.appendChild(m)}
+ if(who=='ai'){let b=document.createElement('button');b.className='sunao';b.textContent='🔊 Sunao';
+  b.onclick=()=>speakText(t);d.appendChild(b)}
  msgs.appendChild(d);msgs.scrollTop=msgs.scrollHeight}
 async function send(){let t=inp.value.trim();if(!t)return;inp.value='';add(t,'me');
+ if(/^(ruko|ruk jao|chup|chup karo|band karo|bas karo|bas|stop|khamosh)\b/i.test(t))stopSpeaking();
  let r=await j('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:t,chat_id:cid})});
- cid=r.chat_id;add(r.reply,'ai',r.engine+' • intent: '+r.intent+(r.agent?' • agent: '+r.agent:'')+(r.skill?' • skill: '+r.skill:''));loadChats()}
+ cid=r.chat_id;add(r.reply,'ai',r.engine+' • intent: '+r.intent+(r.agent?' • agent: '+r.agent:'')+(r.skill?' • skill: '+r.skill:''));
+ if(voicePrefs.enabled&&r.spoken&&r.spoken.length)speakChunks(r.spoken);
+ loadChats()}
 async function loadChats(){let cs=await j('/api/chats');chats.innerHTML='';
  cs.forEach(c=>{let b=document.createElement('button');b.textContent=c.title;b.onclick=()=>{cid=c.id;msgs.innerHTML='';
   c.messages.forEach(m=>add(m.content,m.role=='user'?'me':'ai'))};chats.appendChild(b)})}
@@ -1423,7 +1658,20 @@ async function panel(w){let p=document.getElementById('panel');p.style.display='
   <b>Classic</b> — Jarvis adab ('Ji Rehan'), phir bhi chhota aur saaf</label><br>
   <button class=btn onclick="savePersonality()">Save</button>
   <p>Waqt, tareekh, PC halat, note aur reminder list bina AI/internet foran chalte hain.
-  Ek saans me kai hukum do to har result alag milega.</p>`}
+  Ek saans me kai hukum do to har result alag milega.</p>
+  <h3>🎙️ Voice — jawab bol kar sunao</h3>
+  <label><input type=checkbox id=venabled onchange="voiceToggle(this.checked)">
+  <b>Jawab awaaz me sunao</b> (OFF default: sirf text, har jawab par 🔊 Sunao hai)</label>
+  <p id=vstatus></p>
+  <div id=vlist></div>
+  <label>Raftaar (rate) <input type=range id=vrate min=0.70 max=1.30 step=0.01
+   oninput="voiceSlider()" onchange="voiceSliderSave()"> <b id=vrateval></b></label><br>
+  <label>Sur (pitch) <input type=range id=vpitch min=0.70 max=1.40 step=0.01
+   oninput="voiceSlider()" onchange="voiceSliderSave()"> <b id=vpitchval></b></label><br>
+  <button class=btn onclick="previewVoice(pickVoice())">▶ Meri awaaz suno</button>
+  <button class=btn onclick="stopSpeaking()">⏹ Ruko</button>
+  <button class=btn onclick="voiceReset()">↺ Default (rate 0.97, pitch 1.0, auto voice)</button>
+  <p id=vnote></p>`;renderVoicePanel(st)}
  else if(w=='share'){p.innerHTML=`<h3>📥 Share-to-Mahar</h3>
   <textarea id=sharetext rows=6 style="width:100%" placeholder="Koi text yahan paste/share karo…"></textarea><br>
   <button class=btn onclick="shareAct('summarize')">Khulasa</button>
@@ -1466,16 +1714,104 @@ async function savePersonality(){let v=document.querySelector('input[name=pers]:
  body:JSON.stringify({personality:v})});alert(r.message||('Personality: '+r.personality))}
 async function shareAct(a){let v=document.getElementById('sharetext').value.trim();if(!v)return;
  let r=await j('/api/share',{method:'POST',headers:{'Content-Type':'application/json'},
- body:JSON.stringify({text:v,action:a})});add(r.reply,'ai','Share-to-Mahar • agent: '+r.agent)}
+ body:JSON.stringify({text:v,action:a})});add(r.reply,'ai','Share-to-Mahar • agent: '+r.agent);
+ if(voicePrefs.enabled)speakText(r.reply)}
 async function saveKey(x){let v=document.getElementById('k_'+x).value;
  let r=await j('/api/key',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({provider:x,key:v})});
  alert(r.message);panel('keys')}
 async function report(){let r=await j('/api/report');if(confirm('Report tayyar hai. Email khulegi, tum sirf Send dabana.\n\n'+r.body))location.href=r.mailto}
 async function upd(){let r=await j('/api/update');alert(r.message+(r.url?'\n'+r.url:''))}
+// ---- Voice (TTS): browser speechSynthesis, mobile Voice.kt ka mirror.
+// Picker tartib: ur-PK Uzma/Asad neural > ur > hi > en (score_voice weights).
+let voicePrefs={enabled:false,voice_name:'',rate:0.97,pitch:1.0};
+let voicePreview='Assalam-o-Alaikum, main Mahar AI hoon. Ye meri awaaz hai, kaisi lagi?';
+let keepAlive=null;
+function scoreVoice(v){let tag=(v.lang||'').toLowerCase().replace('_','-'),n=(v.name||'').toLowerCase(),s=0;
+ if(tag.startsWith('ur-pk'))s+=1000;else if(tag.startsWith('ur'))s+=900;
+ else if(tag.startsWith('hi'))s+=600;else if(tag.startsWith('en'))s+=400;
+ if(n.includes('uzma'))s+=500;else if(n.includes('asad'))s+=480;
+ if(/neural|natural|online|enhanced|wavenet|premium/.test(n))s+=250;
+ if(n.includes('microsoft')||n.includes('google'))s+=60;
+ if(v.localService===false)s+=50;if(v.default)s+=10;return s}
+function allVoices(){if(!('speechSynthesis' in window))return[];
+ return speechSynthesis.getVoices().slice().sort((a,b)=>scoreVoice(b)-scoreVoice(a))}
+function pickVoice(){let vs=allVoices();if(!vs.length)return null;
+ let saved=vs.find(v=>voicePrefs.voice_name&&(v.voiceURI==voicePrefs.voice_name||v.name==voicePrefs.voice_name));
+ if(saved)return saved;
+ for(let p of['ur','hi','en']){let hit=vs.find(v=>(v.lang||'').toLowerCase().startsWith(p));if(hit)return hit}
+ return vs[0]}
+function voiceLabel(v){let tag=(v.lang||'').toLowerCase();
+ let lang=tag.startsWith('ur')?'Urdu':tag.startsWith('hi')?'Hindi':tag.startsWith('en')?'English':v.lang;
+ let kind=(v.localService===false||/neural|natural|online/i.test(v.name))?' • online/neural':' • local';
+ return lang+kind+' — '+v.name+' ('+v.lang+')'}
+function stopSpeaking(){if('speechSynthesis' in window)speechSynthesis.cancel();
+ if(keepAlive){clearInterval(keepAlive);keepAlive=null}
+ let b=document.getElementById('vstop');if(b)b.style.display='none'}
+// Sentence streaming queue: saaray jumlay aik saath queue me — darmiyan gap nahi,
+// pehla jumla foran bolta hai, baaki peeche tayyar kharay hain.
+function speakChunks(chunks,voice){if(!chunks||!chunks.length)return;
+ if(!('speechSynthesis' in window)){alert('Is browser me awaaz (TTS) nahi hai — Microsoft Edge ya Chrome try karo, wahan Urdu/Hindi voices milti hain');return}
+ stopSpeaking();let v=voice||pickVoice();
+ let b=document.getElementById('vstop');if(b)b.style.display='';
+ chunks.forEach((c,i)=>{let u=new SpeechSynthesisUtterance(c);
+  if(v){u.voice=v;u.lang=v.lang}else u.lang='ur-PK';
+  u.rate=voicePrefs.rate;u.pitch=voicePrefs.pitch;
+  if(i==chunks.length-1){u.onend=stopSpeaking;u.onerror=stopSpeaking}
+  speechSynthesis.speak(u)});
+ // Chrome lambi awaaz ~15s par rok deta hai — resume se queue zinda rakho
+ keepAlive=setInterval(()=>{if(speechSynthesis.speaking)speechSynthesis.resume();
+  else stopSpeaking()},5000)}
+async function speakText(t){let r=await j('/api/speech',{method:'POST',
+ headers:{'Content-Type':'application/json'},body:JSON.stringify({text:t})});
+ speakChunks(r.chunks)}
+function previewVoice(v){speakChunks([voicePreview],v||undefined)}
+async function saveVoicePrefs(){let r=await j('/api/settings',{method:'POST',
+ headers:{'Content-Type':'application/json'},body:JSON.stringify({voice:voicePrefs})});
+ if(r.voice)voicePrefs=r.voice;updateVoiceBar()}
+function updateVoiceBar(){let b=document.getElementById('vtoggle');
+ if(b)b.textContent=voicePrefs.enabled?'🔊 Awaaz ON':'🔇 Awaaz'}
+async function loadVoicePrefs(){try{let st=await j('/api/settings');
+ if(st.voice)voicePrefs=st.voice;if(st.voice_preview)voicePreview=st.voice_preview}catch(e){}
+ updateVoiceBar()}
+function toggleVoiceBar(){voicePrefs.enabled=!voicePrefs.enabled;saveVoicePrefs();
+ if(voicePrefs.enabled)previewVoice(pickVoice());else stopSpeaking()}
+function voiceToggle(on){voicePrefs.enabled=on;saveVoicePrefs();
+ if(on)previewVoice(pickVoice());else stopSpeaking()}
+function chooseVoice(v){voicePrefs.voice_name=v.voiceURI||v.name;saveVoicePrefs();
+ renderVoiceList();previewVoice(v)}
+function voiceSlider(){voicePrefs.rate=parseFloat(document.getElementById('vrate').value);
+ voicePrefs.pitch=parseFloat(document.getElementById('vpitch').value);
+ document.getElementById('vrateval').textContent=voicePrefs.rate.toFixed(2);
+ document.getElementById('vpitchval').textContent=voicePrefs.pitch.toFixed(2)}
+function voiceSliderSave(){voiceSlider();saveVoicePrefs();previewVoice(pickVoice())}
+function voiceReset(){voicePrefs={enabled:voicePrefs.enabled,voice_name:'',rate:0.97,pitch:1.0};
+ saveVoicePrefs();panel('settings')}
+function renderVoiceList(){let box=document.getElementById('vlist');if(!box)return;
+ let vs=allVoices(),cur=pickVoice(),st=document.getElementById('vstatus');
+ box.innerHTML='';
+ if(!('speechSynthesis' in window)){st.textContent='⚠️ Is browser me TTS nahi hai — Microsoft Edge ya Chrome kholo, wahan voices milengi.';return}
+ if(!vs.length){st.textContent='Voices load ho rahi hain… aik lamha ruko, list khud aa jayegi.';return}
+ st.textContent=vs.length+' voices mili hain, behtareen pehle. Har voice ka ▶ Suno dabao, A/B muqabla karo, pasand wali Chuno. Abhi chuni hui: '+(cur?voiceLabel(cur):'koi nahi');
+ vs.forEach(v=>{let row=document.createElement('div');row.className='vrow';
+  let s=document.createElement('span');s.textContent=(cur&&v.voiceURI==cur.voiceURI?'✅ ':'')+voiceLabel(v);
+  if(cur&&v.voiceURI==cur.voiceURI)s.className='vsel';
+  let play=document.createElement('button');play.className='btn';play.textContent='▶ Suno';
+  play.onclick=()=>previewVoice(v);
+  let pick=document.createElement('button');pick.className='btn';pick.textContent='Chuno';
+  pick.onclick=()=>chooseVoice(v);
+  row.appendChild(s);row.appendChild(play);row.appendChild(pick);box.appendChild(row)})}
+function renderVoicePanel(st){if(st.voice)voicePrefs=st.voice;
+ if(st.voice_preview)voicePreview=st.voice_preview;
+ document.getElementById('venabled').checked=!!voicePrefs.enabled;
+ let r=document.getElementById('vrate'),p=document.getElementById('vpitch');
+ r.value=voicePrefs.rate;p.value=voicePrefs.pitch;voiceSlider();
+ document.getElementById('vnote').textContent=st.voice_note||'';
+ renderVoiceList();updateVoiceBar()}
+if('speechSynthesis' in window)speechSynthesis.onvoiceschanged=()=>renderVoiceList();
 function mic(){let SR=window.SpeechRecognition||window.webkitSpeechRecognition;
  if(!SR){alert('Is browser me voice typing nahi hai — Chrome/Edge try karo');return}
  let r=new SR();r.lang='ur-PK';r.onresult=e=>{inp.value=e.results[0][0].transcript;send()};r.start()}
-newChat();loadChats();
+newChat();loadChats();loadVoicePrefs();
 </script></body></html>"""
 
 class Handler(BaseHTTPRequestHandler):
@@ -1501,7 +1837,9 @@ class Handler(BaseHTTPRequestHandler):
         elif p == "/api/backup/export": self._json(export_backup())
         elif p == "/api/keys": self._json({k: bool(v) for k,v in get_keys().items()})
         elif p == "/api/memory": self._json(get_memory())
-        elif p == "/api/settings": self._json(get_settings())
+        elif p == "/api/settings":
+            st = get_settings(); st["voice_note"] = VOICE_NOTE
+            st["voice_preview"] = VOICE_PREVIEW_TEXT; self._json(st)
         elif p == "/api/contacts": self._json(get_contacts())
         elif p == "/api/status": self._json(system_status())
         elif p == "/api/report": self._json(claude_report())
@@ -1516,8 +1854,19 @@ class Handler(BaseHTTPRequestHandler):
             if ok: set_key(body["provider"], body["key"])
             self._json({"ok": ok, "message": msg})
         elif p == "/api/settings":
-            try: self._json(set_personality(body.get("personality", "")))
+            try:
+                if body.get("personality"): set_personality(body["personality"])
+                if isinstance(body.get("voice"), dict):
+                    set_voice_settings(body["voice"])
+                if not body.get("personality") and not isinstance(body.get("voice"), dict):
+                    set_personality(body.get("personality", ""))
+                self._json(get_settings())
             except ValueError as e: self._json({"ok": False, "message": str(e)}, 400)
+        elif p == "/api/speech":
+            text = body.get("text", "")
+            self._json({"summary": summarize_for_voice(text),
+                        "prepared": prepare_speech_text(summarize_for_voice(text)),
+                        "chunks": spoken_chunks(text)})
         elif p == "/api/share": self._json(share_to_mahar(body.get("text", ""), body.get("action")))
         elif p == "/api/contacts":
             self._json(add_contact(body.get("name", ""), body.get("nicknames"), body.get("phone", "")))

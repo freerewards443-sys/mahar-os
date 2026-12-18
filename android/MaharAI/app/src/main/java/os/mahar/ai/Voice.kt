@@ -28,6 +28,10 @@ object Voice {
     @Volatile private var spokenText = ""
     @Volatile private var callDone: ((Boolean, String) -> Unit)? = null
 
+    /** A/B preview: har awaaz wahi aik jumla — muqabla saaf ho. */
+    const val PREVIEW_TEXT = "Assalam-o-Alaikum, main Mahar AI hoon. " +
+        "Ye meri awaaz hai, kaisi lagi?"
+
     fun isSpeaking(): Boolean = speaking || PiperTts.isSpeaking() ||
         KokoroTts.isSpeaking() ||
         EdgeTts.isSpeaking() || (tts?.isSpeaking == true)
@@ -192,8 +196,9 @@ object Voice {
     fun previewVoice(ctx: Context, voiceName: String) {
         Prefs.setTtsVoiceName(ctx, voiceName)
         applyBestVoice(ctx)
-        speak(ctx, "Assalam-o-Alaikum, main Mahar AI hoon. " +
-            "Ye meri awaz hai, kaisi lagi?")
+        // Manual preview hamesha bole (force) — in-app text-only rule
+        // sirf auto jawabon par hai, user ke dabaye preview par nahi.
+        speak(ctx, PREVIEW_TEXT, force = true)
     }
 
     fun setRate(ctx: Context, rate: Float) {
@@ -207,14 +212,31 @@ object Voice {
     }
 
     /** Jumlon me todo — har jumla alag, darmiyan halka waqfa (robotic nahi). */
-    fun chunkSentences(text: String): List<String> =
-        text.split(Regex("(?<=[.!?۔])\\s+"))
+    fun chunkSentences(text: String): List<String> {
+        val sentences = text.split(Regex("(?<=[.!?۔])\\s+"))
             .map { it.trim() }.filter { it.isNotBlank() }
             .ifEmpty { listOf(text.trim()) }
+        // Lamba jumla comma/semicolon par todo — pehla hissa foran
+        // bajta hai, baaki peeche banta hai (streaming tez shuru).
+        val out = mutableListOf<String>()
+        for (sentence in sentences) {
+            var rest = sentence
+            while (rest.length > 170) {
+                val cut = rest.take(170).lastIndexOfAny(
+                    charArrayOf(',', ';'))
+                if (cut < 60) break
+                out.add(rest.substring(0, cut + 1).trim())
+                rest = rest.substring(cut + 1).trim()
+            }
+            if (rest.isNotBlank()) out.add(rest)
+        }
+        return out.ifEmpty { sentences }
+    }
 
     fun speak(ctx: Context, text: String, force: Boolean = false) {
         // Speaker OFF = bilkul khamosh, sirf text (call mode force kar sakta hai)
         if (!force && !Prefs.ttsOn(ctx)) return
+        stopSpeaking() // nayi awaaz purani ko kaat ti hai (barge-in saaf)
         initTts(ctx)
         val clean = summarizeForVoice(
             text.replace(Regex("[*#`>_\\[\\]]"), "")
@@ -305,11 +327,22 @@ object Voice {
             }
             spokenText = clean
             speaking = true
+            // Greeting saaf + buland: rate thoda slow (samajh aye),
+            // pitch asal, volume full (params me 1.0). Offline pehle.
+            try {
+                engine.setSpeechRate(
+                    (Prefs.ttsRate(ctx) * 0.92f).coerceIn(0.78f, 0.95f))
+                engine.setPitch(1.0f)
+            } catch (e: Exception) { }
             var finished = false
             val main = android.os.Handler(android.os.Looper.getMainLooper())
             fun finish(ok: Boolean, why: String) {
                 if (finished) return; finished = true
                 speaking = false
+                try {
+                    engine.setSpeechRate(Prefs.ttsRate(ctx))
+                    engine.setPitch(Prefs.ttsPitch(ctx))
+                } catch (e: Exception) { }
                 main.post { done(ok, why) }
             }
             callDone = { ok, why -> finish(ok, why) }
@@ -333,6 +366,11 @@ object Voice {
                     lastResult = engine.speak(chunk,
                         if (i == 0) TextToSpeech.QUEUE_FLUSH
                         else TextToSpeech.QUEUE_ADD, params, id)
+                    if (i < chunks.size - 1 &&
+                        Build.VERSION.SDK_INT >= 21) {
+                        engine.playSilentUtterance(280,
+                            TextToSpeech.QUEUE_ADD, "call_pause_$i")
+                    }
                 }
                 if (lastResult != TextToSpeech.SUCCESS) {
                     finish(false, "TTS ne bolne se inkaar kiya")
@@ -392,15 +430,48 @@ object Voice {
      * Echo gate: jo suna wo meri apni boli hui baat hai ya user ki?
      * Alfaaz ka zyada hissa spoken text se mile to echo hai — ignore karo.
      */
+    private val ECHO_STOP_WORDS = setOf(
+        "hai", "hain", "ho", "ka", "ki", "ke", "ko", "se", "mein",
+        "par", "aur", "bhi", "to", "ye", "yeh", "wo", "woh", "main",
+        "tum", "aap", "is", "us", "ek", "the", "a", "an", "is", "it",
+        "to", "of", "and", "i", "you")
+
+    /**
+     * Echo ke liye normalize: Urdu script -> Roman, Urdu haroof ki
+     * mukhtalif shaklein aik, diacritics/digits/punctuation saaf.
+     * Pure, unit-tested.
+     */
+    fun normalizeForEcho(text: String): List<String> {
+        var t = text.lowercase()
+        if (t.any { it in '؀'..'ۿ' }) t = PiperTts.urduToRoman(t)
+        t = t.replace('ي', 'ی').replace('ك', 'ک')
+            .replace('ھ', 'ہ').replace('ؤ', 'و')
+            .replace(Regex("[\u064B-\u0652\u0670]"), "")
+        t = t.map { ch ->
+            when (ch) {
+                in '۰'..'۹' -> '0' + (ch - '۰')
+                else -> ch
+            }
+        }.joinToString("")
+        return t.replace(Regex("[^a-z0-9 ]"), " ").split(" ")
+            .filter { it.length > 2 && it !in ECHO_STOP_WORDS }
+    }
+
     fun isEcho(heard: String, spoken: String): Boolean {
         if (spoken.isBlank()) return false
-        val heardWords = heard.lowercase()
-            .replace(Regex("[^a-z0-9 ]"), " ").split(" ")
-            .filter { it.length > 2 }
+        // "ruko/chup" hamesha user ka hukum hai, echo kabhi nahi
+        if (isStopCommand(heard)) return false
+        val heardWords = normalizeForEcho(heard)
         if (heardWords.isEmpty()) return true
-        val spokenWords = spoken.lowercase()
-            .replace(Regex("[^a-z0-9 ]"), " ").split(" ").toSet()
-        val matched = heardWords.count { it in spokenWords }
+        val spokenWords = normalizeForEcho(spoken).toSet()
+        if (spokenWords.isEmpty()) return false
+        // Qareebi match bhi: "upload" suna, "uploaded/karo" bola tha
+        val matched = heardWords.count { w ->
+            w in spokenWords || spokenWords.any { sp ->
+                (w.length >= 4 && sp.startsWith(w)) ||
+                    (sp.length >= 4 && w.startsWith(sp))
+            }
+        }
         return matched.toDouble() / heardWords.size >= 0.6
     }
 

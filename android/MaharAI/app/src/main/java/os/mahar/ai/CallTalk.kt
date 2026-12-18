@@ -99,8 +99,13 @@ object CallTalk {
                     },
                     onResult = { callback(it) },
                     onPartial = { partial ->
-                        if (partial.length > 3 && Voice.isSpeaking() &&
-                            !Voice.isEcho(partial, Voice.currentSpokenText()))
+                        // Barge-in: caller bole ya "ruko" kahe to main
+                        // foran chup — apni awaaz ki echo par nahi rukta
+                        if (Voice.isSpeaking() &&
+                            (Voice.isStopCommand(partial) ||
+                                (partial.length > 3 &&
+                                    !Voice.isEcho(partial,
+                                        Voice.currentSpokenText()))))
                             Voice.stopSpeaking()
                     })
             }

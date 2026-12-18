@@ -185,7 +185,9 @@ object KokoroTts {
                     sid = if (male) SID_MALE else SID_FEMALE,
                     speed = Prefs.ttsRate(ctx))
                 if (audio.samples.isEmpty()) continue
-                playPcm(audio.samples, audio.sampleRate, myGen)
+                playPcm(SpeechText.normalizeGain(audio.samples),
+                    audio.sampleRate, myGen)
+                if (myGen == generation) Thread.sleep(90)
             }
             true
         } catch (e: Exception) { false }
@@ -205,7 +207,11 @@ object KokoroTts {
             "nahi" to "nahee", "kya" to "kya", "hai" to "hai",
             "ho gaya" to "ho gaya", "karoon" to "karoon",
             "chahiye" to "chaahiye", "batao" to "bataao",
-            "samajh" to "samajh", "awaaz" to "aawaaz")
+            "samajh" to "samajh", "awaaz" to "aawaaz",
+            "kholo" to "kholo", "bhejo" to "bhejo",
+            "chalega" to "chalega", "milega" to "milega",
+            "zaroor" to "zaroor", "bilkul" to "bilkul",
+            "dheere" to "dheere", "jaldi" to "jaldi")
         for ((k, v) in map)
             t = t.replace(Regex("(?i)\\b" + Regex.escape(k) + "\\b"), v)
         return t.replace(Regex("\\s+"), " ").trim()
@@ -233,7 +239,12 @@ object KokoroTts {
             AudioTrack.WRITE_BLOCKING)
         if (myGen != generation) { speaking = false; return }
         audioTrack.play()
-        Thread.sleep((samples.size * 1000L / sampleRate) + 120)
-        speaking = false
+        // Barge-in par foran niklo (poora jumla sone ka intezaar nahi)
+        var waited = 0L
+        val durationMs = samples.size * 1000L / sampleRate + 80
+        while (waited < durationMs && myGen == generation) {
+            Thread.sleep(50); waited += 50
+        }
+        if (myGen == generation) speaking = false
     }
 }

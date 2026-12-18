@@ -539,6 +539,16 @@ class SettingsActivity : Activity() {
             "jati hai — khamoshi nahi hogi. ▶ daba kar dono suno, jo " +
             "pasand aye wahi meri awaaz banegi.",
             13f, p.muted))
+        card.addView(Ui.space(this, 6))
+        card.addView(Ui.text(this,
+            "Quality ka sach: Uzma/Asad free ur-PK me sab se behtar " +
+            "hain (online, saaf 96k awaaz). Kokoro Hindi awaaz hai, " +
+            "Urdu nahi. Piper offline Urdu hai lekin online jitni " +
+            "natural nahi. Google phone par munhasir hai. Gemini " +
+            "Urdu awaaz ke liye nahi hai, is liye wo voice option " +
+            "me nahi. Har ▶ par wahi aik jumla sunega — muqabla " +
+            "khud kar lo.",
+            12f, p.muted))
         card.addView(Ui.space(this, 8))
         val onlineBox = Ui.col(this)
         card.addView(onlineBox)
@@ -577,9 +587,7 @@ class SettingsActivity : Activity() {
                                         Prefs.setVoiceChoice(this,
                                             "kokoro")
                                         Voice.speak(this,
-                                            "Assalam-o-Alaikum, main " +
-                                            "Mahar AI hoon. Ye Kokoro " +
-                                            "Hindi awaaz hai.",
+                                            Voice.PREVIEW_TEXT,
                                             force = true)
                                     }
                                     renderOnline()
@@ -587,9 +595,8 @@ class SettingsActivity : Activity() {
                         return@setOnClickListener
                     }
                     Prefs.setVoiceChoice(this, id)
-                    Voice.speak(this, "Assalam-o-Alaikum, main Mahar AI " +
-                        "hoon. Ye meri awaaz hai, kaisi lagi?",
-                        force = true)
+                    Voice.stopSpeaking()
+                    Voice.speak(this, Voice.PREVIEW_TEXT, force = true)
                     renderOnline()
                 }
                 row.addView(play)
@@ -711,12 +718,14 @@ class SettingsActivity : Activity() {
                 }
                 override fun onStartTrackingTouch(bar: SeekBar?) { }
                 override fun onStopTrackingTouch(bar: SeekBar?) {
+                    // Manual preview force — in-app text-only rule
+                    // auto jawabon par hai, is preview par nahi
                     Voice.speak(this@SettingsActivity,
-                        "Assalam-o-Alaikum, main Mahar AI hoon.")
+                        Voice.PREVIEW_TEXT, force = true)
                 }
             })
         card.addView(rateBar)
-        card.addView(Ui.text(this, "Dheere ← → Tez (beech wali sab se natural hai)",
+        card.addView(Ui.text(this, "Dheere ← → Tez (default 0.97 sab se natural hai)",
             12f, p.muted))
         card.addView(Ui.space(this, 12))
         card.addView(Ui.text(this, "Awaaz ki unchai (pitch)", 15f, p.text,
@@ -734,13 +743,13 @@ class SettingsActivity : Activity() {
                 override fun onStartTrackingTouch(bar: SeekBar?) { }
                 override fun onStopTrackingTouch(bar: SeekBar?) {
                     Voice.speak(this@SettingsActivity,
-                        "Assalam-o-Alaikum, ye meri awaaz hai.")
+                        Voice.PREVIEW_TEXT, force = true)
                 }
             })
         card.addView(pitchBar)
         card.addView(Ui.text(this,
-            "Neeche ← → Unchi (Google awaaz par asar; Piper neural awaaz " +
-            "apni asal unchai par rehti hai)", 12f, p.muted))
+            "Neeche ← → Unchi (default asal awaaz; Google/online par " +
+            "asar, Piper/Kokoro apni asal unchai par rehte hain)", 12f, p.muted))
         card.addView(Ui.space(this, 16))
         card.addView(Ui.text(this, "🌸 Neural awaazein (Piper, offline)",
             15f, p.text, bold = true))
@@ -772,8 +781,9 @@ class SettingsActivity : Activity() {
                         Prefs.setPiperVoice(this, pack.id)
                         Prefs.setPiperDefault(this, true)
                         Prefs.setVoiceChoice(this, "piper")
-                        Voice.speak(this, "Assalam-o-Alaikum, main Mahar AI " +
-                            "hoon. Ye meri awaaz hai, kaisi lagi?")
+                        Voice.stopSpeaking()
+                        Voice.speak(this, Voice.PREVIEW_TEXT,
+                            force = true)
                         renderPiper()
                     }
                     row.addView(preview, Ui.lp(0,
@@ -808,9 +818,8 @@ class SettingsActivity : Activity() {
                                     Toast.makeText(this, msg,
                                         Toast.LENGTH_LONG).show()
                                     if (ok) Voice.speak(this,
-                                        "Assalam-o-Alaikum, main Mahar AI " +
-                                        "hoon. Ye meri nayi awaaz hai, " +
-                                        "kaisi lagi?")
+                                        Voice.PREVIEW_TEXT,
+                                        force = true)
                                     renderPiper()
                                 }
                             })

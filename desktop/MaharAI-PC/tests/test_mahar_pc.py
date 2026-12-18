@@ -422,5 +422,130 @@ class TestJarvisPC14(unittest.TestCase):
         rh = M.handle_chat("share: " + long_text, mock=True)
         self.assertEqual(rh["share_action"], "summarize")
 
+    def test_voice_defaults_settings_clamp_persist(self):
+        self.assertEqual(M.VOICE_DEFAULTS["rate"], 0.97)
+        self.assertEqual(M.VOICE_DEFAULTS["pitch"], 1.0)
+        self.assertFalse(M.VOICE_DEFAULTS["enabled"])  # andar text, Sunao/toggle se awaaz
+        try:
+            s = M.set_voice_settings({"enabled": True, "voice_name": "Uzma",
+                                      "rate": 9, "pitch": 0.1})
+            self.assertEqual(s["voice"]["rate"], 1.3)   # hadd ke andar clamp
+            self.assertEqual(s["voice"]["pitch"], 0.7)
+            s = M.set_voice_settings({"rate": "galat", "pitch": None})
+            self.assertEqual(s["voice"]["rate"], 0.97)  # galat value = default
+            self.assertEqual(s["voice"]["pitch"], 1.0)
+            self.assertTrue(s["voice"]["enabled"])      # baaki pasand qaim
+            self.assertEqual(M.get_settings()["voice"]["voice_name"], "Uzma")
+            M.set_personality("classic")                # personality voice na uraye
+            self.assertEqual(M.get_settings()["voice"]["voice_name"], "Uzma")
+        finally:
+            M.set_voice_settings({"enabled": False, "voice_name": "",
+                                  "rate": 0.97, "pitch": 1.0})
+            M.set_personality("brief")
+        with self.assertRaises(ValueError):
+            M.set_voice_settings("uzma")
+
+    def test_voice_picker_uzma_asad_ur_hi_en(self):
+        voices = [
+            {"name": "Google US English", "lang": "en-US", "localService": False},
+            {"name": "Google हिन्दी", "lang": "hi-IN", "localService": False},
+            {"name": "Microsoft Asad Online (Natural) - Urdu (Pakistan)",
+             "lang": "ur-PK", "localService": False},
+            {"name": "Microsoft Uzma Online (Natural) - Urdu (Pakistan)",
+             "lang": "ur-PK", "localService": False},
+            {"name": "Some Urdu Local", "lang": "ur", "localService": True},
+        ]
+        ranked = M.rank_voices(voices)
+        self.assertIn("Uzma", ranked[0]["name"])        # ur-PK Uzma neural sab se upar
+        self.assertIn("Asad", ranked[1]["name"])
+        self.assertEqual(ranked[2]["lang"], "ur")       # phir aam Urdu
+        self.assertEqual(ranked[3]["lang"], "hi-IN")    # phir Hindi
+        self.assertEqual(ranked[4]["lang"], "en-US")    # phir English
+        self.assertIn("Uzma", M.pick_best_voice(voices)["name"])
+        # saved pasand score se upar hai (naam ya voiceURI dono)
+        self.assertEqual(M.pick_best_voice(voices, "Google US English")["lang"], "en-US")
+        self.assertIsNone(M.pick_best_voice([]))
+        self.assertEqual(M.pick_best_voice([{"name": "Voix", "lang": "fr-FR"}])["lang"],
+                         "fr-FR")  # ur/hi/en na ho to khamoshi se behtar koi awaaz
+        self.assertGreater(M.score_voice("Uzma", "ur-PK", False),
+                           M.score_voice("Asad", "ur-PK", False))
+
+    def test_speech_text_numbers_time_money(self):
+        cases = {
+            "Rs. 1,500 mil gaye": "ek hazaar paanch sau rupay mil gaye.",
+            "Qeemat 150000 rupay hai": "Qeemat ek lakh pachaas hazaar rupay hai.",
+            "Budget 12500000 hai": "Budget ek crore pachchees lakh hai.",
+            "14:30 par meeting hai": "chaudah baj kar tees minute par meeting hai.",
+            "9:00 baje uthna": "nau baje uthna.",
+            "9:05 PM call karna": "nau baj kar paanch minute shaam call karna.",
+            "50% off hai": "pachaas feesad off hai.",
+            "Rating 2.5 hai": "Rating do asharia paanch hai.",
+            "Sirf $5 lage": "Sirf paanch dollar lage.",
+            "99999 views aye": "ninaanway hazaar nau sau ninaanway views aye.",
+        }
+        for raw, want in cases.items():
+            self.assertEqual(M.prepare_speech_text(raw), want, raw)
+        clean = M.prepare_speech_text("Dekho https://example.com/x **ye** 🎉 3 cheezein!")
+        self.assertEqual(clean, "Dekho ye teen cheezein!")
+        self.assertEqual(M.speech_number_words(0), "sifar")
+        self.assertEqual(M.speech_number_words(21), "ikkees")
+        self.assertEqual(M.speech_number_words(100000), "ek lakh")
+
+    def test_spoken_chunks_short_detail_screen(self):
+        self.assertEqual(M.spoken_chunks("Pehla jumla. Dusra jumla! Teesra?"),
+                         ["Pehla jumla.", "Dusra jumla!", "Teesra?"])
+        long_reply = " ".join(f"Ye jumla number {i} hai aur tafseel lambi hai."
+                              for i in range(1, 12))
+        summary = M.summarize_for_voice(long_reply)
+        self.assertLessEqual(len(summary), 300)
+        self.assertTrue(summary.endswith("Baaki tafseel screen par hai."))
+        chunks = M.spoken_chunks(long_reply)
+        self.assertTrue(all(len(c) <= 180 for c in chunks))
+        # boht lamba aik jumla bhi queue ke chhote hison me tutta hai
+        one_long = ("ye " * 90).strip() + "."
+        self.assertGreater(len(M.chunk_sentences(one_long)), 1)
+        r = M.handle_chat("waqt kya hai", mock=True)
+        self.assertTrue(r["spoken"])                    # chat jawab ke saath spoken queue
+        self.assertNotIn(":", " ".join(r["spoken"]))    # waqt alfaaz me, colon nahi
+
+    def test_voice_ui_and_honest_note(self):
+        for needle in ["speechSynthesis", "scoreVoice", "uzma", "asad",
+                       "▶ Suno", "Chuno", "🔊 Sunao", "speakChunks",
+                       "onvoiceschanged", "id=vrate", "min=0.70", "max=1.30",
+                       "id=vpitch", "max=1.40", "step=0.01",
+                       "rate:0.97", "pitch:1.0", "/api/speech"]:
+            self.assertIn(needle, M.UI, needle)
+        for needle in ["clone nahi", "Gemini ki Urdu awaaz is",
+                       "Kokoro awaaz Hindi hai, Urdu"]:
+            self.assertIn(needle, M.VOICE_NOTE, needle)
+
+    def test_voice_http_endpoints(self):
+        import json, threading, urllib.request
+        from http.server import ThreadingHTTPServer
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), M.Handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{srv.server_address[1]}"
+        def call(path, body=None):
+            req = urllib.request.Request(
+                base + path,
+                data=json.dumps(body).encode() if body is not None else None,
+                headers={"Content-Type": "application/json"})
+            return json.loads(urllib.request.urlopen(req, timeout=5).read())
+        try:
+            st = call("/api/settings")
+            self.assertEqual(st["voice"]["rate"], 0.97)
+            self.assertIn("clone nahi", st["voice_note"])
+            st = call("/api/settings", {"voice": {"rate": 1.1, "pitch": 0.9}})
+            self.assertEqual(st["voice"]["rate"], 1.1)
+            self.assertEqual(st["voice"]["pitch"], 0.9)
+            sp = call("/api/speech", {"text": "Rs. 500 do. 14:30 par aao."})
+            self.assertEqual(sp["chunks"],
+                             ["paanch sau rupay do.",
+                              "chaudah baj kar tees minute par aao."])
+        finally:
+            srv.shutdown()
+            M.set_voice_settings({"enabled": False, "voice_name": "",
+                                  "rate": 0.97, "pitch": 1.0})
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

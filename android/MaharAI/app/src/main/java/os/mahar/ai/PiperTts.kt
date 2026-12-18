@@ -290,10 +290,11 @@ object PiperTts {
                 val audio = engine.generate(spoken, sid = 0,
                     speed = Prefs.ttsRate(ctx))
                 if (audio.samples.isEmpty()) continue
-                playPcm(audio.samples, audio.sampleRate, myGen)
+                playPcm(SpeechText.normalizeGain(audio.samples),
+                    audio.sampleRate, myGen)
                 // Jumlon ke darmiyan saans jitna waqfa
                 if (i < sentences.size - 1 && myGen == generation)
-                    Thread.sleep(220)
+                    Thread.sleep(140)
             }
             true
         } catch (e: Exception) {
@@ -358,9 +359,43 @@ object PiperTts {
         if (text.any { it in '؀'..'ۿ' }) return text // pehle se Urdu hai
         val words = text.split(Regex("\\s+"))
         return words.joinToString(" ") { raw ->
-            val clean = raw.lowercase().trim('.', ',', '!', '?')
-            val punct = raw.takeLastWhile { it in ".,!?" }
-            (WORD_MAP[clean] ?: letterMap(clean)) + punct
+            val clean = raw.lowercase()
+                .trim('.', ',', '!', '?', ';', ':', '"', '\'')
+            val punct = raw.takeLastWhile { it in ".,!?;:" }
+            wordToUrdu(clean) + punct
+        }
+    }
+
+    private fun wordToUrdu(clean: String): String {
+        if (clean.isBlank()) return clean
+        WORD_MAP[clean]?.let { return it }
+        // Hyphen wala lafz hissa-hissa: "video-wala", "subah-subah"
+        if ('-' in clean) return clean.split("-")
+            .joinToString(" ") { wordToUrdu(it) }
+        // Suffix: stem dictionary me ho to jod do —
+        // "kaamwala" -> کام والا, "logon" -> لوگوں, "baatein" -> باتیں
+        for ((suffix, urduSuffix) in SUFFIXES) {
+            if (clean.length > suffix.length + 2 &&
+                clean.endsWith(suffix)) {
+                val stem = clean.dropLast(suffix.length)
+                WORD_MAP[stem]?.let { return "$it $urduSuffix" }
+            }
+        }
+        return letterMap(clean)
+    }
+
+    private val SUFFIXES = listOf(
+        "wala" to "والا", "wali" to "والی", "wale" to "والے",
+        "ein" to "یں", "on" to "وں", "aan" to "اں")
+
+    /** Urdu script -> Roman (echo gate: suna Urdu, bola Roman tha). */
+    fun urduToRoman(text: String): String {
+        val reverse = WORD_MAP.entries
+            .groupBy({ it.value }, { it.key })
+            .mapValues { it.value.first() }
+        return text.split(Regex("\\s+")).joinToString(" ") { raw ->
+            val clean = raw.trim('.', ',', '!', '?', '۔', '،')
+            reverse[clean] ?: clean
         }
     }
 
@@ -369,7 +404,7 @@ object PiperTts {
         if (!word.any { it in "aeiou" }) return word
         var w = word
         val digraphs = listOf(
-            "kh" to "خ", "gh" to "غ", "ch" to "چ", "sh" to "ش",
+            "chh" to "چھ", "kh" to "خ", "gh" to "غ", "ch" to "چ", "sh" to "ش",
             "zh" to "ژ", "aa" to "آ", "ee" to "ی", "oo" to "و",
             "ai" to "ے", "ay" to "ے", "au" to "و", "bh" to "بھ",
             "ph" to "پھ", "th" to "تھ", "dh" to "دھ", "jh" to "جھ",
@@ -473,48 +508,305 @@ object PiperTts {
         "hal" to "حل", "tareeqa" to "طریقہ", "koshish" to "کوشش",
         "meherbani" to "مہربانی", "maafi" to "معافی", "mubarak" to "مبارک",
         "allah" to "اللہ", "inshallah" to "ان شاء اللہ",
-        "mashallah" to "ماشاء اللہ", "alhamdulillah" to "الحمدللہ"
+        "mashallah" to "ماشاء اللہ", "alhamdulillah" to "الحمدللہ",
+        // Roz-marra + assistant alfaaz (v2.4 voice enhance)
+        "zindagi" to "زندگی", "duniya" to "دنیا", "dil" to "دل",
+        "mohabbat" to "محبت", "khushi" to "خوشی", "gham" to "غم",
+        "umeed" to "امید", "khwab" to "خواب", "soch" to "سوچ",
+        "samajhdaar" to "سمجھدار", "mehnat" to "محنت",
+        "kamiyabi" to "کامیابی", "kamyabi" to "کامیابی",
+        "naakaami" to "ناکامی", "mushkil" to "مشکل", "asaan" to "آسان",
+        "aasan" to "آسان", "zaroorat" to "ضرورت", "faida" to "فائدہ",
+        "nuqsan" to "نقصان", "qeemat" to "قیمت", "sasta" to "سستا",
+        "mehnga" to "مہنگا", "muft" to "مفت", "free" to "فری",
+        "chaar" to "چار", "paanch" to "پانچ", "chhe" to "چھ",
+        "saat" to "سات", "aath" to "آٹھ", "nau" to "نو",
+        "das" to "دس", "bees" to "بیس", "tees" to "تیس",
+        "chaalees" to "چالیس", "pachaas" to "پچاس", "sau" to "سو",
+        "hazaar" to "ہزار", "lakh" to "لاکھ", "crore" to "کروڑ",
+        "dollar" to "ڈالر", "cent" to "سینٹ", "minute" to "منٹ",
+        "ghanta" to "گھنٹہ", "ghante" to "گھنٹے", "second" to "سیکنڈ",
+        "january" to "جنوری", "february" to "فروری", "march" to "مارچ",
+        "april" to "اپریل", "may" to "مئی", "june" to "جون",
+        "july" to "جولائی", "august" to "اگست", "september" to "ستمبر",
+        "october" to "اکتوبر", "november" to "نومبر",
+        "december" to "دسمبر", "peer" to "پیر", "mangal" to "منگل",
+        "budh" to "بدھ", "jumeraat" to "جمعرات", "juma" to "جمعہ",
+        "hafta" to "ہفتہ", "itwaar" to "اتوار", "tareekh" to "تاریخ",
+        "app" to "ایپ", "file" to "فائل", "download" to "ڈاؤن لوڈ",
+        "install" to "انسٹال", "update" to "اپ ڈیٹ",
+        "version" to "ورژن", "link" to "لنک", "password" to "پاس ورڈ",
+        "account" to "اکاؤنٹ", "channel" to "چینل", "page" to "پیج",
+        "post" to "پوسٹ", "share" to "شیئر", "like" to "لائک",
+        "comment" to "کمنٹ", "subscribe" to "سبسکرائب",
+        "notification" to "نوٹیفکیشن", "alarm" to "الارم",
+        "reminder" to "ریمنڈر", "note" to "نوٹ", "list" to "لسٹ",
+        "search" to "سرچ", "browser" to "براؤزر", "camera" to "کیمرہ",
+        "gallery" to "گیلری", "music" to "موسیقی", "gaana" to "گانا",
+        "khabrein" to "خبریں", "mausam" to "موسم", "baarish" to "بارش",
+        "garmi" to "گرمی", "sardi" to "سردی", "hawa" to "ہوا",
+        "paani" to "پانی", "khana" to "کھانا", "chai" to "چائے",
+        "roti" to "روٹی", "daal" to "دال", "sabzi" to "سبزی",
+        "gosht" to "گوشت", "doodh" to "دودھ", "cheeni" to "چینی",
+        "namak" to "نمک", "dawai" to "دوائی", "hospital" to "ہسپتال",
+        "doctor" to "ڈاکٹر", "mareez" to "مریض", "sehat" to "صحت",
+        "thakaan" to "تھکان", "neend" to "نیند", "jaag" to "جاگ",
+        "utho" to "اٹھو", "baitho" to "بیٹھو", "chalo" to "چلو",
+        "aao" to "آؤ", "jao" to "جاؤ", "khao" to "کھاؤ",
+        "piyo" to "پیو", "khelo" to "کھیلو", "parho" to "پڑھو",
+        "likho" to "لکھو", "seekho" to "سیکھو", "sikhao" to "سکھاؤ",
+        "samjhao" to "سمجھاؤ", "dikhao" to "دکھاؤ", "bulao" to "بلاؤ",
+        "chalao" to "چلاؤ", "band" to "بند", "khula" to "کھلا",
+        "shuru" to "شروع", "khatam" to "ختم", "mukammal" to "مکمل",
+        "tayyar" to "تیار", "jaldi" to "جلدی", "aaram" to "آرام",
+        "sabar" to "صبر", "intezaar" to "انتظار", "koshish" to "کوشش",
+        "hukum" to "حکم", "ijazat" to "اجازت", "mana" to "منع",
+        "pasand" to "پسند", "napasand" to "ناپسند", "behtar" to "بہتر",
+        "behtareen" to "بہترین", "khaas" to "خاص", "aam" to "عام",
+        "zaroori" to "ضروری", "muhim" to "اہم", "aham" to "اہم",
+        "sawaal" to "سوال", "jawab" to "جواب", "masla" to "مسئلہ",
+        "ghalti" to "غلطی", "sahi" to "صحیح", "theek" to "ٹھیک",
+        "chahte" to "چاہتے", "chaahiye" to "چاہیے",
+        "aayega" to "آئے گا", "aayegi" to "آئے گی",
+        "jayega" to "جائے گا", "karega" to "کرے گا",
+        "karegi" to "کرے گی", "hoga" to "ہوگا", "milegi" to "ملے گی",
+        "rahega" to "رہے گا", "rahegi" to "رہے گی",
+        "logon" to "لوگوں", "bachon" to "بچوں", "doston" to "دوستوں",
+        "gharon" to "گھروں", "dinon" to "دنوں", "saalon" to "سالوں",
+        "assistant" to "اسسٹنٹ", "mahar" to "مہر", "ai" to "اے آئی",
+        "online" to "آن لائن", "offline" to "آف لائن",
+        "natural" to "قدرتی", "quality" to "معیار"
     )
 }
 
 /**
- * Bolne se pehle text ki tayyari: emoji/markdown saaf, numbers alfaaz me,
- * punctuation natural waqfon me — awaaz insaan jaisi lage, robot jaisi nahi.
+ * Bolne se pehle text ki tayyari: emoji/markdown/brackets saaf,
+ * numbers (lakh/crore tak) alfaaz me, paisa/waqt/tareekh natural,
+ * punctuation waqfon me — awaaz insaan jaisi lage, robot jaisi nahi.
+ * Pure logic, unit-tested (VoiceEnhanceTest).
  */
 object SpeechText {
 
+    private val MONTHS = listOf("January", "February", "March", "April",
+        "May", "June", "July", "August", "September", "October",
+        "November", "December")
+
     fun prepare(text: String): String {
         var s = text
-        // Markdown / links / emoji saaf
-        s = s.replace(Regex("https?://\\S+"), "")
+        // Urdu/Arabic digits -> English digits (aage alfaaz banein ge)
+        s = s.map { ch ->
+            when (ch) {
+                in '۰'..'۹' -> '0' + (ch - '۰')
+                in '٠'..'٩' -> '0' + (ch - '٠')
+                else -> ch
+            }
+        }.joinToString("")
+        // Markdown link [text](url) -> sirf text; bare link -> "link"
+        s = s.replace(Regex("\\[([^\\]]+)\\]\\([^)]*\\)"), "$1")
+        s = s.replace(Regex("https?://\\S+"), "link")
         s = s.replace(Regex("[*_#`>~]"), "")
         s = s.replace(Regex("[\\uD83C-\\uDBFF\\uDC00-\\uDFFF\\u2600-\\u27BF\\uFE0F]"), "")
         s = s.replace("\n", ". ")
-        // Aam mukhaffaf
-        s = s.replace(Regex("\\bRs\\.?\\s*(\\d+)"), "$1 rupay")
-        s = s.replace(Regex("\\bPKR\\s*(\\d+)"), "$1 rupay")
-        s = s.replace("%", " feesad")
-        s = s.replace(Regex("\\be\\.g\\."), "masalan")
-        s = s.replace(Regex("\\betc\\."), "waghera")
-        // Waqt 14:30 -> alfaaz
+        // Brackets: andar ka text rakho, halka waqfa do. Quotes saaf.
+        s = s.replace(Regex("[\\(\\[\\{]"), ", ")
+            .replace(Regex("[\\)\\]\\}]"), ", ")
+            .replace(Regex("[\"'“”‘’«»]"), "")
+        // Tareekh pehle (warna slash/time rules bigaad dein ge)
+        s = Regex("\\b(\\d{4})-(\\d{1,2})-(\\d{1,2})\\b").replace(s) { m ->
+            dateWords(m.groupValues[3].toInt(), m.groupValues[2].toInt(),
+                m.groupValues[1].toInt())
+        }
+        s = Regex("\\b(\\d{1,2})[/-](\\d{1,2})[/-](\\d{4})\\b").replace(s) { m ->
+            dateWords(m.groupValues[1].toInt(), m.groupValues[2].toInt(),
+                m.groupValues[3].toInt())
+        }
+        s = Regex("(?i)\\b(\\d{1,2})\\s+(jan|feb|mar|apr|may|jun|jul|aug|" +
+            "sep|sept|oct|nov|dec)[a-z]*\\.?\\s+(\\d{4})\\b").replace(s) { m ->
+            dateWords(m.groupValues[1].toInt(),
+                monthIndex(m.groupValues[2]), m.groupValues[3].toInt())
+        }
+        s = Regex("(?i)\\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|" +
+            "nov|dec)[a-z]*\\.?\\s+(\\d{1,2}),?\\s+(\\d{4})\\b").replace(s) { m ->
+            dateWords(m.groupValues[2].toInt(),
+                monthIndex(m.groupValues[1]), m.groupValues[3].toInt())
+        }
+        // Waqt am/pm ke saath, phir 24-ghante wala
+        s = Regex("(?i)\\b(\\d{1,2}):(\\d{2})\\s*(a\\.?m\\.?|p\\.?m\\.?)\\b")
+            .replace(s) { m ->
+                val pm = m.groupValues[3].lowercase().startsWith("p")
+                timeWords(m.groupValues[1].toInt(),
+                    m.groupValues[2].toInt(), pm)
+            }
         s = Regex("\\b(\\d{1,2}):(\\d{2})\\b").replace(s) { m ->
-            val h = m.groupValues[1].toIntOrNull() ?: 0
-            val min = m.groupValues[2].toIntOrNull() ?: 0
-            numberWords(h) + " baj kar " + numberWords(min) + " minute"
+            timeWords24(m.groupValues[1].toInt(), m.groupValues[2].toInt())
         }
-        // Numbers alfaaz me (0..99999)
+        // Paisa: $1,500.50 / Rs 1,500 / 1500 rupees / €50 / £50
+        s = Regex("\\$\\s*([\\d,]+(?:\\.\\d{1,2})?)").replace(s) { m ->
+            moneyWords(m.groupValues[1], "dollar", "cent")
+        }
+        s = Regex("(?i)\\b(?:Rs\\.?|PKR)\\s*([\\d,]+(?:\\.\\d{1,2})?)")
+            .replace(s) { m -> moneyWords(m.groupValues[1], "rupay", "paisay") }
+        s = Regex("([\\d,]+(?:\\.\\d{1,2})?)\\s*(?i:rupees|rupay|PKR)\\b")
+            .replace(s) { m -> moneyWords(m.groupValues[1], "rupay", "paisay") }
+        s = Regex("€\\s*([\\d,]+(?:\\.\\d{1,2})?)").replace(s) { m ->
+            moneyWords(m.groupValues[1], "euro", "cent")
+        }
+        s = Regex("£\\s*([\\d,]+(?:\\.\\d{1,2})?)").replace(s) { m ->
+            moneyWords(m.groupValues[1], "pound", "pence")
+        }
+        // "5 lakh" / "2.5 crore" / "3 hazaar" — unit qaim, number alfaaz
+        s = Regex("(?i)\\b(\\d[\\d,]*(?:\\.\\d+)?)\\s*(lakh|crore|hazaar|" +
+            "arab)\\b").replace(s) { m ->
+            decimalWords(m.groupValues[1]) + " " +
+                m.groupValues[2].lowercase()
+        }
+        // Feesad decimal samet: 50.5%
+        s = Regex("(\\d[\\d,]*(?:\\.\\d+)?)\\s*%").replace(s) { m ->
+            decimalWords(m.groupValues[1]) + " feesad"
+        }
+        // Fractions: 1/2 aadha, 1/4 chauthai, baaki "x bata y"
+        s = Regex("\\b(\\d+)\\s*/\\s*(\\d+)\\b").replace(s) { m ->
+            val a = m.groupValues[1].toIntOrNull() ?: 0
+            val b = m.groupValues[2].toIntOrNull() ?: 0
+            when {
+                a == 1 && b == 2 -> "aadha"
+                a == 1 && b == 4 -> "chauthai"
+                a == 3 && b == 4 -> "teen chauthai"
+                b in 1..99999 && a in 0..99999 ->
+                    numberWords(a) + " bata " + numberWords(b)
+                else -> m.value
+            }
+        }
+        // Ordinals: 1st pehla, 2nd dusra, 3rd teesra, 4th chautha...
+        s = Regex("(?i)\\b(\\d+)(st|nd|rd|th)\\b").replace(s) { m ->
+            ordinalWords(m.groupValues[1].toIntOrNull() ?: 0)
+        }
+        // Mukhaffaf (abbreviations)
+        val abbr = listOf(
+            "(?i)\\be\\.g\\." to "masalan", "(?i)\\bi\\.e\\." to "yani",
+            "(?i)\\betc\\." to "waghera", "(?i)\\bDr\\." to "doctor",
+            "(?i)\\bMr\\." to "mister", "(?i)\\bMrs\\." to "missis",
+            "(?i)\\bProf\\." to "professor", "(?i)\\bvs\\." to "muqabla",
+            "(?i)\\bapprox\\." to "taqreeban", "(?i)\\bgovt\\." to "hukoomat",
+            "(?i)\\bdept\\." to "department", "(?i)\\binfo\\b" to "maloomat",
+            "(?i)\\bqty\\b" to "miqdaar", "(?i)\\bno\\.\\s*(\\d)" to "number $1")
+        for ((pattern, replacement) in abbr)
+            s = s.replace(Regex(pattern), replacement)
+        s = s.replace("&", " aur ").replace(" + ", " jama ")
+            .replace(" = ", " barabar ")
+        // Decimal numbers: 3.14 -> teen dashamlav ek chaar
+        s = Regex("\\b\\d[\\d,]*\\.\\d+\\b").replace(s) { m ->
+            decimalWords(m.value)
+        }
+        // Aam numbers alfaaz me — lakh/crore/arab tak (Long)
         s = Regex("\\b\\d[\\d,]*\\b").replace(s) { m ->
-            val n = m.value.replace(",", "").toIntOrNull()
-            if (n != null && n in 0..99999) numberWords(n) else m.value
+            val n = m.value.replace(",", "").toLongOrNull()
+            if (n != null && n in 0..999_999_999L) numberWords(n)
+            else m.value
         }
-        // Punctuation waqfay: zyada dots/! naram karo
-        s = s.replace(Regex("\\.{3,}"), ". ")
-        s = s.replace(Regex("!+"), "!")
-        s = s.replace(Regex("\\?+"), "?")
+        // Colon = waqfa (waqt upar handle ho chuka), semicolon qaim
+        // (SSML us par lamba break deta hai), dash bhi waqfa
+        s = s.replace(Regex("\\s*:\\s*"), ", ")
         s = s.replace(" — ", ", ").replace(" - ", ", ")
+        // Punctuation naram + saaf
+        s = s.replace(Regex("\\.{3,}"), ". ")
+        s = s.replace(Regex("!+"), "!").replace(Regex("\\?+"), "?")
+        s = s.replace(Regex(",\\s*,"), ",")
+            .replace(Regex("\\.\\s*\\."), ".")
+            .replace(Regex(",\\s*\\."), ".")
+            .replace(Regex("\\s+([.,!?;])"), "$1")
+            .replace(Regex("^[,.;:\\s]+"), "")
         s = s.replace(Regex("\\s+"), " ").trim()
-        s = s.replace(Regex("\\.\\s*\\."), ".")
         return s
+    }
+
+    private fun monthIndex(name: String): Int = when (
+        name.lowercase().take(3)) {
+        "jan" -> 1; "feb" -> 2; "mar" -> 3; "apr" -> 4; "may" -> 5
+        "jun" -> 6; "jul" -> 7; "aug" -> 8; "sep" -> 9; "oct" -> 10
+        "nov" -> 11; else -> 12
+    }
+
+    private fun dateWords(day: Int, month: Int, year: Int): String {
+        if (day !in 1..31 || month !in 1..12) return "$day $month $year"
+        return numberWords(day) + " " + MONTHS[month - 1] + " " +
+            numberWords(year.toLong())
+    }
+
+    /** 5:30 pm -> paanch baj kar tees minute shaam; 5:00 pm -> paanch baje shaam */
+    private fun timeWords(h12: Int, min: Int, pm: Boolean): String {
+        val h = if (h12 == 0) 12 else h12
+        val period = when {
+            !pm && h == 12 -> "raat"
+            !pm -> "subah"
+            h == 12 -> "dopahar"
+            h in 1..4 -> "dopahar"
+            h in 5..7 -> "shaam"
+            else -> "raat"
+        }
+        return if (min == 0) numberWords(h) + " baje " + period
+        else numberWords(h) + " baj kar " + numberWords(min) +
+            " minute " + period
+    }
+
+    /** 14:30 -> do baj kar tees minute dopahar */
+    private fun timeWords24(h: Int, min: Int): String {
+        if (h !in 0..23 || min !in 0..59) return "$h $min"
+        val pm = h >= 12
+        val h12 = when { h == 0 -> 12; h > 12 -> h - 12; else -> h }
+        return timeWords(h12, min, pm)
+    }
+
+    private fun moneyWords(amount: String, unit: String,
+                           subUnit: String): String {
+        val parts = amount.replace(",", "").split(".")
+        val whole = parts[0].toLongOrNull() ?: return amount
+        var out = numberWords(whole) + " " + unit
+        if (parts.size > 1) {
+            val sub = parts[1].padEnd(2, '0').take(2).toIntOrNull() ?: 0
+            if (sub > 0) out += " " + numberWords(sub) + " " + subUnit
+        }
+        return out
+    }
+
+    /** "2.5" -> do dashamlav paanch (point ke baad har digit alag) */
+    fun decimalWords(value: String): String {
+        val clean = value.replace(",", "")
+        if ('.' !in clean)
+            return clean.toLongOrNull()?.let { numberWords(it) } ?: value
+        val (whole, frac) = clean.split(".", limit = 2)
+        val wholeWords = whole.toLongOrNull()?.let { numberWords(it) }
+            ?: whole
+        val fracWords = frac.map { ch ->
+            if (ch.isDigit()) ONES[ch - '0'] else ch.toString()
+        }.joinToString(" ")
+        return "$wholeWords dashamlav $fracWords"
+    }
+
+    fun ordinalWords(n: Int): String = when (n) {
+        1 -> "pehla"; 2 -> "dusra"; 3 -> "teesra"; 4 -> "chautha"
+        5 -> "paanchwan"; 6 -> "chhata"; 7 -> "saatwan"; 8 -> "aathwan"
+        9 -> "nauwan"; 10 -> "daswan"
+        else -> if (n in 11..99999) numberWords(n) + "wan" else n.toString()
+    }
+
+    /**
+     * PCM gain normalize: peak target (0.92) tak uthao, clipping nahi.
+     * Piper/Kokoro ki dabbi awaaz buland + saaf. Pure, unit-tested.
+     */
+    fun normalizeGain(samples: FloatArray,
+                      target: Float = 0.92f): FloatArray {
+        if (samples.isEmpty()) return samples
+        var peak = 0f
+        for (v in samples) {
+            val a = kotlin.math.abs(v)
+            if (a > peak) peak = a
+        }
+        if (peak <= 0.01f || peak >= target) return samples
+        val gain = (target / peak).coerceAtMost(3.0f)
+        return FloatArray(samples.size) {
+            (samples[it] * gain).coerceIn(-1f, 1f)
+        }
     }
 
     private val ONES = listOf("sifar", "ek", "do", "teen", "chaar", "paanch",
@@ -537,18 +829,33 @@ object SpeechText {
         "pachaanway", "chhiyaanway", "sattaanway", "athaanway",
         "ninaanway")
 
-    fun numberWords(n: Int): String {
-        if (n < 100) return ONES[n]
+    fun numberWords(n: Int): String = numberWords(n.toLong())
+
+    /** Desi gintee: hazaar -> lakh -> crore -> arab. */
+    fun numberWords(n: Long): String {
+        if (n < 0) return "minus " + numberWords(-n)
+        if (n < 100) return ONES[n.toInt()]
         if (n < 1000) {
-            val h = n / 100
-            val r = n % 100
-            return ONES[h] + " sau" + if (r > 0) " " + ONES[r] else ""
+            val r = (n % 100).toInt()
+            return ONES[(n / 100).toInt()] + " sau" +
+                if (r > 0) " " + ONES[r] else ""
         }
-        if (n < 100000) {
-            val t = n / 1000
-            val r = n % 1000
-            return numberWords(t) + " hazaar" +
+        val scales = listOf(
+            10_000_000L to "crore", 100_000L to "lakh",
+            1_000L to "hazaar")
+        if (n >= 1_000_000_000L) {
+            val arab = n / 1_000_000_000L
+            val r = n % 1_000_000_000L
+            return numberWords(arab) + " arab" +
                 if (r > 0) " " + numberWords(r) else ""
+        }
+        for ((value, name) in scales) {
+            if (n >= value) {
+                val head = n / value
+                val r = n % value
+                return numberWords(head) + " " + name +
+                    if (r > 0) " " + numberWords(r) else ""
+            }
         }
         return n.toString()
     }

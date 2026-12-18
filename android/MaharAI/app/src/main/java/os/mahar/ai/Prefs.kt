@@ -170,8 +170,11 @@ object Prefs {
     fun setTtsVoiceName(ctx: Context, v: String) {
         sp(ctx).edit().putString("tts_voice", v).apply()
     }
+    /** Natural default: 0.97 raftaar (na tez, na sust), pitch asal. */
+    const val DEFAULT_TTS_RATE = 0.97f
+    const val DEFAULT_TTS_PITCH = 1.0f
     fun ttsRate(ctx: Context): Float =
-        sp(ctx).getFloat("tts_rate", 0.97f).coerceIn(0.7f, 1.3f)
+        sp(ctx).getFloat("tts_rate", DEFAULT_TTS_RATE).coerceIn(0.7f, 1.3f)
     fun piperDefault(ctx: Context): Boolean =
         sp(ctx).getBoolean("piper_default", false)
     fun setPiperDefault(ctx: Context, v: Boolean) {
@@ -206,7 +209,7 @@ object Prefs {
         sp(ctx).edit().putString("voice_status", v).apply()
     }
     fun ttsPitch(ctx: Context): Float =
-        sp(ctx).getFloat("tts_pitch", 1.0f).coerceIn(0.7f, 1.4f)
+        sp(ctx).getFloat("tts_pitch", DEFAULT_TTS_PITCH).coerceIn(0.7f, 1.4f)
     fun setTtsPitch(ctx: Context, v: Float) {
         sp(ctx).edit().putFloat("tts_pitch", v.coerceIn(0.7f, 1.4f)).apply()
     }

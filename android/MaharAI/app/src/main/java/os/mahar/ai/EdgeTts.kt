@@ -3,6 +3,7 @@ package os.mahar.ai
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.media.audiofx.LoudnessEnhancer
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -40,6 +41,11 @@ import kotlin.concurrent.thread
  */
 object EdgeTts {
 
+    /** 96kbit — 48k se saaf, data phir bhi halka (~12KB/sec). */
+    const val OUTPUT_FORMAT = "audio-24khz-96kbitrate-mono-mp3"
+    /** SSML/volume badle to purana cache khud bekaar — key me shamil. */
+    const val SSML_VERSION = "v2-96k-breaks-gain"
+
     const val VOICE_UZMA = "ur-PK-UzmaNeural"
     const val VOICE_ASAD = "ur-PK-AsadNeural"
 
@@ -55,15 +61,19 @@ object EdgeTts {
     @Volatile private var generation = 0
     @Volatile private var clockSkewSec = 0L
     private var player: MediaPlayer? = null
-    @Volatile private var activeSocket: Socket? = null
+    // Prefetch 2 ahead = aik saath 3 connections; stop() sab band kare.
+    private val activeSockets =
+        java.util.Collections.synchronizedSet(mutableSetOf<Socket>())
 
     fun isSpeaking(): Boolean = speaking
 
     fun stop() {
         generation++
         speaking = false
-        try { activeSocket?.close() } catch (e: Exception) { }
-        activeSocket = null
+        synchronized(activeSockets) {
+            activeSockets.forEach { try { it.close() } catch (e: Exception) { } }
+            activeSockets.clear()
+        }
         try { player?.stop() } catch (e: Exception) { }
         try { player?.release() } catch (e: Exception) { }
         player = null
@@ -95,12 +105,31 @@ object EdgeTts {
             "(${m.groupValues[1]}-${m.groupValues[2]}, ${m.groupValues[3]})"
     }
 
+    /**
+     * Natural saans: comma par halka, semicolon/colon par zyada waqfa.
+     * Escape PEHLE, phir break tags — user text SSML nahi ban sakta.
+     */
+    fun ssmlBody(text: String): String = xmlEscape(text)
+        .replace(Regex(";\\s*"), "; <break time='220ms'/> ")
+        .replace(Regex(":\\s+"), ": <break time='200ms'/> ")
+        .replace(Regex(",\\s*"), ", <break time='160ms'/> ")
+        .replace(Regex("([.!?۔])\\s+"), "$1 <break time='260ms'/> ")
+
     fun buildSsml(text: String, voice: String, rate: Float, pitch: Float): String =
         "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' " +
             "xml:lang='en-US'><voice name='${longVoiceName(voice)}'>" +
+            // volume +12%: sab jumlay aik jitni buland, dabbi awaaz nahi
             "<prosody pitch='${signed(pitchHz(pitch), "Hz")}' " +
-            "rate='${signed(ratePercent(rate), "%")}' volume='+0%'>" +
-            xmlEscape(text) + "</prosody></voice></speak>"
+            "rate='${signed(ratePercent(rate), "%")}' volume='+12%'>" +
+            ssmlBody(text) + "</prosody></voice></speak>"
+
+    /** Cache key: format/SSML version shamil — purani 48k file na baje. */
+    fun cacheKey(voice: String, rate: Float, pitch: Float,
+                 text: String): String =
+        MessageDigest.getInstance("SHA-256")
+            .digest("$SSML_VERSION|$OUTPUT_FORMAT|$voice|$rate|$pitch|$text"
+                .toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
 
     fun jsTimestamp(nowMs: Long = System.currentTimeMillis()): String {
         val fmt = SimpleDateFormat(
@@ -543,11 +572,13 @@ object EdgeTts {
                 "&Sec-MS-GEC=${currentToken()}" +
                 "&Sec-MS-GEC-Version=$GEC_VERSION"
             var ws: WsConnection? = null
+            var socketRef: Socket? = null
             try {
                 val socket = SSLSocketFactory.getDefault()
                     .createSocket(HOST, 443) as Socket
                 socket.soTimeout = 20000
-                activeSocket = socket
+                socketRef = socket
+                activeSockets.add(socket)
                 ws = WsConnection(socket)
                 val (status, headers) = ws.handshake(HOST, path)
                 if (status != 101) {
@@ -571,7 +602,7 @@ object EdgeTts {
                         "{\"context\":{\"synthesis\":{\"audio\":{" +
                         "\"metadataoptions\":{\"sentenceBoundaryEnabled\":\"true\"," +
                         "\"wordBoundaryEnabled\":\"false\"}," +
-                        "\"outputFormat\":\"audio-24khz-48kbitrate-mono-mp3\"" +
+                        "\"outputFormat\":\"$OUTPUT_FORMAT\"" +
                         "}}}}\r\n")
                 val requestId = UUID.randomUUID().toString().replace("-", "")
                 ws.sendText(
@@ -613,7 +644,7 @@ object EdgeTts {
                 Thread.sleep(600)
             } finally {
                 ws?.close()
-                if (activeSocket != null && attempt == 1) activeSocket = null
+                socketRef?.let { activeSockets.remove(it) }
             }
         }
         throw lastError ?: Exception("online awaaz fail")
@@ -639,7 +670,7 @@ object EdgeTts {
         conn.setRequestProperty("Ocp-Apim-Subscription-Key", key)
         conn.setRequestProperty("Content-Type", "application/ssml+xml")
         conn.setRequestProperty("X-Microsoft-OutputFormat",
-            "audio-24khz-48kbitrate-mono-mp3")
+            OUTPUT_FORMAT)
         conn.setRequestProperty("User-Agent", "MaharAI")
         conn.outputStream.use { it.write(ssml.toByteArray(Charsets.UTF_8)) }
         if (conn.responseCode !in 200..299) {
@@ -655,11 +686,9 @@ object EdgeTts {
     fun synthesize(ctx: Context, urduText: String, voice: String): ByteArray {
         val rate = Prefs.ttsRate(ctx)
         val pitch = Prefs.ttsPitch(ctx)
-        val cacheKey = MessageDigest.getInstance("SHA-256")
-            .digest("$voice|$rate|$pitch|$urduText".toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
+        val key = cacheKey(voice, rate, pitch, urduText)
         val cacheDir = File(ctx.cacheDir, "edge-tts").apply { mkdirs() }
-        val cacheFile = File(cacheDir, "$cacheKey.mp3")
+        val cacheFile = File(cacheDir, "$key.mp3")
         if (cacheFile.isFile && cacheFile.length() > 1000) {
             return cacheFile.readBytes()
         }
@@ -702,8 +731,9 @@ object EdgeTts {
     // ---------- Playback (sentence streaming) ----------
 
     /**
-     * Bolo (background thread). Pehla jumla bajta hai, dusra peeche banta
-     * hai. Return true agar online awaaz boli; false = fallback chahiye.
+     * Bolo (background thread). Prefetch 2 jumlay aage: pehla bajte
+     * waqt aglay do ban rahe hote hain — darmiyan khamoshi nahi.
+     * Return true agar online awaaz boli; false = fallback chahiye.
      */
     fun speak(ctx: Context, text: String, voice: String): Boolean {
         val myGen = ++generation
@@ -714,36 +744,35 @@ object EdgeTts {
                 .map { PiperTts.transliterate(it) }
                 .filter { it.isNotBlank() }
             if (sentences.isEmpty()) return false
-            var nextAudio: ByteArray? = null
-            var nextError: Exception? = null
-            for ((index, sentence) in sentences.withIndex()) {
-                if (myGen != generation) return true
-                val audio = if (index == 0) {
-                    synthesize(ctx, sentence, voice)
-                } else {
-                    val ready = nextAudio
-                    val error = nextError
-                    nextAudio = null; nextError = null
-                    if (ready != null) ready
-                    else if (error != null) throw error
-                    else synthesize(ctx, sentence, voice)
-                }
-                // Agla jumla peeche tayyar karo jab ye baj raha ho
-                val prefetch = if (index + 1 < sentences.size) {
-                    thread {
-                        try {
-                            nextAudio = synthesize(
-                                ctx, sentences[index + 1], voice)
-                        } catch (e: Exception) {
-                            nextError = e
-                        }
+            val n = sentences.size
+            val ready = arrayOfNulls<ByteArray>(n)
+            val errors = arrayOfNulls<Exception>(n)
+            val workers = arrayOfNulls<Thread>(n)
+            fun prefetch(idx: Int) {
+                if (idx !in 0 until n || workers[idx] != null) return
+                workers[idx] = thread {
+                    try {
+                        ready[idx] = synthesize(ctx, sentences[idx], voice)
+                    } catch (e: Exception) {
+                        errors[idx] = e
                     }
-                } else null
-                playMp3(ctx, audio, myGen)
-                prefetch?.join(20000)
-                if (index < sentences.size - 1 && myGen == generation) {
-                    Thread.sleep(160)
                 }
+            }
+            // Pehla jumla main thread par, aglay do saath saath peeche
+            prefetch(1); prefetch(2)
+            for (index in 0 until n) {
+                if (myGen != generation) return true
+                prefetch(index + 1); prefetch(index + 2)
+                val audio = if (index == 0) {
+                    synthesize(ctx, sentences[0], voice)
+                } else {
+                    workers[index]?.join(25000)
+                    ready[index] ?: errors[index]?.let { throw it }
+                        ?: synthesize(ctx, sentences[index], voice)
+                }
+                playMp3(ctx, audio, myGen)
+                // Jumlon ke darmiyan sirf saans bhar waqfa (pehle 160ms)
+                if (index < n - 1 && myGen == generation) Thread.sleep(70)
             }
             true
         } catch (e: Exception) {
@@ -759,10 +788,12 @@ object EdgeTts {
     }
 
     private fun playMp3(ctx: Context, audio: ByteArray, myGen: Int) {
-        val tmp = File(ctx.cacheDir, "edge-tts-play.mp3")
+        // Har jumlay ki apni file — prefetch ke saath takrao nahi
+        val tmp = File.createTempFile("edge-tts-", ".mp3", ctx.cacheDir)
         tmp.writeBytes(audio)
         val mp = MediaPlayer()
         player = mp
+        var enhancer: LoudnessEnhancer? = null
         try {
             mp.setAudioAttributes(AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_ASSISTANT)
@@ -770,18 +801,30 @@ object EdgeTts {
                 .build())
             mp.setDataSource(tmp.absolutePath)
             mp.prepare()
+            mp.setVolume(1.0f, 1.0f)
+            // Halka gain (+3dB): dabbi recording bhi saaf buland sune,
+            // clipping nahi (SSML volume ke saath mil kar normal level).
+            try {
+                enhancer = LoudnessEnhancer(mp.audioSessionId).apply {
+                    setTargetGain(300)
+                    enabled = true
+                }
+            } catch (e: Exception) { enhancer = null }
             if (myGen != generation) return
             mp.start()
             val duration = mp.duration.coerceAtLeast(0)
             var waited = 0
-            while (waited < duration + 400 && myGen == generation) {
-                Thread.sleep(70)
-                waited += 70
-                if (!mp.isPlaying && waited > 300) break
+            while (waited < duration + 150 && myGen == generation) {
+                Thread.sleep(40)
+                waited += 40
+                if (!mp.isPlaying && waited > 200) break
             }
         } finally {
+            try { enhancer?.release() } catch (e: Exception) { }
             try { mp.release() } catch (e: Exception) { }
             if (player === mp) player = null
+            try { tmp.delete() } catch (e: Exception) { }
         }
     }
+
 }
