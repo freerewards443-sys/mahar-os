@@ -2023,6 +2023,23 @@ class MainActivity : Activity() {
             }
             ClaudeReport.noteTask(lastUserText)
             Jarvis.recordCommand(this, lastUserText)
+            // JARVIS CLONE: ek saans multi-command + instant local
+            // (bina internet/AI key). Har hukum ka result alag line.
+            val multiParts = JarvisClone.splitCommands(lastUserText)
+            if (multiParts.size > 1) {
+                val results = multiParts.map { part ->
+                    JarvisClone.handleInstant(this, part)
+                        ?: Jarvis.handleLocal(this, part)
+                }
+                if (results.all { it != null }) {
+                    finishAnswer(chat, results.joinToString("\n"))
+                    return
+                }
+            }
+            JarvisClone.handleInstant(this, lastUserText)?.let { local ->
+                finishAnswer(chat, local)
+                return
+            }
             Jarvis.handleLocal(this, lastUserText)?.let { local ->
                 finishAnswer(chat, local)
                 return
@@ -2197,7 +2214,7 @@ class MainActivity : Activity() {
             // (step, result) joray — record sirf kamyab steps ka hota hai
             val executedPairs = replayOkSteps.toMutableList()
             var lastToolResult = replayOkSteps.lastOrNull()?.second ?: ""
-            while (llmCalls < 6 && toolSteps < 20) {
+            while (llmCalls < 6 && toolSteps < JarvisClone.MAX_STEPS) {
                 if (AgentState.waitIfPaused()) {
                     finalText = "Kaam rok diya gaya hai. Jab chaho, phir keh do."
                     break
@@ -2246,6 +2263,10 @@ class MainActivity : Activity() {
                     if (steps.size > 1) addStep(PhoneHarness
                         .checklistLine(i, steps.size, label, false))
                     val result = executeTool(step)
+                    if (JarvisClone.isSensitiveScreen(result)) {
+                        finalText = JarvisClone.SENSITIVE_MSG
+                        break
+                    }
                     executedPairs.add(step.toString() to result)
                     lastToolResult = result
                     if (steps.size > 1 && !stepFailed(result))
@@ -2999,8 +3020,13 @@ class MainActivity : Activity() {
             AlertDialog.Builder(this)
                 .setTitle("Mahar AI pooch raha hai")
                 .setMessage(question)
-                .setPositiveButton("Haan, karo") { _, _ -> answer = true; latch.countDown() }
-                .setNegativeButton("Nahi") { _, _ -> answer = false; latch.countDown() }
+                .setPositiveButton("✅ Approve") { _, _ -> answer = true; latch.countDown() }
+                .setNeutralButton("✏️ Edit") { _, _ ->
+                    answer = false; latch.countDown()
+                    addBubble("ai", "Theek hai, roka hua hai — badal kar " +
+                        "dobara hukum do, waisay hi karoon ga.", animate = true)
+                }
+                .setNegativeButton("❌ Cancel") { _, _ -> answer = false; latch.countDown() }
                 .setOnCancelListener { answer = false; latch.countDown() }
                 .show()
           } catch (e: Exception) { latch.countDown() }

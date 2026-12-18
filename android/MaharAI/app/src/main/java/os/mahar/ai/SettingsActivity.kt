@@ -1111,7 +1111,9 @@ class SettingsActivity : Activity() {
             "joungminsung/OpenPhoneUse (MIT — numbered elements, " +
             "check-then-act, risk labels, tainted-text rule), " +
             "dipeshkrydv/antigem_plugins facebook-automation (MIT — " +
-            "FB login gatekeeper, SEO studio, duplicate guard). " +
+            "FB login gatekeeper, SEO studio, duplicate guard), " +
+            "Jarvis ideas: AnaaySampat/jarvis (MIT), " +
+            "patil-shubham-dev/Jarvis-Ai (MIT) — sirf ideas, code copy nahi. " +
             "Muse ki asal awaaz app me nahi hai.",
             12f, p.muted))
         root.addView(card)

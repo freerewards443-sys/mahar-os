@@ -1,4 +1,4 @@
-# Mahar AI — PC Version (Windows + Linux)
+# Mahar AI — PC Version v1.4 (Windows + Linux)
 
 Mahar AI ka PC version: premium local web UI + CLI, Python stdlib only (koi heavy install nahi).
 Dimaag = **tumhari apni free API key** (Gemini main, Groq fast, OpenRouter backup).
@@ -65,6 +65,35 @@ hota hai; galti batao to version barh jata hai. Password/OTP/API key kabhi recor
 nahi hotay, aur risk wale kaam (paisa/delete/bhejna) par confirmation gate qaim
 rehta hai. Seekhi skills 🎓 Skills panel mein dikhti hain, wahan se delete bhi ho
 sakti hain; backup export/import mein counts ke saath merge hoti hain.
+
+## 🤖 Jarvis Phase 1+2 (v1.4)
+
+Jarvis projects se sirf **ideas** liye hain (lehja, planner hadd, specialist naam) —
+un ka code/text copy nahi kiya (license ki wajah se). Film wali awaz ka daawa bhi nahi,
+sirf shaant, chhota, result-first lehja hai; tum English likho to English,
+Roman Urdu likho to Roman Urdu jawab.
+
+- **Instant local commands (bina AI/internet):** "waqt kya hai", "aaj tareekh kya hai",
+  "pc ki halat batao", "note likho: …", "reminder: …", "mere reminders dikhao",
+  "din kaisa hai" — foran local jawab, API call nahi.
+- **Multi-command:** ek saans me kai hukum — "waqt kya hai aur phir pc ki halat batao" —
+  har hisay ka result alag number ke saath.
+- **Personality (⚙️ Settings):** **Brief** (default, sab se chhota result-first) ya
+  **Classic** (Jarvis adab, "Ji Rehan", phir bhi chhota). Pasand is PC par save rehti hai.
+- **Seekhe jumlay:** wahi jumla 2 dafa aye to us ka matlab/intent seekh leta hai,
+  agli baar foran samajhta hai.
+- **Contact shak:** nickname/typo se contact pehchanta hai; naam par shak ho
+  (masalan do "Ali") to call/message se pehle **aik sawal** — andaze par galat
+  banday ko kabhi nahi.
+- **Planner hadd:** zyada se zyada **15 steps**, har step par **2 retry**,
+  kul **2 minute** atke to ruk kar wajah. Sensitive screen (password/OTP/banking/
+  payment) aye to foran pause, tum ko takeover — khud nahi parhta/likhta.
+- **Specialist naam (routing label):** Research, Phone, Files, Scheduler, Content —
+  jawab ke neeche agent label dikhta hai; assistant aik hi Mahar AI hai.
+- **📥 Share-to-Mahar:** koi text share/paste karo — khulasa, jawab draft, ya
+  calendar intent. Calendar save aur draft bhejna confirmation ke baghair nahi hota.
+- Training seed lessons ab **33** hain (update par purani memory me sirf naye add
+  hotay hain, tumhari seekhi baatein kabhi overwrite nahi hotin).
 
 ## Imandari wali baatein
 

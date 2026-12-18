@@ -26,6 +26,7 @@ object Voice {
     @Volatile private var ttsReady = false
     @Volatile private var speaking = false
     @Volatile private var spokenText = ""
+    @Volatile private var callDone: ((Boolean, String) -> Unit)? = null
 
     fun isSpeaking(): Boolean = speaking || PiperTts.isSpeaking() ||
         KokoroTts.isSpeaking() ||
@@ -125,11 +126,26 @@ object Voice {
                     override fun onStart(id: String?) { speaking = true }
                     override fun onDone(id: String?) {
                         if (id == LAST_CHUNK_ID) speaking = false
+                        if (id != null && id.startsWith("mahar_call_")) {
+                            speaking = false
+                            callDone?.invoke(true, "")
+                            callDone = null
+                        }
                     }
                     @Deprecated("Deprecated in Java")
-                    override fun onError(id: String?) { speaking = false }
+                    override fun onError(id: String?) {
+                        speaking = false
+                        if (id != null && id.startsWith("mahar_call_")) {
+                            callDone?.invoke(false, "TTS error")
+                            callDone = null
+                        }
+                    }
                     override fun onError(id: String?, code: Int) {
                         speaking = false
+                        if (id != null && id.startsWith("mahar_call_")) {
+                            callDone?.invoke(false, "TTS error $code")
+                            callDone = null
+                        }
                     }
                 })
         } catch (e: Exception) { }
@@ -256,6 +272,80 @@ object Voice {
                     tts?.playSilentUtterance(230, TextToSpeech.QUEUE_ADD,
                         "pause_$i")
                 }
+            }
+        }.start()
+    }
+
+    /**
+     * CALL par bolo (v2.4 fix): offline Google TTS pehle — online
+     * Edge synthesis ki dair me caller ko khamoshi milti thi.
+     * VOICE_COMMUNICATION usage + VOICE_CALL stream taake awaaz
+     * speaker/call route par jaye. Done callback lazmi (ok/why).
+     */
+    fun speakForCall(ctx: Context, text: String,
+                     done: (Boolean, String) -> Unit) {
+        initTts(ctx)
+        val clean = summarizeForVoice(
+            text.replace(Regex("[*#`>_\\[\\]]"), ""))
+        if (clean.isBlank()) { done(false, "bolne ko kuch nahi"); return }
+        Thread {
+            var waited = 0
+            while (!ttsReady && waited < 3000) {
+                Thread.sleep(150); waited += 150
+            }
+            val engine = tts
+            if (engine == null || !ttsReady) {
+                // Offline TTS tayyar nahi — online awaaz aakhri rasta
+                val ok = try {
+                    EdgeTts.speak(ctx, clean, EdgeTts.VOICE_UZMA)
+                } catch (e: Exception) { false }
+                android.os.Handler(android.os.Looper.getMainLooper())
+                    .post { done(ok, if (ok) "" else "TTS tayyar nahi") }
+                return@Thread
+            }
+            spokenText = clean
+            speaking = true
+            var finished = false
+            val main = android.os.Handler(android.os.Looper.getMainLooper())
+            fun finish(ok: Boolean, why: String) {
+                if (finished) return; finished = true
+                speaking = false
+                main.post { done(ok, why) }
+            }
+            callDone = { ok, why -> finish(ok, why) }
+            try {
+                if (Build.VERSION.SDK_INT >= 21) {
+                    engine.setAudioAttributes(AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build())
+                }
+                val params = Bundle().apply {
+                    putInt(TextToSpeech.Engine.KEY_PARAM_STREAM,
+                        AudioManager.STREAM_VOICE_CALL)
+                    putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
+                }
+                val chunks = chunkSentences(SpeechText.prepare(clean))
+                var lastResult = TextToSpeech.SUCCESS
+                chunks.forEachIndexed { i, chunk ->
+                    val id = if (i == chunks.size - 1)
+                        "mahar_call_last" else "mahar_call_$i"
+                    lastResult = engine.speak(chunk,
+                        if (i == 0) TextToSpeech.QUEUE_FLUSH
+                        else TextToSpeech.QUEUE_ADD, params, id)
+                }
+                if (lastResult != TextToSpeech.SUCCESS) {
+                    finish(false, "TTS ne bolne se inkaar kiya")
+                    return@Thread
+                }
+                // Timeout: lambai ke hisaab se, phir wajah ke saath fail
+                val timeoutMs = 8000L + clean.length * 90L
+                main.postDelayed({
+                    if (!finished) finish(false,
+                        "TTS ${timeoutMs / 1000}s me khatam nahi hua")
+                }, timeoutMs)
+            } catch (e: Exception) {
+                finish(false, e.javaClass.simpleName)
             }
         }.start()
     }

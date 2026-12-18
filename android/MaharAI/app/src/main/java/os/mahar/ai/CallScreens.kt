@@ -466,14 +466,32 @@ class CallModeActivity : Activity() {
         root.addView(reportsBtn, Ui.lp())
         root.addView(Ui.space(this, 10))
 
-        val testBtn = Ui.ghostButton(this, p, "🧪 Test call — suno main kya kahoon ga")
+        val testBtn = Ui.ghostButton(this, p,
+            "🧪 Test call simulation — speaker + greeting asal raste se")
         testBtn.setOnClickListener {
             val line = CallMode.fill(CallMode.greeting(this),
                 CallMode.ownerName(this))
-            Voice.speak(this, line)
             Toast.makeText(this, line, Toast.LENGTH_LONG).show()
+            Thread {
+                CallTalk.prepare(this, "TEST")
+                CallTalk.speakOnCall(this, "TEST", line,
+                    isGreeting = true) {
+                    runOnUiThread {
+                        Toast.makeText(this,
+                            "Test khatam — upar status dekho: " +
+                            CallTalk.liveStatus, Toast.LENGTH_LONG).show()
+                    }
+                    CallTalk.release(this)
+                }
+            }.start()
         }
         root.addView(testBtn, Ui.lp())
+        root.addView(Ui.space(this, 10))
+        val liveStatus = Ui.text(this,
+            "📞 Live call status: " +
+            CallTalk.liveStatus.ifBlank { "abhi koi call nahi" },
+            14f, p.muted)
+        root.addView(liveStatus)
         root.addView(Ui.space(this, 10))
 
         val settingsBtn = Ui.ghostButton(this, p, "⚙️ Call Mode settings")

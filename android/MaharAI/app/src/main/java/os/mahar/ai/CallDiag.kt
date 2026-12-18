@@ -656,6 +656,16 @@ class IncomingCallActivity : Activity() {
             15f, p.muted)
         sub.gravity = android.view.Gravity.CENTER
         root.addView(sub)
+        root.addView(Ui.space(this, 16))
+        // LIVE STATUS: utha li / bol raha / sun raha — confusion khatam
+        val live = Ui.text(this,
+            CallTalk.liveStatus.ifBlank { "⏳ Call aa rahi hai…" },
+            17f, p.text, bold = true)
+        live.gravity = android.view.Gravity.CENTER
+        root.addView(live)
+        CallTalk.statusListener = { st ->
+            runOnUiThread { live.text = st }
+        }
         root.addView(Ui.space(this, 28))
         val answer = Ui.primaryButton(this, p, "✅ Answer")
         answer.setOnClickListener {

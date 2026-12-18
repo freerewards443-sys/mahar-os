@@ -235,9 +235,10 @@ object CallConversation {
 
         val greeting = CallMode.fill(CallMode.greeting(ctx), owner)
         transcript.add("assistant" to greeting)
-        main.post {
+        // Audio route settle hone do, warna pehla jumla ghayab hota hai
+        main.postDelayed({
             speak(greeting) { turn(emptyList(), 14) }
-        }
+        }, 900)
     }
 
     fun stop() {
@@ -341,16 +342,14 @@ class MaharInCallService : InCallService() {
 
     private fun startConversation(call: Call, number: String) {
         val ctx = applicationContext
-        // Speakerphone — caller TTS sune, mic caller ko sune (device-dependent)
-        try {
-            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            @Suppress("DEPRECATION")
-            am.isSpeakerphoneOn = true
-        } catch (e: Exception) { }
         if (Build.VERSION.SDK_INT >= 26) {
             try { setAudioRoute(android.telecom.CallAudioState.ROUTE_SPEAKER) }
             catch (e: Exception) { }
         }
+        // Speaker+volume+focus verify ke saath (v2.4 call-talk fix)
+        Thread { CallTalk.prepare(ctx, "SIM") }.start()
+        CallTalk.setStatus(ctx, "SIM",
+            "📞 Call utha li — speaker tayyar kar raha hoon…")
 
         CallMode.notify(ctx, "📞 Call Mode baat kar raha hai",
             "${CallMode.callerLabel(ctx, number)} ki call Mahar AI ne uthai hai. " +
@@ -358,22 +357,11 @@ class MaharInCallService : InCallService() {
 
         CallConversation.run(ctx, number, CallMode.callerLabel(ctx, number),
             speak = { text, done ->
-                Voice.speak(ctx, text, force = true)
-                // Bolna khatam hone ka wait (barge-in: caller bole to ruk jao
-                // recognizer partial par Voice.stopSpeaking hota hai neeche)
-                handler.postDelayed({
-                    var waited = 0
-                    val check = object : Runnable {
-                        override fun run() {
-                            waited += 400
-                            if (!Voice.isSpeaking() || waited > 30000) done()
-                            else handler.postDelayed(this, 400)
-                        }
-                    }
-                    handler.postDelayed(check, 600)
-                }, 300)
+                CallTalk.speakOnCall(ctx, "SIM", text,
+                    isGreeting = text.contains("assistant")) { done() }
             },
             listen = { callback ->
+                CallTalk.setStatus(ctx, "SIM", "👂 Sun raha hoon…")
                 handler.post {
                     Voice.listenOnce(ctx,
                         onState = { state ->
@@ -391,11 +379,7 @@ class MaharInCallService : InCallService() {
             },
             hangUp = {
                 try { call.disconnect() } catch (e: Exception) { }
-                try {
-                    val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-                    @Suppress("DEPRECATION")
-                    am.isSpeakerphoneOn = false
-                } catch (e: Exception) { }
+                CallTalk.release(ctx)
             })
     }
 

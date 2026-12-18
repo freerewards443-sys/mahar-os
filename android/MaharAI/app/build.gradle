@@ -11,8 +11,8 @@ android {
         applicationId = "os.mahar.ai"
         minSdk = 24
         targetSdk = 34
-        versionCode = 14
-        versionName = "2.3"
+        versionCode = 15
+        versionName = "2.4"
     }
 
     buildFeatures {
@@ -58,6 +58,8 @@ dependencies {
     implementation("org.apache.commons:commons-compress:1.26.2")
     // On-device OCR (ML Kit, free) — screenshot/document text parhne ke liye
     implementation("com.google.mlkit:text-recognition:16.0.1")
+    // Presence: sirf chehra hai/na-hai (recognition nahi, photo save nahi)
+    implementation("com.google.mlkit:face-detection:16.1.7")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }

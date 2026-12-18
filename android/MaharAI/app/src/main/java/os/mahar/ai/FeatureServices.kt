@@ -139,7 +139,7 @@ class WakeWordService : Service() {
         val now = System.currentTimeMillis()
         if (now - lastWake < 8000) return
         lastWake = now
-        Voice.speak(this, "Ji, main hazir hoon. Kya hukum hai?", force = true)
+        Voice.speak(this, "Ji " + Prefs.userName(this).ifBlank { "Rehan" } + "? Main hazir hoon, hukum karo.", force = true)
         try {
             val open = Intent(this, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

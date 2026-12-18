@@ -51,6 +51,11 @@ object FeatureToggles {
         Feature("wake_word", "🗣️ Wake word \"Mahar\"",
             "Naam sun kar jagna — mic hamesha sunta hai", "Awaaz",
             "zyada", false),
+        Feature("presence", "📷 Presence camera",
+            "Front camera waqfay se chehra check — photo save nahi; " +
+                "tum na ho to Call Mode khud ON, wapas aao to salaam+report. " +
+                "Andhere/ulta phone par pata nahi chalta",
+            "Call", "zyada", false),
         Feature("bubble", "🫧 Floating bubble",
             "Dusri apps ke upar chhota mascot bubble", "Awaaz",
             "medium", true),
@@ -102,6 +107,8 @@ object FeatureToggles {
                 CallMode.setEnabled(ctx, on)
             "wake_word" -> if (on) WakeWordService.start(ctx)
                 else WakeWordService.stop(ctx)
+            "presence" -> if (Presence.enabled(ctx) != on)
+                Presence.setEnabled(ctx, on)
             "bubble" -> if (!on) {
                 try {
                     ctx.stopService(Intent(ctx, OverlayService::class.java))

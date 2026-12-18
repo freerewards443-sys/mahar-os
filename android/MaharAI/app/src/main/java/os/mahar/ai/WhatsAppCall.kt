@@ -149,32 +149,19 @@ object WhatsAppCall {
 
     private fun startTalk(ctx: Context, caller: String) {
         Thread.sleep(1200)
-        // Speaker ON taake caller Uzma awaaz sune, mic caller ko sune
-        try {
-            val am = ctx.getSystemService(Context.AUDIO_SERVICE)
-                as AudioManager
-            @Suppress("DEPRECATION") am.isSpeakerphoneOn = true
-        } catch (e: Exception) { }
+        CallTalk.setStatus(ctx, "WhatsApp",
+            "📞 WhatsApp call utha li — speaker tayyar kar raha hoon…")
+        CallTalk.prepare(ctx, "WhatsApp")
         CallMode.notify(ctx, "📞 WhatsApp call par baat ho rahi hai",
             "$caller se Mahar AI baat kar raha hai. Khud baat karni " +
                 "ho to Call Mode band karo.")
         CallConversation.run(ctx, "", caller,
             speak = { text, done ->
-                Voice.speak(ctx, text, force = true)
-                handler.postDelayed({
-                    var waited = 0
-                    val check = object : Runnable {
-                        override fun run() {
-                            waited += 400
-                            if (!Voice.isSpeaking() || waited > 30000)
-                                done()
-                            else handler.postDelayed(this, 400)
-                        }
-                    }
-                    handler.postDelayed(check, 600)
-                }, 300)
+                CallTalk.speakOnCall(ctx, "WhatsApp", text,
+                    isGreeting = text.contains("assistant")) { done() }
             },
             listen = { callback ->
+                CallTalk.setStatus(ctx, "WhatsApp", "👂 Sun raha hoon…")
                 handler.post {
                     Voice.listenOnce(ctx,
                         onState = { state ->
@@ -203,12 +190,7 @@ object WhatsAppCall {
                         if (s != null && end != null)
                             s.tapNumber(end.number)
                     } catch (e: Exception) { }
-                    try {
-                        val am = ctx.getSystemService(
-                            Context.AUDIO_SERVICE) as AudioManager
-                        @Suppress("DEPRECATION")
-                        am.isSpeakerphoneOn = false
-                    } catch (e: Exception) { }
+                    CallTalk.release(ctx)
                 }.start()
             })
     }

@@ -312,7 +312,7 @@ class OverlayService : Service() {
                       else "Phir se kaam shuru…")
         }
         statusRow.addView(pauseBtn)
-        statusRow.addView(pillButton(ctx, "⏹") {
+        statusRow.addView(pillButton(ctx, "⏹ STOP") {
             AgentState.stopped = true; AgentState.paused = false
             Voice.stopSpeaking(); setStatus("Kaam rok diya gaya.")
         })

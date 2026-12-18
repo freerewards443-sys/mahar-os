@@ -298,5 +298,129 @@ triggers: darwaza check karo, darwaza band hai
         _, reply = M.replay_auto_skill(hit, duration_ms=5)
         self.assertIn("confirmation", reply)
 
+
+class TestJarvisPC14(unittest.TestCase):
+    def test_version_seed_and_planner_limits(self):
+        self.assertEqual(M.VERSION, "1.4")
+        self.assertEqual(len(M.SEED_MEMORY["lessons"]), 33)
+        self.assertEqual((M.PLANNER_MAX_STEPS, M.PLANNER_MAX_RETRIES,
+                          M.PLANNER_TIMEOUT_SECONDS), (15, 2, 120))
+        self.assertTrue(M.planner_guard(list(range(15)))["ok"])
+        self.assertFalse(M.planner_guard(list(range(16)))["ok"])
+        self.assertFalse(M.planner_guard(3, retries=3)["ok"])
+        self.assertFalse(M.planner_guard(3, elapsed_seconds=121)["ok"])
+        prompt = M.system_prompt("test")
+        for needle in ["JARVIS LEHJA", "15 steps", "2 retry", "120 second",
+                       "Sensitive screen", "PAUSE", "Research", "Phone", "Files",
+                       "Scheduler", "Content", "brief"]:
+            self.assertIn(needle, prompt)
+
+    def test_instant_local_commands_bina_ai(self):
+        import datetime
+        now = datetime.datetime(2026, 12, 18, 18, 32, tzinfo=datetime.timezone.utc)
+        self.assertIn("18:32", M.local_command("waqt kya hai", now=now)["reply"])
+        self.assertIn("Jummah", M.local_command("aaj tareekh kya hai", now=now)["reply"])
+        self.assertIn("18:32", M.local_command("what time is it", now=now)["reply"])
+        self.assertEqual(M.local_command("pc ki halat batao")["kind"], "pc_status")
+        # brain/key mojood ho tab bhi local jawab, LLM call bilkul nahi
+        calls = []; orig = M.brain_reply
+        M.brain_reply = lambda msgs: calls.append(msgs) or ("brain", "Fake")
+        M.set_key("gemini", "fake-key-local-test")
+        try:
+            r = M.handle_chat("waqt kya hai", mock=False)
+        finally:
+            M.brain_reply = orig; M.set_key("gemini", "")
+        self.assertEqual(calls, []); self.assertIn("Instant local", r["engine"])
+        # note + reminder list existing tools se
+        rn = M.handle_chat("note likho: zeta note wala kaam yaad rakhna", mock=True)
+        self.assertEqual(rn["local_kind"], "note"); self.assertEqual(rn["agent"], "Files")
+        self.assertIn("zeta note", M.run_tool("read_file",
+                      {"name": "zeta note wala kaam yaad.txt"})["result"])
+        M.handle_chat("reminder: zeta dawai leni hai", mock=True)
+        rl = M.handle_chat("mere reminders dikhao", mock=True)
+        self.assertIn("zeta dawai", rl["reply"]); self.assertEqual(rl["agent"], "Scheduler")
+        self.assertTrue(any(x["text"].startswith("zeta dawai")
+                            for x in M.run_tool("list_reminders")["result"]))
+
+    def test_multi_command_har_result_alag(self):
+        self.assertEqual(M.split_commands("waqt kya hai aur phir pc ki halat batao"),
+                         ["waqt kya hai", "pc ki halat batao"])
+        self.assertEqual(M.split_commands("phir se bhejo"), ["phir se bhejo"])
+        r = M.handle_chat("waqt kya hai aur phir mere reminders dikhao", mock=True)
+        self.assertEqual(len(r["results"]), 2)
+        self.assertIn("1. Waqt", r["reply"]); self.assertIn("2. ", r["reply"])
+        self.assertIn("Multi-command", r["engine"])
+
+    def test_personality_brief_classic_settings(self):
+        self.assertEqual(M.DEFAULT_PERSONALITY, "brief")
+        self.assertEqual(M.apply_personality("Samajh gaya: kaam ho gaya"), "Kaam ho gaya")
+        self.assertTrue(M.apply_personality("PC halat theek hai", "classic")
+                        .startswith("Ji Rehan — PC"))
+        with self.assertRaises(ValueError):
+            M.set_personality("filmi")
+        try:
+            M.set_personality("classic")
+            self.assertEqual(M.get_settings()["personality"], "classic")
+            self.assertTrue(M.handle_chat("waqt kya hai", mock=True)["reply"]
+                            .startswith("Ji Rehan"))
+        finally:
+            M.set_personality("brief")
+        for needle in ["Brief", "Classic", "Share-to-Mahar", "agent:"]:
+            self.assertIn(needle, M.UI)
+
+    def test_learned_phrasing_do_dafa(self):
+        phrase = "zeta hisab wala ishara"
+        M.record_phrasing(phrase, "QUESTION", "calculator")
+        self.assertIsNone(M.learned_phrasing(phrase))  # aik dafa kafi nahi
+        e = M.record_phrasing(phrase, "QUESTION", "calculator")
+        self.assertTrue(e["learned"]); self.assertTrue(e["newly_learned"])
+        r = M.handle_chat(phrase, mock=True)  # seekha jumla skill khud laye
+        self.assertEqual(r["skill"], "calculator")
+
+    def test_contact_nickname_typo_shak_ek_sawal(self):
+        contacts = [{"name": "Ali Raza", "nicknames": ["razu"]},
+                    {"name": "Ali Ahmed"}, {"name": "Ahmed Khan"}]
+        self.assertEqual(M.match_contact("razu", contacts)["contact"]["name"], "Ali Raza")
+        self.assertEqual(M.match_contact("Ahmed Khn", contacts)["contact"]["name"], "Ahmed Khan")
+        amb = M.match_contact("Ali", contacts)
+        self.assertEqual(amb["status"], "ambiguous"); self.assertIn("kis ko", amb["question"])
+        self.assertEqual(M.match_contact("xyzqq", contacts)["status"], "none")
+        # handle me shak par ek sawal, call/message aage nahi barhta
+        M.add_contact("Ali Raza", ["razu"]); M.add_contact("Ali Ahmed")
+        r = M.handle_chat("Ali ko call karo", mock=True)
+        self.assertIn("kis ko", r["reply"]); self.assertEqual(r["agent"], "Phone")
+        self.assertIsNone(M.contact_guard("razu ko call karo"))
+
+    def test_specialist_agent_routing(self):
+        cases = {"dollar ka rate search karo": "Research",
+                 "whatsapp par message bhejo": "Phone",
+                 "folder kholo": "Files",
+                 "reminder laga do": "Scheduler",
+                 "youtube par video upload karo": "Content"}
+        for text, want in cases.items():
+            self.assertEqual(M.route_agent(text, M.match_skill(text)), want, text)
+
+    def test_share_to_mahar(self):
+        long_text = ("Mahar AI PC ka naya version tayyar hai. "
+                     "Is me instant local commands hain jo bina internet chalte hain. "
+                     "Multi command me har result alag milta hai. "
+                     "Personality Brief aur Classic dono hain. "
+                     "Planner ki hadd pandrah steps hai.")
+        r = M.share_to_mahar("share: " + long_text)
+        self.assertEqual(r["action"], "summarize"); self.assertIn("Khulasa:", r["reply"])
+        d = M.share_to_mahar(long_text, action="draft")
+        self.assertEqual(d["action"], "draft"); self.assertIn("confirmation", d["reply"])
+        c = M.share_to_mahar("calendar: zeta dentist appointment tomorrow 5 pm")
+        self.assertEqual(c["action"], "calendar"); self.assertEqual(c["agent"], "Scheduler")
+        self.assertTrue(c["intent"]["needs_confirmation"])
+        self.assertEqual(c["intent"]["when_text"], "tomorrow 5 pm")
+        # confirm likha ho tab hi save
+        c2 = M.share_to_mahar("calendar confirm: zeta dentist appointment tomorrow 5 pm")
+        self.assertTrue(c2["intent"]["created"])
+        self.assertTrue(any("zeta dentist" in x["text"]
+                            for x in M.run_tool("list_reminders")["result"]))
+        rh = M.handle_chat("share: " + long_text, mock=True)
+        self.assertEqual(rh["share_action"], "summarize")
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
