@@ -355,51 +355,6 @@ object CallDiag {
     }
 }
 
-/** Guftagu ke speak/listen hisse — SIM fallback + WhatsApp dono ke liye. */
-object CallTalk {
-    private val handler = Handler(Looper.getMainLooper())
-
-    fun speakFn(ctx: Context): (String, () -> Unit) -> Unit =
-        { text, done ->
-            Voice.speak(ctx, text, force = true)
-            handler.postDelayed({
-                var waited = 0
-                val check = object : Runnable {
-                    override fun run() {
-                        waited += 400
-                        if (!Voice.isSpeaking() || waited > 30000) done()
-                        else handler.postDelayed(this, 400)
-                    }
-                }
-                handler.postDelayed(check, 600)
-            }, 300)
-        }
-
-    fun listenFn(ctx: Context): ((String?) -> Unit) -> Unit =
-        { callback ->
-            handler.post {
-                Voice.listenOnce(ctx,
-                    onState = { state ->
-                        if (state.startsWith("error")) callback(null)
-                    },
-                    onResult = { callback(it) },
-                    onPartial = { partial ->
-                        if (partial.length > 3 && Voice.isSpeaking() &&
-                            !Voice.isEcho(partial, Voice.currentSpokenText()))
-                            Voice.stopSpeaking()
-                    })
-            }
-        }
-
-    fun speaker(ctx: Context, on: Boolean) {
-        try {
-            val am = ctx.getSystemService(Context.AUDIO_SERVICE)
-                as AudioManager
-            @Suppress("DEPRECATION") am.isSpeakerphoneOn = on
-        } catch (e: Exception) { }
-    }
-}
-
 /**
  * SIM FALLBACK WATCHER (v2.0): default dialer na ho tab bhi, Call Mode
  * ON ho to ye foreground service ringing sunti hai aur ring delay ke

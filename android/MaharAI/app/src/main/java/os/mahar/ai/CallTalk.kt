@@ -84,6 +84,32 @@ object CallTalk {
         return line
     }
 
+    /** Purana interface — SIM fallback + WhatsApp (ab fix wala rasta). */
+    fun speakFn(ctx: Context): (String, () -> Unit) -> Unit =
+        { text, done -> speakOnCall(ctx, "CALL", text,
+            isGreeting = text.contains("assistant")) { done() } }
+
+    fun listenFn(ctx: Context): ((String?) -> Unit) -> Unit =
+        { callback ->
+            setStatus(ctx, "CALL", "👂 Sun raha hoon…")
+            Handler(Looper.getMainLooper()).post {
+                Voice.listenOnce(ctx,
+                    onState = { state ->
+                        if (state.startsWith("error")) callback(null)
+                    },
+                    onResult = { callback(it) },
+                    onPartial = { partial ->
+                        if (partial.length > 3 && Voice.isSpeaking() &&
+                            !Voice.isEcho(partial, Voice.currentSpokenText()))
+                            Voice.stopSpeaking()
+                    })
+            }
+        }
+
+    fun speaker(ctx: Context, on: Boolean) {
+        if (on) prepare(ctx, "CALL") else release(ctx)
+    }
+
     fun release(ctx: Context) {
         try {
             val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
