@@ -57,6 +57,7 @@ class VoiceEnhanceTest {
         assertTrue(SpeechText.prepare("Dec 18, 2026")
             .contains("atharah December"))
         val iso = SpeechText.prepare("2026-12-18")
+        println("ISO-DEBUG=[" + iso + "]")
         assertTrue(iso, iso.contains("atharah December"))
     }
 
