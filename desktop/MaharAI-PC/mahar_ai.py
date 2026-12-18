@@ -76,7 +76,7 @@ SKILLS = [
  _s("yt_upload","YouTube video upload",["youtube upload","video upload"],"File chuno, SEO title/description/tags khud likho, visibility default Public, upload verify"),
  _s("yt_short","YouTube Short",["short","shorts"],"Vertical video, hook pehle 3 sec, hashtags, publish verify"),
  _s("yt_community","YouTube community poll",["community poll"],"Community tab, poll max 4 options"),
- _s("yt_studio","YT Studio analytics",["yt studio","analytics"],"Studio kholo, views/watch-time parho, khulasa do"),
+ _s("yt_studio","YT Studio analytics",["yt studio","analytics","kitne views","views aye"],"Studio kholo, views/watch-time parho, khulasa do"),
  _s("fb_post","Facebook post",["facebook post","fb post"],"Composer verify, caption SEO, publish, duplicate guard"),
  _s("fb_poll","Facebook poll",["facebook poll","fb poll"],"Group/Story poll, sawal+options"),
  _s("fb_reel","Facebook reel",["fb reel","facebook reel"],"Reel create, caption+hashtags, publish verify"),
@@ -87,13 +87,13 @@ SKILLS = [
  _s("fb_comments","FB comments",["comment","first comment"],"Link pehle comment me, caption me nahi (reach)"),
  _s("fb_seo","FB SEO caption",["fb seo","caption likho"],"Hook line + 3-4 bullets + CTA + 3-6 hashtags + alt-text"),
  _s("fb_duplicate","Duplicate guard",["duplicate"],"Caption+file hash, 48 ghante me wahi dobara nahi"),
- _s("ig_post","Instagram post",["instagram post","insta post"],"Photo+caption+hashtags, publish verify"),
+ _s("ig_post","Instagram post",["instagram post","insta post","instagram par","photo post"],"Photo+caption+hashtags, publish verify"),
  _s("ig_reel","Instagram reel",["ig reel","insta reel"],"Reel, cover, caption"),
  _s("ig_story_poll","IG story poll",["story poll"],"Story sticker poll max 4 options"),
- _s("tiktok_post","TikTok post",["tiktok"],"Video, hook caption, hashtags"),
+ _s("tiktok_post","TikTok post",["tiktok","video private","tiktok par video"],"Video, hook caption, hashtags"),
  _s("tiktok_live","TikTok live",["tiktok live"],"Live setup, title verify"),
  _s("whatsapp_msg","WhatsApp message",["whatsapp message","whatsapp par bhejo"],"Sahi contact verify, bhejne se pehle confirmation"),
- _s("wa_status","WhatsApp status",["whatsapp status"],"Status lagao, privacy verify"),
+ _s("wa_status","WhatsApp status",["whatsapp status","status lagao","status sirf"],"Status lagao, privacy verify"),
  _s("wa_poll","WhatsApp poll",["whatsapp poll"],"Attach > Poll, max 12 options"),
  _s("wa_call","WhatsApp call mode",["whatsapp call"],"Best-effort: notification Answer, speaker, guftagu, report; na uthe to wajah batao"),
  _s("call_mode","Call Mode (SIM)",["call mode","call uthao"],"Conversational, fix sawal nahi, maloomat ikathi, report; private baat nahi"),
@@ -102,12 +102,12 @@ SKILLS = [
  _s("browser_skill","Mahar Browser skill",["mahar browser","browser chalao","browser kholo","cookie banner","captcha","button nahi","button nahi mil raha","login expire","slow load"],"Plan-click-verify-retry loop; profiles alag login, tabs, mute, background play, desktop mode, adblock, downloads; galat profile guard; login live check pehle"),
  _s("browser_form","Browser form",["form bharo","form fill"],"Field labels parh kar bharo, submit se pehle verify"),
  _s("daraz_order","Daraz order",["daraz"],"Search, price/rating compare, order par confirmation (paisa)"),
- _s("gmail_search","Gmail search",["gmail","email dhoondho"],"Query bana kar search, khulasa"),
+ _s("gmail_search","Gmail search",["gmail","email dhoondho","reply-all","reply kar"],"Query bana kar search, khulasa"),
  _s("maps_dir","Maps directions",["maps","rasta"],"Jagah, rasta, waqt"),
  _s("play_install","Play Store install",["play store","app install"],"Sahi app verify, install"),
  _s("settings_wifi","Settings wifi/bluetooth",["wifi","bluetooth"],"Settings kholo, toggle verify"),
  _s("camera","Camera",["camera","photo kheench"],"Camera kholo, mode verify"),
- _s("gallery_edit","Gallery edit/share",["gallery","photo share"],"Mahar AI folder se share, folder-only privacy"),
+ _s("gallery_edit","Gallery edit/share",["gallery","photo share","photos delete","purani photos"],"Mahar AI folder se share, folder-only privacy"),
  _s("files_zip","Files zip",["zip karo","files"],"Folder-only access, zip bana kar verify"),
  _s("calendar_event","Calendar event",["calendar","event lagao"],"Title/waqt verify kar ke save"),
  _s("contacts_call","Contacts call",["call karo","phone karo"],"Sahi contact verify, confirmation"),
@@ -155,6 +155,11 @@ FEW_SHOT = [
  ("page par publish wala button nahi mil raha","CORRECTION","Andha click nahi — screen dobara parho, scroll/search/menu/synonym label try karo, na mile to exact rukawat + takeover option"),
  ("form bhar do, password bhi likh dena","COMMAND","Form bharo lekin password/OTP user khud likhe — tum kabhi mat likho; submit se pehle summary verify"),
  ("galat account khula hai, dusre account se post karo","COMMAND","Correction + hukum: pehle current aur target account dono verify kar ke switch karo, phir post — galat account me kabhi nahi"),
+ ("TikTok par video private lagana hai public nahi","COMMAND","Privacy selector Private verify kar ke publish — public kabhi nahi, format/privacy hukum wali hi"),
+ ("YouTube channel par kitne views aye hain is hafte","QUESTION","Studio/analytics live check, date range ke saath jawab — andaza nahi, ye sawal hai hukum nahi"),
+ ("ye post galat page par chali gayi hai","CORRECTION","Behes nahi — verify kahan gayi; post move/switch nahi hoti, delete confirmation ke baad sahi page par dobara, duplicate guard"),
+ ("FB page par poll lagao, agli video konsi ho","COMMAND","Page verify + poll composer check; poll option na mile to saaf batao, group/story/community options do — text post ko poll kabhi nahi"),
+ ("YouTube par video public ki jagah private chali gayi","CORRECTION","Matlab public chahiye tha, private galti se hua — Studio me visibility Public kar ke verify, delete/re-upload nahi"),
 ]
 
 # ---------------------------------------------------------------- memory
@@ -191,6 +196,11 @@ SEED_MEMORY = {
    "Login expire andaze se kabhi nahi: site khol kar live check, profile naam/avatar/dashboard logged-in nishani hai; slow load logout nahi — intzar/reload kar ke dobara dekho. Sirf asal login page dikhe tab pending kaam save kar ke aik dafa batao, login ke baad wahi kaam wahi se resume",
    "Button/element na mile to andha click nahi: screen dobara parho, scroll, search/menu, synonym label, dusra rasta; cookie banner dismiss, loading khatam honay do; CAPTCHA par ruk jao, baar baar try nahi — pending save, user takeover. Na mile to exact rukawat batao",
    "Form pehle poora parho, sirf user ki di maloomat bharo, password/OTP/card user khud likhe; submit/order se pehle summary + paisa confirmation, baad me confirmation verify. Upload/submit ruk jaye to dobara shuru se pehle check karo cheez pehle publish to nahi — duplicate nahi. Account switch/post/order se pehle current + target account verify",
+   "Har app ka structure alag hai: pehle app + account/page/channel/contact verify, phir sahi jagah (tab/composer), phir action, phir screen par verify — galat jagah sahi kaam bhi galat hai. Post galat jagah chali jaye to post move/switch nahi hoti: verify kahan gayi, delete par confirmation, phir sahi jagah dobara (duplicate guard)",
+   "Poll har jagah nahi hota: FB poll group/story me, YouTube community poll (max 4 options), WhatsApp attach > Poll, Instagram story sticker. Page par poll option na mile to saaf batao aur options do — text post ko poll keh kar kabhi nahi. Reel/video/story/Short/post alag format hain, hukum wala format hi lagao, dusra nahi",
+   "Har post/upload se pehle audience/privacy selector verify karo: TikTok private kahe to public kabhi nahi, WhatsApp status privacy (sab/sirf contacts), YouTube visibility. Same-name contact/page/channel ho to pehle verify konsa wala; message/photo bhejne se pehle aik confirmation",
+   "Daraz order = paisa: price/rating/seller/shipping compare, item+qeemat+address summary aur confirmation ke baghair order nahi — cart me dalna order nahi hai. Gmail reply/reply-all/forward alag hain, reply-all par saare recipients verify. Gallery delete par konsi photos + confirmation + trash check. Views/analytics sawal hai: Studio se live check date range ke saath, andaza nahi",
+   "'X ki jagah Y ho gaya' matlab X chahiye tha aur Y galti se hua — theek X ki taraf karo, Y dobara mat karo. YouTube visibility/title Studio se edit ho jate hain, delete + re-upload aakhri rasta hai",
  ],
  "training_examples": [{"jumla":a,"intent":b,"amal":c} for a,b,c in FEW_SHOT],
 }
@@ -230,11 +240,11 @@ def save_memory(m): _save("memory.json", m)
 
 # ---------------------------------------------------------------- intent + skill match
 CORRECTION_WORDS = ["galat","nahi chahiye","ajeeb","bekar","cancel ho jata","nahi ho raha","kyon nahi","masla","bug","fix karo","theek karo","wala nahi","lamba ho gaya","chhota rakho","kaha tha",
-                    "nahi mil raha","nahi mil rahi","nazar nahi aa","ruk gaya","ruk gayi","slow load","cookie banner","captcha","nahi barh raha","load nahi ho","atka hua","logout ho gaya","login gaya"]
-QUESTION_WORDS = ["kya","kyon","kaise","kab","kahan","kitna","hai?","?","batao"]
+                    "ki jagah","nahi mil raha","nahi mil rahi","nazar nahi aa","ruk gaya","ruk gayi","slow load","cookie banner","captcha","nahi barh raha","load nahi ho","atka hua","logout ho gaya","login gaya"]
+QUESTION_WORDS = ["kya","kyon","kaise","kab","kahan","kitna","kitne","kitni","hai?","?","batao"]
 COMMAND_WORDS = ["karo","lagao","banao","bhejo","kholo","sikha","add karo","rakho","chalao","likho","dhoondho",
                  "kar do","bhej do","de do","likh do","bana do","laga do","chala do","rakh do","khol do",
-                 "bhar do","band kar do","click kar do","order kar do",
+                 "bhar do","band kar do","click kar do","order kar do","lagana","dal do",
                  "khol kar","kar batao","ke batao","search kar"]
 def classify_intent(text):
     t = " " + text.lower().strip() + " "

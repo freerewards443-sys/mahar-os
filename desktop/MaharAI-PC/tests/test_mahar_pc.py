@@ -33,7 +33,14 @@ class TestMaharPC(unittest.TestCase):
                  "galat account khula hai, dusre account se post karo":"COMMAND",
                  "captcha aa gaya hai, aage nahi barh raha":"CORRECTION",
                  "upload 90 feesad par ruk gaya hai":"CORRECTION",
-                 "browser band kar do, kaam ho gaya":"COMMAND"}
+                 "browser band kar do, kaam ho gaya":"COMMAND",
+                 "TikTok par video private lagana hai public nahi":"COMMAND",
+                 "YouTube channel par kitne views aye hain is hafte":"QUESTION",
+                 "ye post galat page par chali gayi hai":"CORRECTION",
+                 "FB page par poll lagao, agli video konsi ho":"COMMAND",
+                 "meri email kitni ayi hain aaj":"QUESTION",
+                 "YouTube par video public ki jagah private chali gayi":"CORRECTION",
+                 "Daraz par ye cheez cart me dal do, order abhi nahi":"COMMAND"}
         for text, want in cases.items():
             self.assertEqual(M.classify_intent(text), want, text)
     def test_skills_registry(self):
