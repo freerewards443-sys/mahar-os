@@ -592,7 +592,10 @@ object SpeechText {
         "November", "December")
 
     fun prepare(text: String): String {
-        var s = text
+        var s = Regex("(\\d{4})-(\\d{1,2})-(\\d{1,2})").replace(text) { m ->
+            val parts = m.value.split("-")
+            dateWords(parts[2].toInt(), parts[1].toInt(), parts[0].toInt())
+        }
         // Urdu/Arabic digits -> English digits (aage alfaaz banein ge)
         s = s.map { ch ->
             when (ch) {
@@ -612,10 +615,6 @@ object SpeechText {
             .replace(Regex("[\\)\\]\\}]"), ", ")
             .replace(Regex("[\"'“”‘’«»]"), "")
         // Tareekh pehle (warna slash/time rules bigaad dein ge)
-        s = Regex("(\\d{4})-(\\d{1,2})-(\\d{1,2})").replace(s) { m ->
-            val parts = m.value.split("-")
-            dateWords(parts[2].toInt(), parts[1].toInt(), parts[0].toInt())
-        }
         s = Regex("\\b(\\d{1,2})[/-](\\d{1,2})[/-](\\d{4})\\b").replace(s) { m ->
             dateWords(m.groupValues[1].toInt(), m.groupValues[2].toInt(),
                 m.groupValues[3].toInt())
