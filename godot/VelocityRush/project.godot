@@ -1,0 +1,43 @@
+; Engine configuration file.
+; Velocity Rush 3D - Godot 4.7 - Mahar Games
+
+config_version=5
+
+[application]
+
+config/name="Velocity Rush 3D"
+config/description="3D city racing: 7-car garage, 5 AI rivals, 3 laps, nitro + drift. Race the city circuit and take the podium!"
+run/main_scene="res://scenes/main.tscn"
+config/features=PackedStringArray("4.7", "Mobile")
+config/icon="res://icon.png"
+boot_splash/bg_color=Color(0.016, 0.031, 0.078, 1)
+boot_splash/image="res://assets/logo.png"
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/handheld/orientation=4
+
+[gui]
+
+theme/custom_font="res://assets/fonts/Teko-Bold.ttf"
+
+[physics]
+
+3d/default_gravity=22.0
+
+[rendering]
+
+renderer/rendering_method="mobile"
+renderer/rendering_method.mobile="mobile"
+textures/vram_compression/import_etc2_astc=true
+environment/defaults/default_clear_color=Color(0.04, 0.08, 0.16, 1)
+anti_aliasing/quality/msaa_3d=2
+
+[input_devices]
+
+pointing/emulate_mouse_from_touch=true
+pointing/emulate_touch_from_mouse=true
