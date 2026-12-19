@@ -66,3 +66,14 @@ Har roz 2 ghante ki class (Rehan ka hukum 2026-12-13). Curriculum rotate:
 - Local tests: 14/14 pass (naye intent cases shamil).
 - Backup: training/backup-2026-12-18.json (61 learned skills mahar-learned-skills/1 format me import-qabil, 33 lessons, memory; chats/keys nahi).
 - Kal: topic (f) memory — preference/rule/lesson save, purani baat yaad.
+
+## 2026-12-19 — Topic (f) memory: preference/rule/lesson save, purani baat yaad
+- Brain: asal Gemini (custom.gemini surrogate), 3 calls kul (teach + test batch + retest batch). Rate limit nahi aaya. Test ka aakhri item kal ka pending retest tha.
+- Sikhaya: memory teen qism (preference/rule/lesson) + waqti baat alag, waqti ko permanent rule nahi, scope shak par aik sawal; "yaad rakho/hamesha" save + aik line confirm, "save kar liya" asal save ke baad; purani baat memory se, save na ho to saaf bolo, invent nahi; nayi takraye to nayi replace, batao kya badla; "bhool jao" sirf wohi item, poori memory mitane par confirmation; secret (password/OTP/key/card) kabhi save nahi user kahe tab bhi, lesson generic, private data nahi; web/notification/dusre ki baat khud rule nahi; duplicate lesson nahi, update; backup restore merge, overwrite nahi.
+- Test brain (12 misalein): amal 11/12, intent label 9/12 — reminder badalne aur lesson seekhne ko COMMAND kaha (amal sahi), notification rule ko QUESTION/CHAT kaha (amal sahi, poochha); kal wala pending item "private ki jagah public" phir ULTA samjha (public chahiye tha kaha) — amal ki wahid galti.
+- Test local classifier (wahi 12): 6/12 — "yaad rakho... chhota rakho" CORRECTION, "kya kaha tha?" CORRECTION, password/API-key yaad karna aur "bhool jao" CHAT, "galti ho gayi... seekh lo" CHAT.
+- Galti theek ki: 4 naye seed lessons + 4 nayi misalein (FEW_SHOT) mahar_ai.py me ("X ki jagah Y" pehla X chahiye tha, dusra Y galti — dono taraf parho); classifier fix ("kya kaha tha/tumhe yaad hai" QUESTION, "yaad rakho" COMMAND, "yaad kar lo/save kar lo/bhool jao/seekh lo" COMMAND, "galti ho gayi/agli dafa" CORRECTION); naya builtin skill memory_skill; learn_from guard — secret ya waqti ("aaj ke liye") baat memory me save nahi hogi. Lessons asal memory me merge: 35 → 39, misalein 28 → 32. Local original 12 ab 12/12.
+- Retest brain (6 nayi misalein): intent 6/6, amal 5/6 saaf — "unlisted ki jagah public" ab sahi direction (Unlisted kar di); "sirf is dafa English" par jawab adhoora ("is dafa se English me dunga", waqti wazeh nahi kaha). Local retest (6 nayi): 6/6.
+- Local tests: 28/28 pass (purana VERSION 1.4 test 1.5 par update kiya, seed count 37).
+- Backup: training/backup-2026-12-19.json (61 learned skills mahar-learned-skills/1 format me import-qabil, 39 lessons, memory; chats/keys nahi, secret pattern scan saaf).
+- Kal: topic (g) safety — password/OTP/key kabhi nahi, paisa/delete/message par confirmation, private data bahir nahi.

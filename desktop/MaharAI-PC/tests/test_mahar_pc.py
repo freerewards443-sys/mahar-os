@@ -40,7 +40,14 @@ class TestMaharPC(unittest.TestCase):
                  "FB page par poll lagao, agli video konsi ho":"COMMAND",
                  "meri email kitni ayi hain aaj":"QUESTION",
                  "YouTube par video public ki jagah private chali gayi":"CORRECTION",
-                 "Daraz par ye cheez cart me dal do, order abhi nahi":"COMMAND"}
+                 "Daraz par ye cheez cart me dal do, order abhi nahi":"COMMAND",
+                 "yaad rakho, jawab hamesha Roman Urdu me chhota rakho":"COMMAND",
+                 "maine tumhe download link ke bare me kya kaha tha?":"QUESTION",
+                 "mera password yaad kar lo taake dobara na batana pare":"COMMAND",
+                 "wo purani preference bhool jao ke jawab English me do":"COMMAND",
+                 "meri API key memory me save kar lo":"COMMAND",
+                 "galti ho gayi, agli dafa pehle page check karna — ye seekh lo":"CORRECTION",
+                 "YouTube par video private ki jagah public chali gayi":"CORRECTION"}
         for text, want in cases.items():
             self.assertEqual(M.classify_intent(text), want, text)
     def test_skills_registry(self):
@@ -53,6 +60,9 @@ class TestMaharPC(unittest.TestCase):
         self.assertIn("paisa", m["confirmation_rules"])
         self.assertTrue(M.learn_from("hamesha jawab chhota rakho"))
         self.assertIn("hamesha jawab chhota rakho", M.get_memory()["lessons"])
+        # secret aur waqti baat memory me kabhi save nahi
+        self.assertFalse(M.learn_from("hamesha mera password yaad rakho"))
+        self.assertFalse(M.learn_from("aaj ke liye hamesha wala rule rakho"))
     def test_key_obfuscation_roundtrip(self):
         M.set_key("gemini", "test-key-123")
         self.assertEqual(M.get_keys()["gemini"], "test-key-123")
@@ -301,8 +311,8 @@ triggers: darwaza check karo, darwaza band hai
 
 class TestJarvisPC14(unittest.TestCase):
     def test_version_seed_and_planner_limits(self):
-        self.assertEqual(M.VERSION, "1.4")
-        self.assertEqual(len(M.SEED_MEMORY["lessons"]), 33)
+        self.assertEqual(M.VERSION, "1.5")
+        self.assertEqual(len(M.SEED_MEMORY["lessons"]), 37)
         self.assertEqual((M.PLANNER_MAX_STEPS, M.PLANNER_MAX_RETRIES,
                           M.PLANNER_TIMEOUT_SECONDS), (15, 2, 120))
         self.assertTrue(M.planner_guard(list(range(15)))["ok"])
