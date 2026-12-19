@@ -105,6 +105,8 @@ class MainActivity : Activity() {
     private lateinit var clickRing: View
     private lateinit var webFrame: FrameLayout
     private lateinit var callChip: TextView
+    private lateinit var liveChip: TextView
+    private var liveListener: ((LiveSessionStatus.Snapshot) -> Unit)? = null
     // v1.7: slim status line (steps jawab ko nahi dabate)
     private lateinit var statusLine: TextView
     private lateinit var accBanner: TextView
@@ -129,6 +131,8 @@ class MainActivity : Activity() {
         intent?.getStringExtra("voice_cmd")?.let { cmd ->
             main.postDelayed({ sendMessage(cmd) }, 700)
         }
+        if (intent?.getBooleanExtra("live_start", false) == true)
+            main.postDelayed({ startLiveSession() }, 700)
         handleAttach(intent)
         handleIncomingIntent(intent)
         if (intent?.getBooleanExtra("show_bubble", false) == true) {
@@ -143,6 +147,8 @@ class MainActivity : Activity() {
         super.onNewIntent(intent)
         setIntent(intent)
         intent?.getStringExtra("voice_cmd")?.let { sendMessage(it) }
+        if (intent?.getBooleanExtra("live_start", false) == true)
+            startLiveSession()
         if (intent?.getBooleanExtra("open_browser", false) == true)
             showBrowserPanel(true)
         handleAttach(intent)
@@ -174,6 +180,12 @@ class MainActivity : Activity() {
         if (::accBanner.isInitialized) updateAccBanner()
         updateSpeakerIcon()
         if (::callChip.isInitialized) updateCallChip()
+        updateLiveChip()
+        val ll: (LiveSessionStatus.Snapshot) -> Unit = {
+            runOnUiThread { if (!isFinishing) updateLiveChip() }
+        }
+        liveListener = ll
+        LiveSessionStatus.addListener(ll)
         updateDataChip(); updateQueueChip()
         main.postDelayed({ drainQueue() }, 800)
         // Wapsi par call report (boli + notification)
@@ -195,6 +207,8 @@ class MainActivity : Activity() {
         OverlayService.setOwnAppForeground(false)
         agentListener?.let { AgentState.removeListener(it) }
         agentListener = null
+        liveListener?.let { LiveSessionStatus.removeListener(it) }
+        liveListener = null
     }
 
     override fun onDestroy() {
@@ -403,6 +417,21 @@ class MainActivity : Activity() {
             true
         }
         chipRow.addView(callChip, clp)
+        // 🔴 Live Session chip: tap shuru/band, halat single-source se
+        liveChip = Ui.chip(this, p, "🔴 Live")
+        val llp = Ui.lp(LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT)
+        llp.leftMargin = Ui.dp(this, 8)
+        liveChip.setOnClickListener { toggleLiveSession() }
+        liveChip.setOnLongClickListener {
+            startActivity(Intent(this, SettingsActivity::class.java)
+                .putExtra("category", "live"))
+            true
+        }
+        chipRow.addView(liveChip, llp)
+        if (!FeatureToggles.isOn(this, "live_session"))
+            liveChip.visibility = View.GONE
+        updateLiveChip()
         val featuresChip = Ui.chip(this, p, "✨ Features")
         val fclp = Ui.lp(LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT)
@@ -835,6 +864,52 @@ class MainActivity : Activity() {
         callChip.background = if (on) Ui.rounded(p.accent, 20f, this)
             else Ui.rounded(p.surface, 20f, this, p.border, 1)
         callChip.setTextColor(if (on) p.onAccent else p.text)
+    }
+
+    // ---------- 🔴 Live Session ----------
+    private fun updateLiveChip() {
+        if (!::liveChip.isInitialized) return
+        val snap = LiveSessionStatus.snapshot()
+        val active = LiveSession.isActive(snap.state)
+        liveChip.text = when {
+            snap.state == LiveState.PAUSED_SENSITIVE -> "🔒 Live ruka"
+            active -> "🔴 LIVE " +
+                LiveSession.formatClock(snap.remainingMs) + " ⏹"
+            else -> "🔴 Live"
+        }
+        liveChip.background = if (active)
+            Ui.rounded(0xFFB91C1C.toInt(), 20f, this)
+        else Ui.rounded(p.surface, 20f, this, p.border, 1)
+        liveChip.setTextColor(if (active) 0xFFFFFFFF.toInt() else p.text)
+    }
+
+    /** Chip/tile/widget/voice — sab ka aik hi start/stop rasta. */
+    private fun toggleLiveSession() {
+        if (LiveSessionStatus.isActive()) {
+            LiveSessionService.stop(this)
+            Toast.makeText(this, "⏹ Live Session band kar raha hoon…",
+                Toast.LENGTH_SHORT).show()
+        } else startLiveSession()
+        main.postDelayed({ updateLiveChip() }, 600)
+    }
+
+    private fun startLiveSession(): Boolean {
+        if (!FeatureToggles.isOn(this, "live_session")) {
+            Toast.makeText(this,
+                "🔴 Live Session feature OFF hai — Settings > Features " +
+                    "se ON karo.", Toast.LENGTH_LONG).show()
+            return false
+        }
+        if (!Perms.micOn(this)) {
+            Perms.requestMic(this)
+            Toast.makeText(this,
+                "🎙️ Pehle microphone permission do, phir 🔴 Live dabao.",
+                Toast.LENGTH_LONG).show()
+            return false
+        }
+        LiveSessionService.start(this)
+        main.postDelayed({ updateLiveChip() }, 600)
+        return true
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -2166,6 +2241,46 @@ class MainActivity : Activity() {
                 return
             }
             val low22 = lastUserText.lowercase()
+            // 🔴 Live Session fastpath: voice/text hukum, AI key nahi chahiye
+            if (LiveSession.isStopCommand(lastUserText)) {
+                if (LiveSessionStatus.isActive()) {
+                    LiveSessionService.stop(this,
+                        LiveEndReason.USER_VOICE)
+                    finishAnswer(chat, "⏹ Live Session band kar diya.")
+                } else finishAnswer(chat,
+                    "Live Session chal hi nahi raha — band hai.")
+                return
+            }
+            if (LiveSession.isStartCommand(lastUserText)) {
+                if (LiveSessionStatus.isActive()) {
+                    val s = LiveSessionStatus.snapshot()
+                    finishAnswer(chat, "🔴 Live Session pehle se chal " +
+                        "raha hai — " +
+                        LiveSession.formatClock(s.remainingMs) +
+                        " bacha hai. Band karna ho to kaho: live band karo.")
+                } else {
+                    LiveSession.parseDuration(lastUserText)?.let {
+                        LiveSessionPrefs.setDurationMin(this, it)
+                    }
+                    var started = false
+                    val latch = java.util.concurrent.CountDownLatch(1)
+                    runOnUiThread {
+                        started = startLiveSession()
+                        latch.countDown()
+                    }
+                    try { latch.await(3,
+                        java.util.concurrent.TimeUnit.SECONDS) }
+                    catch (e: Exception) { }
+                    finishAnswer(chat, if (started)
+                        "🔴 Live Session shuru — " +
+                            "${LiveSessionPrefs.durationMin(this)} minute. " +
+                            "Bolo, sun raha hoon. Band: \"live band karo\" " +
+                            "ya laal pill tap karo."
+                    else "🔴 Live Session shuru nahi hua — upar wala " +
+                        "paigham dekho (mic permission / feature OFF).")
+                }
+                return
+            }
             if (low22.contains("seekhi skill") ||
                 low22.contains("seekhi hui skill") ||
                 low22 == "skills dikhao") {

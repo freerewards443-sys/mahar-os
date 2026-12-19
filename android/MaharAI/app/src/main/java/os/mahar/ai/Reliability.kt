@@ -467,6 +467,7 @@ object SettingsCatalog {
         Category("apps", "📱 Apps", "apps allowlist blocklist konsi app chala"),
         Category("network", "📶 Network / Data", "network data bachao offline queue internet wifi"),
         Category("voice", "🎙️ Voice", "voice awaaz mic wake word tts uzma asad piper speaker sunna"),
+        Category("live", "🔴 Live Session", "live session joyride screen mic sunna tile widget countdown"),
         Category("notifications", "🔔 Notifications", "notifications summary urgent khabar"),
         Category("call", "📞 Call", "call mode phone jawab report whatsapp call"),
         Category("browser", "🌐 Browser", "browser website research search page"),

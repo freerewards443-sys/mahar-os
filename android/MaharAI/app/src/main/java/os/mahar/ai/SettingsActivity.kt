@@ -120,6 +120,7 @@ class SettingsActivity : Activity() {
                 "apps" -> allowlistSection()
                 "network" -> seekhoDataSection()
                 "voice" -> voiceSection()
+                "live" -> liveSessionSection()
                 "notifications" -> featuresSection()
                 "call" -> callModeSection()
                 "browser" -> browserSection()
@@ -380,6 +381,102 @@ class SettingsActivity : Activity() {
             startActivity(Intent(this, CallReportsActivity::class.java))
         }
         card.addView(reports, Ui.lp())
+        root.addView(card)
+    }
+
+    // ---------- 🔴 Live Session (v2.7) ----------
+    private fun liveSessionSection() {
+        sectionTitle("🔴 Live Session")
+        val card = Ui.card(this, p)
+        val snap = LiveSessionStatus.snapshot()
+        val active = LiveSession.isActive(snap.state)
+        card.addView(Ui.text(this,
+            if (active)
+                LiveSession.pillText(snap.state, snap.remainingMs) +
+                    " — session chal raha hai, sun raha hoon."
+            else "Session band hai. Shuru karo to main lagatar sunoon " +
+                "ga: bolo, kaam ho jaye, phir bolo — jab tak waqt poora " +
+                "na ho ya tum band na karo.",
+            14f, p.text))
+        val last = LiveSessionPrefs.lastSummary(this)
+        if (!active && last.isNotBlank()) {
+            card.addView(Ui.space(this, 6))
+            card.addView(Ui.text(this, "Aakhri session: $last",
+                13f, p.muted))
+        }
+        card.addView(Ui.space(this, 12))
+        val toggle = Ui.primaryButton(this, p,
+            if (active) "⏹ Live Session band karo"
+            else "🔴 Live Session shuru karo")
+        toggle.setOnClickListener {
+            if (LiveSessionStatus.isActive()) {
+                LiveSessionService.stop(this)
+            } else if (!Perms.micOn(this)) {
+                Perms.requestMic(this)
+                Toast.makeText(this,
+                    "🎙️ Pehle microphone permission do, phir dobara dabao.",
+                    Toast.LENGTH_LONG).show()
+            } else {
+                LiveSessionService.start(this)
+            }
+            root.postDelayed({ build() }, 700)
+        }
+        card.addView(toggle, Ui.lp())
+        card.addView(Ui.space(this, 14))
+        card.addView(Ui.text(this, "Session kitni der chale?",
+            15f, p.text, bold = true))
+        card.addView(Ui.space(this, 8))
+        val durRow = Ui.row(this)
+        val chosen = LiveSessionPrefs.durationMin(this)
+        for (min in LiveSession.DURATIONS_MIN) {
+            val chip = Ui.chip(this, p, "$min min")
+            if (min == chosen) {
+                chip.background = Ui.rounded(p.accent, 20f, this)
+                chip.setTextColor(p.onAccent)
+            }
+            chip.setOnClickListener {
+                LiveSessionPrefs.setDurationMin(this, min)
+                build()
+            }
+            val lp = Ui.lp(LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT)
+            lp.rightMargin = Ui.dp(this, 8)
+            durRow.addView(chip, lp)
+        }
+        card.addView(durRow)
+        card.addView(Ui.space(this, 8))
+        card.addView(switchRow("⏱️ Waqt par khud band (auto-stop)",
+            "ON ho to chuni hui der ke baad session khud band ho jata " +
+                "hai aur wajah bata deta hai.",
+            LiveSessionPrefs.autoStop(this)) { on ->
+            LiveSessionPrefs.setAutoStop(this, on)
+        })
+        card.addView(Ui.space(this, 8))
+        card.addView(switchRow("🔒 Sensitive screen par ruk jao",
+            "Password/PIN/OTP/banking screen aye to sunna band, " +
+                "screen badle to khud dobara shuru. Default ON — " +
+                "band karna tumhari marzi, mashwara ON rakhna hai.",
+            LiveSessionPrefs.sensitivePause(this)) { on ->
+            LiveSessionPrefs.setSensitivePause(this, on)
+        })
+        card.addView(Ui.space(this, 14))
+        card.addView(Ui.text(this, LiveSession.PRIVACY, 13f, p.muted))
+        card.addView(Ui.space(this, 10))
+        card.addView(Ui.text(this,
+            "ℹ️ " + LiveSession.HONEST_LABEL + " " + LiveSession.CREDIT,
+            13f, p.muted))
+        card.addView(Ui.space(this, 10))
+        card.addView(Ui.text(this,
+            "⚡ Jaldi shuru karne ke tareeqay:\n" +
+            "• Quick Settings tile: upar se panel kholo, ✏️ edit dabao, " +
+            "\"Live Session\" tile add karo — phir aik tap shuru, " +
+            "chal raha ho to tile par bacha waqt dikhega, tap = band.\n" +
+            "• Home widget: home screen long-press > Widgets > Mahar AI " +
+            "widget lagao — us me 🔴 Live button hai.\n" +
+            "• Bol kar bhi: \"live session shuru karo\" / \"live band karo\".\n" +
+            "• Band karna hamesha aik tap: screen par laal pill, " +
+            "notification, tile ya widget.",
+            13f, p.muted))
         root.addView(card)
     }
 
@@ -1242,6 +1339,7 @@ class SettingsActivity : Activity() {
             "FB login gatekeeper, SEO studio, duplicate guard), " +
             "Jarvis ideas: AnaaySampat/jarvis (MIT), " +
             "patil-shubham-dev/Jarvis-Ai (MIT) — sirf ideas, code copy nahi. " +
+            LiveSession.CREDIT + " " + LiveSession.HONEST_LABEL + " " +
             "Muse ki asal awaaz app me nahi hai.",
             12f, p.muted))
         root.addView(card)

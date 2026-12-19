@@ -278,6 +278,32 @@
             </intent-filter>
         </service>
 
+
+        <!-- Live Session (v2.7): foreground session, mic + screen live -->
+        <service
+            android:name=".LiveSessionService"
+            android:exported="false"
+            android:foregroundServiceType="microphone|specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Live Session: user-started voice session over other apps with visible pill and tap-to-stop" />
+        </service>
+
+        <!-- Quick Settings tile: Live Session start/stop -->
+        <service
+            android:name=".LiveSessionTileService"
+            android:exported="true"
+            android:label="Live Session"
+            android:icon="@mipmap/ic_launcher"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="true" />
+        </service>
+
         <!-- Features hub: briefing/reminders/OCR/voice note/kharcha/backup -->
         <activity
             android:name=".FeaturesActivity"
@@ -328,6 +354,7 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="os.mahar.ai.WIDGET_CALL_TOGGLE" />
+                <action android:name="os.mahar.ai.WIDGET_LIVE_STOP" />
             </intent-filter>
             <meta-data android:name="android.appwidget.provider"
                 android:resource="@xml/widget_mahar_info" />

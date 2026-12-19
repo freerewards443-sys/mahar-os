@@ -30,6 +30,14 @@
         android:textSize="14sp"
         android:textColor="#FFFFFF" />
     <TextView
+        android:id="@+id/widget_live"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:text="🔴 Live shuru"
+        android:textSize="14sp"
+        android:textColor="#FFFFFF" />
+    <TextView
         android:id="@+id/widget_reminders"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

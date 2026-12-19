@@ -88,7 +88,12 @@ object FeatureToggles {
             "Voice note sunna + banana", "Kaam", "kam", true),
         Feature("widget", "🧩 Home widget",
             "Home screen par mic + Call Mode widget", "Rozmarra",
-            "kam", true)
+            "kam", true),
+        Feature("live_session", "🔴 Live Session",
+            "Live mic+screen session — bolo, kaam ho, dobara bolo; " +
+                "waqt par khud band, sensitive screen par ruk jata hai. " +
+                "Session khud hamesha tum shuru karte ho (default band)",
+            "Awaaz", "medium", true)
     )
 
     private fun sp(ctx: Context) =
@@ -122,6 +127,8 @@ object FeatureToggles {
                 else Briefing.cancel(ctx)
             "reminders" -> if (!on) Reminders.cancelAll(ctx)
                 else Reminders.rescheduleAll(ctx)
+            "live_session" -> if (!on)
+                LiveSessionService.stop(ctx, LiveEndReason.FEATURE_OFF)
         }
         try { MaharWidget.updateAll(ctx) } catch (e: Exception) { }
     }

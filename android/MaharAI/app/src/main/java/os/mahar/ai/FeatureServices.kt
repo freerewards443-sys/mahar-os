@@ -284,11 +284,19 @@ class MaharWidget : AppWidgetProvider() {
                 }
                 updateAll(context)
             }
+            ACTION_LIVE_STOP -> {
+                // Widget se aik tap band; refresh fail ho to bhi
+                // session band hona nahi rukta
+                try { LiveSessionService.stop(context) }
+                catch (e: Exception) { }
+                updateAll(context)
+            }
         }
     }
 
     companion object {
         const val ACTION_CALL_TOGGLE = "os.mahar.ai.WIDGET_CALL_TOGGLE"
+        const val ACTION_LIVE_STOP = "os.mahar.ai.WIDGET_LIVE_STOP"
 
         fun updateAll(ctx: Context) {
             try {
@@ -321,6 +329,33 @@ class MaharWidget : AppWidgetProvider() {
                 PendingIntent.FLAG_UPDATE_CURRENT or
                     PendingIntent.FLAG_IMMUTABLE)
             views.setOnClickPendingIntent(R.id.widget_call, toggle)
+            // 🔴 Live Session: live ho to countdown + tap band, warna
+            // tap = app khol kar session shuru (mic permission ke liye)
+            val live = LiveSessionStatus.snapshot()
+            if (LiveSession.isActive(live.state)) {
+                views.setTextViewText(R.id.widget_live,
+                    if (live.state == LiveState.PAUSED_SENSITIVE)
+                        "🔒 LIVE ruka hua — band karo"
+                    else "🔴 LIVE " +
+                        LiveSession.formatClock(live.remainingMs) +
+                        " — band karo")
+                val stopLive = PendingIntent.getBroadcast(ctx, 7303,
+                    Intent(ctx, MaharWidget::class.java)
+                        .setAction(ACTION_LIVE_STOP),
+                    PendingIntent.FLAG_UPDATE_CURRENT or
+                        PendingIntent.FLAG_IMMUTABLE)
+                views.setOnClickPendingIntent(R.id.widget_live, stopLive)
+            } else {
+                views.setTextViewText(R.id.widget_live, "🔴 Live shuru")
+                val startLive = PendingIntent.getActivity(ctx, 7304,
+                    Intent(ctx, MainActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        .putExtra("live_start", true),
+                    PendingIntent.FLAG_UPDATE_CURRENT or
+                        PendingIntent.FLAG_IMMUTABLE)
+                views.setOnClickPendingIntent(R.id.widget_live, startLive)
+            }
             manager.updateAppWidget(id, views)
         }
     }
