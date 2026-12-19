@@ -98,9 +98,9 @@ jobs:
       - name: Upload APK to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: velocity-rush-android-1
-          name: "Velocity Rush 3D Android 1.0 (Godot)"
+          tag_name: velocity-rush-android-2
+          name: "Velocity Rush 3D Android 1.1 (Godot)"
           body: |
-            versionCode: 1
-            Velocity Rush 3D v1.0 (Godot) — new Mahar Games city racing game: single city-track model, 7 cars in the garage, 5 AI racers, 3 laps, nitro + drift, touch controls. First release.
+            versionCode: 2
+            Velocity Rush 3D v1.1 (Godot) — detailed 3D cars with spinning/steering wheels and brake lights, real 3D garage showroom with rotating platform, stat bars and paint colours, live 3D menu, graphics pass. Single city-track model, 7 cars, 5 AI racers, 3 laps, nitro + drift, touch controls.
           files: VelocityRush.apk

@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://btee214j8ah41"
-path="res://.godot/imported/police.glb-13485c86c63a39590a18ef7e04032851.scn"
+uid="uid://bsstx8jci5avt"
+path="res://.godot/imported/police.glb-d039b32404b543fbb5a923dc48cb5327.scn"
 
 [deps]
 
-source_file="res://assets/kenney/police.glb"
-dest_files=["res://.godot/imported/police.glb-13485c86c63a39590a18ef7e04032851.scn"]
+source_file="res://assets/cars/police.glb"
+dest_files=["res://.godot/imported/police.glb-d039b32404b543fbb5a923dc48cb5327.scn"]
 
 [params]
 

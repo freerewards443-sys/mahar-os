@@ -31,9 +31,11 @@ speed-trail echoes on dark navy. Regenerate with `tools/gen_logo.py`.
 GUI theme font is Teko Bold (`gui/theme/custom_font` in `project.godot`).
 
 ## Assets / Credits
-- **Cars:** Kenney **"Car Kit"** 3.1 — CC0 (https://kenney.nl/assets/car-kit).
-  Models + `Textures/colormap.png` in `assets/kenney/`,
-  license: `assets/kenney/Kenney-Car-Kit-License.txt`.
+- **Cars (v1.1):** detailed procedural 3D cars hum ne khud generate kiye
+  (`tools/gen_cars.py` -> `assets/cars/*.glb`): sculpted loft bodies,
+  metallic paint, glass cabin, spinning/steering wheels with rims/spokes,
+  emissive head/tail lights, spoilers, taxi sign, police lightbar.
+  (v1.0 used Kenney Car Kit CC0; replaced.)
 - **Font:** **Teko** (Regular + Bold) — SIL Open Font License 1.1,
   bundled in `assets/fonts/` with `OFL.txt`.
 - **City track, logo, icons, sounds:** hum ne khud generate kiye

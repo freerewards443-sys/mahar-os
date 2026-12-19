@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://ciifotoh8kntd"
-path="res://.godot/imported/suv-luxury.glb-a8abc2a5d6ac7b0e8560d4f6c9558a6b.scn"
+uid="uid://dbjknq6mmq8e5"
+path="res://.godot/imported/suv.glb-1c1c8a3e96472dfe8516bfeb09d960f1.scn"
 
 [deps]
 
-source_file="res://assets/kenney/suv-luxury.glb"
-dest_files=["res://.godot/imported/suv-luxury.glb-a8abc2a5d6ac7b0e8560d4f6c9558a6b.scn"]
+source_file="res://assets/cars/suv.glb"
+dest_files=["res://.godot/imported/suv.glb-1c1c8a3e96472dfe8516bfeb09d960f1.scn"]
 
 [params]
 

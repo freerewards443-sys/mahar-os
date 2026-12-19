@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://cbnhrgptu1uv6"
-path="res://.godot/imported/race.glb-eb571da4deccb303f83e69cc7e3092a2.scn"
+uid="uid://ctlf6oxfw4kpd"
+path="res://.godot/imported/hatch.glb-fa7f3abe94722651aa1b235147dd5849.scn"
 
 [deps]
 
-source_file="res://assets/kenney/race.glb"
-dest_files=["res://.godot/imported/race.glb-eb571da4deccb303f83e69cc7e3092a2.scn"]
+source_file="res://assets/cars/hatch.glb"
+dest_files=["res://.godot/imported/hatch.glb-fa7f3abe94722651aa1b235147dd5849.scn"]
 
 [params]
 
