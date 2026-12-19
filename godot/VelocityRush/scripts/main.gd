@@ -16,26 +16,38 @@ const ACCENT := Color(1.0, 0.839, 0.0) # #ffd600
 const NAVY := Color(0.03, 0.05, 0.12)
 
 const CARS := [
-	{"id": "hatch", "name": "Hatch Sport", "file": "hatch.glb", "paint": "e03131", "price": 0,
-		"top": 34.0, "accel": 15.0, "handling": 1.05, "nitro": 1.0, "scale": 1.12},
-	{"id": "sedan", "name": "City Sedan", "file": "sedan.glb", "paint": "1971c2", "price": 1500,
-		"top": 36.0, "accel": 15.5, "handling": 1.0, "nitro": 1.0, "scale": 1.12},
-	{"id": "taxi", "name": "Taxi Turbo", "file": "taxi.glb", "paint": "ffd43b", "price": 3000,
-		"top": 37.5, "accel": 16.5, "handling": 1.02, "nitro": 1.05, "scale": 1.12},
-	{"id": "police", "name": "Police Interceptor", "file": "police.glb", "paint": "f4f6f8", "price": 6000,
-		"top": 40.0, "accel": 18.0, "handling": 1.05, "nitro": 1.1, "scale": 1.12},
-	{"id": "suv", "name": "Luxury SUV", "file": "suv.glb", "paint": "21262b", "price": 9000,
-		"top": 41.0, "accel": 18.5, "handling": 0.92, "nitro": 1.1, "scale": 1.12},
-	{"id": "gt", "name": "Sedan GT", "file": "gt.glb", "paint": "7048e8", "price": 14000,
-		"top": 44.0, "accel": 20.0, "handling": 1.08, "nitro": 1.2, "scale": 1.12},
-	{"id": "racer", "name": "Velocity Racer", "file": "racer.glb", "paint": "f76707", "price": 22000,
-		"top": 48.0, "accel": 22.0, "handling": 1.12, "nitro": 1.35, "scale": 1.12},
+	{"id": "hatch", "name": "Street Hatch", "file": "orig/car_hatch.glb", "class": "D", "price": 0,
+		"top": 30.0, "accel": 15.4, "handling": 1.008, "nitro": 1.020, "scale": 1.0, "orig": true, "ostats": [40, 170, 55, 40]},
+	{"id": "sedan", "name": "City Sedan", "file": "orig/car_sedan.glb", "class": "D", "price": 3000,
+		"top": 31.1, "accel": 15.7, "handling": 1.013, "nitro": 1.029, "scale": 1.0, "orig": true, "ostats": [45, 182, 58, 43]},
+	{"id": "muscle", "name": "Desert Muscle", "file": "orig/car_muscle.glb", "class": "C", "price": 8000,
+		"top": 33.0, "accel": 16.5, "handling": 1.029, "nitro": 1.065, "scale": 1.0, "orig": true, "ostats": [58, 203, 68, 55]},
+	{"id": "rally", "name": "Rally Coupe", "file": "orig/car_rally.glb", "class": "C", "price": 15000,
+		"top": 34.0, "accel": 16.8, "handling": 1.030, "nitro": 1.080, "scale": 1.0, "orig": true, "ostats": [64, 215, 69, 60]},
+	{"id": "gt", "name": "Gt Coupe", "file": "orig/car_gt.glb", "class": "B", "price": 25000,
+		"top": 36.1, "accel": 17.9, "handling": 1.050, "nitro": 1.131, "scale": 1.0, "orig": true, "ostats": [82, 238, 81, 77]},
+	{"id": "supercar", "name": "Green Strike Gt", "file": "orig/car_supercar.glb", "class": "A", "price": 40000,
+		"top": 38.5, "accel": 19.3, "handling": 1.072, "nitro": 1.194, "scale": 1.0, "orig": true, "ostats": [105, 264, 95, 98]},
+	{"id": "exotic", "name": "Exotic Spider", "file": "orig/car_exotic.glb", "class": "A", "price": 65000,
+		"top": 39.5, "accel": 19.7, "handling": 1.080, "nitro": 1.212, "scale": 1.0, "orig": true, "ostats": [112, 276, 100, 104]},
+	{"id": "hyper", "name": "Hyperion X", "file": "orig/car_hyper.glb", "class": "S", "price": 100000,
+		"top": 42.2, "accel": 21.6, "handling": 1.107, "nitro": 1.296, "scale": 1.0, "orig": true, "ostats": [143, 306, 117, 132]},
+	{"id": "concept", "name": "Onyx Gold", "file": "orig/car_concept.glb", "class": "S", "price": 150000,
+		"top": 42.8, "accel": 21.8, "handling": 1.110, "nitro": 1.305, "scale": 1.0, "orig": true, "ostats": [146, 312, 119, 135]},
+	{"id": "apex", "name": "Apex Ultimate", "file": "orig/car_apex.glb", "class": "S", "price": 250000,
+		"top": 43.3, "accel": 21.9, "handling": 1.114, "nitro": 1.314, "scale": 1.0, "orig": true, "ostats": [149, 318, 121, 138]},
+	{"id": "crimson", "name": "Crimson Venom", "file": "orig/car_crimson.glb", "class": "S", "price": 320000,
+		"top": 43.9, "accel": 22.1, "handling": 1.117, "nitro": 1.323, "scale": 1.0, "orig": true, "ostats": [152, 324, 123, 141]},
+	{"id": "pearl", "name": "Pearl Phantom", "file": "orig/car_pearl.glb", "class": "S", "price": 400000,
+		"top": 44.4, "accel": 22.3, "handling": 1.120, "nitro": 1.332, "scale": 1.0, "orig": true, "ostats": [155, 330, 125, 144]},
+	{"id": "emerald", "name": "Emerald Viper", "file": "orig/car_emerald.glb", "class": "S", "price": 500000,
+		"top": 44.9, "accel": 22.5, "handling": 1.123, "nitro": 1.341, "scale": 1.0, "orig": true, "ostats": [158, 336, 127, 147]},
 ]
 const AI_NAMES := ["Ali", "Sara", "Bilal", "Hira", "Usman"]
-const PAINT_SWATCHES := ["e03131", "1971c2", "ffd43b", "2f9e44", "f76707",
-	"7048e8", "e64980", "0ca678", "f4f6f8", "21262b"]
+const PAINT_SWATCHES := ["ffffff", "d9141f", "f97314", "ffd91a", "59e633",
+	"0d9959", "1abff2", "1a4df2", "8c33f2", "ff408c", "ffb340", "d9dee6", "40454d", "0f0f14"]
 const SHOWROOM_POS := Vector3(0, 0, 340)
-const PRIZES := [3000, 2200, 1600, 1100, 800, 500]
+const PRIZES := [8000, 5500, 4000, 2800, 1800, 1000]
 
 var rng := RandomNumberGenerator.new()
 var waypoints: Array = [] # Vector3 list, race order, closed loop
@@ -48,7 +60,7 @@ var lap_length := 1000.0
 
 var state := "menu" # menu, garage, countdown, racing, finished, paused-from stored
 var paused_game := false
-var wallet := 2000
+var wallet := 3000
 var owned := {"hatch": true}
 var selected_car := "hatch"
 var garage_index := 0
@@ -138,7 +150,7 @@ func _ready() -> void:
 		await get_tree().create_timer(0.5).timeout
 		_run_selftest()
 		return
-	for mode in ["menu", "garage", "garage2", "grid", "race", "finish"]:
+	for mode in ["menu", "garage", "garage2", "grid", "race", "finish", "contact"]:
 		if "--screenshot-" + mode in args:
 			await _screenshot(mode)
 			return
@@ -162,7 +174,7 @@ func _setup_input() -> void:
 func _load_save() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load("user://velocity_rush_save.cfg") == OK:
-		wallet = int(cfg.get_value("game", "wallet", 2000))
+		wallet = int(cfg.get_value("game", "wallet", 3000))
 		selected_car = str(cfg.get_value("game", "car", "hatch"))
 		best_lap = float(cfg.get_value("game", "best_lap", 0.0))
 		for c in CARS:
@@ -545,7 +557,7 @@ func _car_def(id: String) -> Dictionary:
 	return CARS[0]
 
 func _paint_for(def: Dictionary) -> Color:
-	var hex := str(car_colors.get(def.id, def.get("paint", "e03131")))
+	var hex := str(car_colors.get(def.id, def.get("paint", "ffffff")))
 	return Color.html("#" + hex)
 
 ## Detailed procedural car (tools/gen_cars.py): named Body + 4 wheel
@@ -561,6 +573,8 @@ func _build_car_node(def: Dictionary, paint_override := "") -> Node3D:
 		inst.scale = Vector3.ONE * float(def.scale)
 		root.add_child(inst)
 		_apply_paint(inst, paint)
+		if def.get("orig", false):
+			_add_orig_wheels_lights(root, def)
 	else:
 		push_warning("car model missing: " + path)
 	# soft contact shadow blob under the car
@@ -587,7 +601,11 @@ func _apply_paint(node: Node, paint: Color) -> void:
 		if mi.mesh:
 			for i in mi.mesh.get_surface_count():
 				var m := mi.get_active_material(i)
-				if m is StandardMaterial3D and m.resource_name == "Paint":
+				if m is StandardMaterial3D and mi.name == "Body":
+					var dup0: StandardMaterial3D = m.duplicate()
+					dup0.albedo_color = paint
+					mi.set_surface_override_material(i, dup0)
+				elif m is StandardMaterial3D and m.resource_name == "Paint":
 					var dup: StandardMaterial3D = m.duplicate()
 					dup.albedo_color = paint
 					dup.metallic = 0.85
@@ -602,6 +620,84 @@ func _apply_paint(node: Node, paint: Color) -> void:
 	for c in node.get_children():
 		_apply_paint(c, paint)
 
+## Original Velocity Rush cars: single merged mesh, so add spinning wheel
+## nodes at detected hubs (orig_cars.json) + emissive light units, like
+## the original game's wheel_rig/car_body did.
+var _orig_meta := {}
+func _add_orig_wheels_lights(root: Node3D, def: Dictionary) -> void:
+	if _orig_meta.is_empty():
+		var p := "res://assets/cars/orig/orig_cars.json"
+		if FileAccess.file_exists(p):
+			for e in JSON.parse_string(FileAccess.get_file_as_string(p)):
+				_orig_meta[e.id] = e
+	var meta: Dictionary = _orig_meta.get(def.id, {})
+	var hubs: Dictionary = meta.get("hubs", {}) if meta.get("hubs") else {}
+	var r := float(hubs.get("r", 0.37))
+	var width := float(hubs.get("width", 0.3))
+	var hub_map: Dictionary = hubs.get("hubs", {})
+	var names := {"-1,1": "WheelFL", "1,1": "WheelFR",
+		"-1,-1": "WheelRL", "1,-1": "WheelRR"} # front = +Z
+	var tyre_mat := _mat(Color(0.05, 0.05, 0.055))
+	tyre_mat.roughness = 0.94
+	var rim_mat := _mat(Color(0.62, 0.64, 0.68))
+	rim_mat.metallic = 0.8
+	rim_mat.roughness = 0.32
+	for key in names:
+		var pos := Vector3(0.92 if key.begins_with("1") else -0.92, r,
+			-1.45 if key.ends_with("-1") else 1.45)
+		if hub_map.has(key):
+			var h: Array = hub_map[key]
+			pos = Vector3(float(h[0]), float(h[1]), float(h[2]))
+		var wheel := Node3D.new()
+		wheel.name = names[key]
+		wheel.position = pos
+		root.add_child(wheel)
+		var tyre := MeshInstance3D.new()
+		var tm := CylinderMesh.new()
+		tm.top_radius = r
+		tm.bottom_radius = r
+		tm.height = width
+		tm.radial_segments = 24
+		tyre.mesh = tm
+		tyre.rotation.z = PI / 2.0
+		tyre.material_override = tyre_mat
+		wheel.add_child(tyre)
+		var rim := MeshInstance3D.new()
+		var rm := CylinderMesh.new()
+		rm.top_radius = r * 0.58
+		rm.bottom_radius = r * 0.58
+		rm.height = width + 0.02
+		rm.radial_segments = 12
+		rim.mesh = rm
+		rim.rotation.z = PI / 2.0
+		rim.material_override = rim_mat
+		wheel.add_child(rim)
+	# emissive head/tail light units (original car_body style)
+	var size: Array = meta.get("size", [2.4, 1.5, 5.0])
+	var half_len := float(size[2]) * 0.5
+	var head_mat := _mat(Color(0.92, 0.95, 1.0))
+	head_mat.emission_enabled = true
+	head_mat.emission = Color(1.0, 0.93, 0.78)
+	head_mat.emission_energy_multiplier = 3.0
+	var tail_mat := _mat(Color(0.45, 0.03, 0.02))
+	tail_mat.emission_enabled = true
+	tail_mat.emission = Color(1.0, 0.07, 0.04)
+	tail_mat.emission_energy_multiplier = 2.6
+	root.set_meta("tail_mat", tail_mat)
+	for sx in [-1.0, 1.0]:
+		for front in [true, false]:
+			var lamp := MeshInstance3D.new()
+			lamp.name = ("HeadLight" if front else "TailLight") + \
+				("L" if sx < 0 else "R")
+			var bm2 := BoxMesh.new()
+			bm2.size = Vector3(0.34, 0.10, 0.05)
+			lamp.mesh = bm2
+			lamp.material_override = head_mat if front else tail_mat
+			lamp.position = Vector3(sx * float(size[0]) * 0.26,
+				float(size[1]) * 0.48,
+				half_len - 0.04 if front else -half_len + 0.04)
+			root.add_child(lamp)
+
 func _car_wheels(root: Node) -> Dictionary:
 	var out := {}
 	for wname in ["WheelFL", "WheelFR", "WheelRL", "WheelRR"]:
@@ -611,6 +707,8 @@ func _car_wheels(root: Node) -> Dictionary:
 	return out
 
 func _car_taillight_mat(root: Node) -> StandardMaterial3D:
+	if root.has_meta("tail_mat"):
+		return root.get_meta("tail_mat")
 	var body := root.find_child("Body", true, false) as MeshInstance3D
 	if body and body.mesh:
 		for i in body.mesh.get_surface_count():
@@ -640,8 +738,8 @@ func _make_racer(name: String, def: Dictionary, is_player: bool,
 func _build_racers() -> void:
 	racers.clear()
 	racers.append(_make_racer("You", _car_def(selected_car), true, 1.0))
-	var ai_defs := [CARS[3], CARS[5], CARS[1], CARS[4], CARS[2]]
-	var ai_paints := ["f4f6f8", "e64980", "2f9e44", "21262b", "ffd43b"]
+	var ai_defs := [CARS[3], CARS[5], CARS[1], CARS[4], CARS[2]] # original models
+	var ai_paints := ["", "", "", "", ""] # stock original paint
 	for i in 5:
 		racers.append(_make_racer(AI_NAMES[i], ai_defs[i], false,
 			[0.94, 0.96, 0.88, 0.91, 0.86][i], ai_paints[i]))
@@ -1493,7 +1591,7 @@ func _garage_move(d: int) -> void:
 func _garage_refresh() -> void:
 	var def: Dictionary = CARS[garage_index]
 	var is_owned: bool = owned.has(def.id)
-	garage_title.text = str(def.name).to_upper()
+	garage_title.text = str(def.name).to_upper() + "  [" + str(def.get("class", "")) + "]"
 	garage_info.text = ("SELECTED" if selected_car == def.id
 		else "OWNED - tap SELECT") if is_owned \
 		else "Price: Rs %d    Wallet: Rs %d" % [int(def.price), wallet]
@@ -1937,6 +2035,25 @@ func _screenshot(mode: String) -> void:
 			_update_hud()
 			set_process(false)
 			await get_tree().create_timer(1.0).timeout
+		"contact":
+			_show_menu()
+			menu_panel.visible = false
+			for r in racers:
+				r.node.visible = false
+			var base: Vector3 = waypoints[0]
+			for i in CARS.size():
+				var cn := _build_car_node(CARS[i])
+				cn.position = base + Vector3(float(i % 5) * 7.0 - 14.0, 0,
+					float(i / 5) * 9.0 - 9.0)
+				cn.rotation.y = 0.5
+				add_child(cn)
+				var nl := _make_label(str(CARS[i].name), Vector3(0, 2.6, 0), 48, Color.WHITE)
+				nl.pixel_size = 0.006
+				nl.reparent(cn)
+			camera.global_position = base + Vector3(0, 26, 30)
+			camera.look_at(base + Vector3(0, 0, -2))
+			set_process(false)
+			await get_tree().create_timer(1.4).timeout
 		"finish":
 			_start_race()
 			_begin_race()
@@ -1968,16 +2085,16 @@ func _run_selftest() -> void:
 	check.call("8 checkpoints", checkpoints.size() == 8)
 	check.call("6 grid slots", grid_slots.size() == 6)
 	check.call("collisions present", collisions.size() >= 60)
-	check.call("7 cars in garage", CARS.size() == 7)
+	check.call("13 original cars in garage", CARS.size() == 13)
 	check.call("logo exists", ResourceLoader.exists(LOGO_PATH))
 	# garage buy/select/save
 	wallet = 20000
 	owned = {"hatch": true}
-	garage_index = 3
+	garage_index = 3 # RALLY COUPE 15000
 	_show_garage()
 	_garage_buy_select()
-	check.call("buy police car", owned.has("police") and selected_car == "police")
-	check.call("wallet deducted", wallet == 20000 - 6000)
+	check.call("buy rally car", owned.has("rally") and selected_car == "rally")
+	check.call("wallet deducted", wallet == 20000 - 15000)
 	var cfg := ConfigFile.new()
 	check.call("save written", cfg.load("user://velocity_rush_save.cfg") == OK)
 	# race flow
@@ -2095,10 +2212,16 @@ func _run_selftest() -> void:
 	_garage_repaint("2f9e44")
 	var cfg2 := ConfigFile.new()
 	check.call("repaint saved", cfg2.load("user://velocity_rush_save.cfg") == OK
-		and str(cfg2.get_value("colors", "gt", "")) == "2f9e44")
+		and str(cfg2.get_value("colors", "supercar", "")) == "2f9e44")
 	_garage_move(1)
 	check.call("garage switch car", garage_index == 6
-		and garage_title.text.contains("RACER"))
+		and garage_title.text.contains("EXOTIC"))
+	var all_orig := true
+	for c in CARS:
+		if not ResourceLoader.exists("res://assets/cars/" + str(c.file)):
+			all_orig = false
+	check.call("all 13 original car models exist", all_orig)
+	check.call("original car wheels fitted", _car_wheels(garage_car_node).size() == 4)
 	_show_menu()
 	var cam_before := camera.global_position
 	for k in 30:
