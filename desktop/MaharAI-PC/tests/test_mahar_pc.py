@@ -311,8 +311,8 @@ triggers: darwaza check karo, darwaza band hai
 
 class TestJarvisPC14(unittest.TestCase):
     def test_version_seed_and_planner_limits(self):
-        self.assertEqual(M.VERSION, "1.6")
-        self.assertEqual(len(M.SEED_MEMORY["lessons"]), 39)
+        self.assertEqual(M.VERSION, "1.7")
+        self.assertEqual(len(M.SEED_MEMORY["lessons"]), 40)
         self.assertEqual((M.PLANNER_MAX_STEPS, M.PLANNER_MAX_RETRIES,
                           M.PLANNER_TIMEOUT_SECONDS), (15, 2, 120))
         self.assertTrue(M.planner_guard(list(range(15)))["ok"])
@@ -559,15 +559,16 @@ class TestJarvisPC14(unittest.TestCase):
 
 
 class TestMaharPC16Fixes(unittest.TestCase):
-    """Rehan 10-item list 2026-12-19 ke PC par lagne wale hisay + 39 lessons."""
+    """Rehan 10-item list 2026-12-19 ke PC par lagne wale hisay + lessons
+    (v1.7 me Live Session lesson ke saath 40)."""
 
     def test_39_lessons_topic_f_memory(self):
         lessons = M.SEED_MEMORY["lessons"]
-        self.assertEqual(len(lessons), 39)
+        self.assertEqual(len(lessons), 40)
         self.assertIn("design premium rakho yaar ajeeb lag raha hai", lessons)
         self.assertIn("hamesha jawab chhota rakho", lessons)
         # topic f (memory) aakhri lessons: teen qismein, nayi jeet-ti, secret nahi, X/Y
-        tail = " ".join(lessons[-4:])
+        tail = " ".join(lessons[-5:])
         for needle in ["teen qismein", "nayi jeet-ti hai", "Secret memory me kabhi",
                        "PEHLA (X)"]:
             self.assertIn(needle, tail)
@@ -730,26 +731,303 @@ class TestMaharPC16Fixes(unittest.TestCase):
 
     def test_10_categorized_settings_search_ui(self):
         ids = [s["id"] for s in M.SETTINGS_SECTIONS]
-        self.assertEqual(ids, ["aam", "awaaz", "dimaag", "memory", "safety", "about"])
+        self.assertEqual(ids, ["aam", "awaaz", "dimaag", "memory", "safety",
+                               "live-session", "about"])
         self.assertEqual([s["id"] for s in M.search_settings("awaaz")], ["awaaz"])
         self.assertEqual([s["id"] for s in M.search_settings("api key")], ["dimaag"])
         self.assertEqual([s["id"] for s in M.search_settings("duplicate")], ["safety"])
-        self.assertEqual(len(M.search_settings("")), 6)
+        self.assertEqual(len(M.search_settings("")), 7)
         self.assertEqual(M.search_settings("xyzqq"), [])
         for needle in ["id=setsearch", "filterSettings", "class=setsec",
                        "Aam — personality", "Awaaz — voice", "Dimaag — API key",
                        "Memory — pasand", "Safety — confirmation",
-                       "About — version", "v1.6", "wake word"]:
+                       "About — version", "v1.7", "wake word"]:
             self.assertIn(needle, M.UI, needle)
 
-    def test_version_16_everywhere(self):
-        self.assertEqual(M.VERSION, "1.6")
-        self.assertIn("Mahar AI PC 1.6", M.claude_report()["body"])
-        self.assertIn("v1.6", M.UI)
-        # update check khud ko update na bataye (v1.6 = pc-7 expected)
-        self.assertFalse(M.update_available("pc-6"))
+    def test_version_17_everywhere(self):
+        self.assertEqual(M.VERSION, "1.7")
+        self.assertIn("Mahar AI PC 1.7", M.claude_report()["body"])
+        self.assertIn("v1.7", M.UI)
+        # update check khud ko update na bataye (v1.7 = pc-8)
         self.assertFalse(M.update_available("pc-7"))
-        self.assertTrue(M.update_available("pc-8"))
+        self.assertFalse(M.update_available("pc-8"))
+        self.assertTrue(M.update_available("pc-9"))
+
+class TestLiveSessionPC17(unittest.TestCase):
+    """v1.7 Live Session (Joyride technique, MIT): timer/auto-stop/idle
+    pause/sensitive guard/generation guard/skill/lesson/settings."""
+
+    def setUp(self):
+        M.LIVE_SESSION = M.LiveSession()
+        M.set_live_session_settings({"duration_minutes": 10, "auto_stop": True,
+                                     "idle_pause_minutes": 3})
+
+    def tearDown(self):
+        M.LIVE_SESSION = M.LiveSession()
+        M.set_live_session_settings({"duration_minutes": 10, "auto_stop": True,
+                                     "idle_pause_minutes": 3})
+
+    def test_settings_defaults_validation_backup(self):
+        self.assertEqual(M.get_settings()["live_session"],
+                         {"duration_minutes": 10, "auto_stop": True,
+                          "idle_pause_minutes": 3})
+        M.set_live_session_settings({"duration_minutes": 20, "auto_stop": False,
+                                     "idle_pause_minutes": 5})
+        self.assertEqual(M.get_settings()["live_session"]["duration_minutes"], 20)
+        self.assertFalse(M.get_settings()["live_session"]["auto_stop"])
+        with self.assertRaises(ValueError):
+            M.set_live_session_settings({"duration_minutes": 7})
+        # backup format qaim, live_session settings andar, session state nahi
+        bak = M.export_backup()
+        self.assertEqual(bak["format"], "mahar-ai-backup/1")
+        self.assertEqual(bak["settings"]["live_session"]["duration_minutes"], 20)
+        self.assertNotIn("live_session_state", bak)
+        # settings section search
+        self.assertEqual([s["id"] for s in M.search_settings("live session")],
+                         ["live-session"])
+        self.assertEqual([s["id"] for s in M.search_settings("auto-stop")],
+                         ["live-session"])
+
+    def test_session_state_timer_stop_summary(self):
+        ls = M.LiveSession()
+        self.assertEqual(ls.status(now=1000)["label"], "⚪ Live session band hai")
+        self.assertFalse(ls.stop(now=1000)["ok"])          # band session band nahi hota
+        r = ls.start(now=1000, duration_minutes=10, idle_pause_minutes=0)
+        self.assertTrue(r["ok"])
+        self.assertIn("🔴 LIVE 10:00 baaki", r["message"])
+        gen = r["status"]["generation"]
+        # dobara shuru = timer reset nahi, wazeh jawab
+        again = ls.start(now=1060, duration_minutes=30)
+        self.assertFalse(again["ok"]); self.assertTrue(again["already"])
+        st = ls.status(now=1090)
+        self.assertEqual(st["remaining_mmss"], "08:30")
+        self.assertEqual(st["label"], "🔴 LIVE 08:30 baaki")
+        self.assertEqual(st["generation"], gen)
+        ls.note_command(now=1100); ls.note_command(now=1120)
+        self.assertIn("hukum #2", ls.footer(now=1120))
+        stop = ls.stop(now=1180)
+        self.assertTrue(stop["ok"])
+        self.assertEqual(stop["summary"]["commands"], 2)
+        self.assertEqual(stop["summary"]["duration_seconds"], 180)
+        self.assertIn("2 hukum", stop["message"])
+        self.assertIn("03:00 chala", stop["message"])
+        self.assertIn("tum ne band kiya", stop["message"])
+        self.assertEqual(ls.status(now=1180)["state"], "off")
+        self.assertGreater(ls.generation, gen)             # purana generation stale
+
+    def test_auto_stop_timer_and_off(self):
+        ls = M.LiveSession()
+        ls.start(now=0, duration_minutes=5, idle_pause_minutes=0)
+        ls.note_command(now=60)
+        self.assertIsNone(ls.tick(now=299))
+        event = ls.tick(now=300)                            # 5 minute khatam
+        self.assertEqual(event["type"], "ended")
+        self.assertIn("auto-stop", event["reason"])
+        self.assertIn("1 hukum", event["message"])
+        self.assertEqual(ls.state, "off")
+        # auto-stop band ho to timer par band nahi hota
+        ls2 = M.LiveSession()
+        ls2.start(now=0, duration_minutes=5, auto_stop=False, idle_pause_minutes=0)
+        self.assertIsNone(ls2.tick(now=3600))
+        st = ls2.status(now=3600)
+        self.assertEqual(st["state"], "live")
+        self.assertIsNone(st["remaining_seconds"])
+        self.assertIn("auto-stop band hai", st["label"])
+
+    def test_idle_pause_resume_timer_freeze(self):
+        ls = M.LiveSession()
+        ls.start(now=0, duration_minutes=10, idle_pause_minutes=3)
+        self.assertIsNone(ls.tick(now=179))
+        event = ls.tick(now=180)                            # 3 minute khamoshi
+        self.assertEqual(event["type"], "paused")
+        self.assertIn("idle", event["reason"])
+        self.assertIn("screen-lock", event["reason"])
+        st = ls.status(now=400)
+        self.assertEqual(st["state"], "paused")
+        self.assertEqual(st["remaining_mmss"], "07:00")     # pause me timer ruka
+        self.assertIn("⏸️ LIVE PAUSED", st["label"])
+        r = ls.resume(now=400)
+        self.assertTrue(r["ok"])
+        self.assertEqual(ls.status(now=400)["remaining_mmss"], "07:00")
+        ls.note_command(now=500)                            # idle ghari reset
+        self.assertIsNone(ls.tick(now=650))
+        # idle pause band (0) ho to pause nahi
+        ls2 = M.LiveSession()
+        ls2.start(now=0, duration_minutes=30, idle_pause_minutes=0)
+        self.assertIsNone(ls2.tick(now=1500))
+        self.assertEqual(ls2.state, "live")
+
+    def test_generation_guard_pure_logic(self):
+        # abhi ka generation chalega, purana reject wajah ke saath
+        self.assertTrue(M.generation_guard(3, 3, "live")["ok"])
+        stale = M.generation_guard(3, 1, "live")
+        self.assertFalse(stale["ok"]); self.assertTrue(stale["stale"])
+        self.assertIn("purane session (generation 1)", stale["reason"])
+        self.assertIn("reject", stale["reason"])
+        # band session ka hukum bhi stale
+        self.assertFalse(M.generation_guard(4, 4, "off")["ok"])
+        # generation na diya = chat ka abhi wala hukum; pause par rukta hai
+        self.assertTrue(M.generation_guard(3, None, "live")["ok"])
+        self.assertTrue(M.generation_guard(3, None, "off")["ok"])
+        paused = M.generation_guard(3, 3, "paused")
+        self.assertFalse(paused["ok"]); self.assertFalse(paused["stale"])
+        self.assertFalse(M.generation_guard(3, "abc", "live")["ok"])
+
+    def test_sensitive_check_scrub(self):
+        for text, kind in [("mera password hunter2 hai", "password"),
+                           ("pin 1234 likh do", "PIN"),
+                           ("otp aya hai 456789", "OTP"),
+                           ("api key ye hai", "API key/secret")]:
+            r = M.sensitive_check(text)
+            self.assertTrue(r["sensitive"], text)
+            self.assertEqual(r["kind"], kind, text)
+        self.assertNotIn("hunter2", M.sensitive_check("password: hunter2secret")["scrubbed"])
+        self.assertFalse(M.sensitive_check("waqt kya hai")["sensitive"])
+        self.assertFalse(M.sensitive_check("youtube par video upload karo")["sensitive"])
+
+    def test_chat_start_footer_count_stop(self):
+        r = M.handle_chat("live session shuru karo", mock=True)
+        self.assertEqual(r["skill"], "live-session")
+        self.assertIn("🔴 LIVE 10:00 baaki", r["reply"])
+        self.assertIn("Skydive nahi", r["reply"])           # imandari wala sach
+        gen = r["live_session"]["generation"]
+        r2 = M.handle_chat("waqt kya hai", mock=True, generation=gen)
+        self.assertIn("🔴 LIVE", r2["reply"])               # har jawab par status
+        self.assertIn("hukum #1", r2["reply"])
+        r3 = M.handle_chat("session status batao", mock=True)
+        self.assertIn("🔴 LIVE", r3["reply"])
+        self.assertIn("1 hukum", r3["reply"])
+        r4 = M.handle_chat("live session band karo", mock=True)
+        self.assertIn("Summary: 1 hukum", r4["reply"])
+        self.assertEqual(M.LIVE_SESSION.state, "off")
+        # band ke baad aam jawab par footer nahi
+        r5 = M.handle_chat("waqt kya hai", mock=True)
+        self.assertNotIn("🔴 LIVE", r5["reply"])
+
+    def test_chat_duration_hukum_and_invalid(self):
+        r = M.handle_chat("20 minute ka live session shuru karo", mock=True)
+        self.assertIn("🔴 LIVE 20:00 baaki", r["reply"])
+        M.handle_chat("live session band karo", mock=True)
+        r2 = M.handle_chat("7 minute ka live session shuru karo", mock=True)
+        self.assertIn("sirf 5, 10, 20 ya 30", r2["reply"])
+        self.assertEqual(M.LIVE_SESSION.state, "off")       # galat duration = shuru nahi
+        r3 = M.handle_chat("start live session", mock=True)
+        self.assertEqual(M.LIVE_SESSION.state, "live")
+        M.handle_chat("stop live session", mock=True)
+        self.assertEqual(M.LIVE_SESSION.state, "off")
+
+    def test_chat_sensitive_pause_secret_not_saved(self):
+        M.handle_chat("live session shuru karo", mock=True)
+        r = M.handle_chat("mera password hunter2secret hai, yaad kar lo", mock=True)
+        self.assertTrue(r.get("sensitive_paused"))
+        self.assertIn("pause kar diya", r["reply"])
+        self.assertNotIn("hunter2secret", r["reply"])
+        self.assertEqual(M.LIVE_SESSION.state, "paused")
+        # secret chat history / memory / backup kahin nahi
+        self.assertNotIn("hunter2secret", str(M.get_chats()))
+        self.assertNotIn("hunter2secret", str(M.get_memory()))
+        self.assertNotIn("hunter2secret", str(M.export_backup()))
+        # paused me aam hukum nahi chalega, wajah ke saath
+        r2 = M.handle_chat("waqt kya hai", mock=True)
+        self.assertTrue(r2.get("session_paused"))
+        self.assertIn("resume karo", r2["reply"])
+        # resume phir hukum chalega
+        M.handle_chat("session resume karo", mock=True)
+        self.assertEqual(M.LIVE_SESSION.state, "live")
+        r3 = M.handle_chat("waqt kya hai", mock=True)
+        self.assertIn("hukum #1", r3["reply"])
+        stop = M.handle_chat("live session band karo", mock=True)
+        self.assertIn("sensitive pause 1 dafa", stop["reply"])
+
+    def test_chat_stale_generation_rejected(self):
+        r = M.handle_chat("live session shuru karo", mock=True)
+        old_gen = r["live_session"]["generation"]
+        M.handle_chat("live session band karo", mock=True)
+        M.handle_chat("live session shuru karo", mock=True)   # naya session
+        stale = M.handle_chat("note likho: stale-test-note", mock=True,
+                              generation=old_gen)
+        self.assertTrue(stale.get("stale_rejected"))
+        self.assertIn("stale hukum reject", stale["reply"])
+        # hukum chala hi nahi: note nahi bana, count nahi barha
+        self.assertEqual(M.LIVE_SESSION.commands, 0)
+        notes = M.run_tool("list_files")["result"]
+        self.assertNotIn("stale-test-note", str(notes))
+        # abhi ke generation wala hukum chalega
+        ok = M.handle_chat("waqt kya hai", mock=True,
+                           generation=M.LIVE_SESSION.generation)
+        self.assertIn("hukum #1", ok["reply"])
+
+    def test_chat_auto_stop_notice_next_hukum(self):
+        import time as _time
+        M.handle_chat("live session shuru karo", mock=True)
+        M.handle_chat("waqt kya hai", mock=True)
+        M.LIVE_SESSION.ends_at = _time.time() - 1           # timer khatam
+        r = M.handle_chat("waqt kya hai", mock=True)
+        self.assertIn("auto-stop", r["reply"])              # wajah + summary
+        self.assertIn("Summary: 1 hukum", r["reply"])
+        self.assertEqual(M.LIVE_SESSION.state, "off")
+
+    def test_skill_lesson_prompt_ui(self):
+        skill = M.SKILL_BY_ID["live-session"]
+        for trigger in ["live session shuru karo", "live session band karo",
+                        "start live session", "session status batao"]:
+            self.assertEqual(M.match_skill(trigger)["id"], "live-session", trigger)
+        self.assertTrue(skill["verify"]); self.assertTrue(skill["risks"])
+        self.assertIn("stale", " ".join(skill["risks"]))
+        lessons = M.SEED_MEMORY["lessons"]
+        self.assertEqual(len(lessons), 40)
+        live_lesson = lessons[-1]
+        for needle in ["Joyride", "MIT", "fundotinc/joyride", "Skydive access nahi",
+                       "apni API key", "phone screen/mic live share nahi"]:
+            self.assertIn(needle, live_lesson, needle)
+        prompt = M.system_prompt("live session shuru karo")
+        self.assertIn("LIVE SESSION", prompt)
+        self.assertIn("Skydive nahi", prompt)
+        for needle in ['id="livebtn"', 'id="livestatus"', "toggleLive",
+                       "/api/live-session", "pollLive", "id=lsdur", "id=lsauto",
+                       "id=lsidle", "saveLiveSettings", "Live Session — timer",
+                       "generation:liveGen"]:
+            self.assertIn(needle, M.UI, needle)
+        self.assertIn("Skydive access nahi", M.LIVE_SESSION_NOTE)
+
+    def test_live_http_endpoints(self):
+        import json, threading, urllib.request
+        from http.server import ThreadingHTTPServer
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), M.Handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{srv.server_address[1]}"
+        def call(path, body=None):
+            req = urllib.request.Request(
+                base + path,
+                data=json.dumps(body).encode() if body is not None else None,
+                headers={"Content-Type": "application/json"})
+            return json.loads(urllib.request.urlopen(req, timeout=5).read())
+        try:
+            st = call("/api/live-session")
+            self.assertEqual(st["state"], "off")
+            r = call("/api/live-session", {"action": "start", "duration_minutes": 5})
+            self.assertTrue(r["ok"])
+            self.assertIn("🔴 LIVE 05:00", r["status"]["label"])
+            gen = r["status"]["generation"]
+            chat = call("/api/chat", {"text": "waqt kya hai", "mock": True,
+                                      "generation": gen})
+            self.assertIn("hukum #1", chat["reply"])
+            stale = call("/api/chat", {"text": "waqt kya hai", "mock": True,
+                                       "generation": gen - 1})
+            self.assertTrue(stale.get("stale_rejected"))
+            settings = call("/api/settings",
+                            {"live_session": {"duration_minutes": 30,
+                                              "auto_stop": True,
+                                              "idle_pause_minutes": 10}})
+            self.assertEqual(settings["live_session"]["duration_minutes"], 30)
+            self.assertIn("Skydive", call("/api/settings")["live_session_note"])
+            stop = call("/api/live-session", {"action": "stop"})   # aik click band
+            self.assertTrue(stop["ok"])
+            self.assertEqual(stop["summary"]["commands"], 1)
+            self.assertEqual(call("/api/live-session")["state"], "off")
+        finally:
+            srv.shutdown()
+
 
 
 if __name__ == "__main__":

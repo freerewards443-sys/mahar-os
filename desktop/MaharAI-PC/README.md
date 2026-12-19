@@ -1,4 +1,4 @@
-# Mahar AI — PC Version v1.6 (Windows + Linux)
+# Mahar AI — PC Version v1.7 (Windows + Linux)
 
 Mahar AI ka PC version: premium local web UI + CLI, Python stdlib only (koi heavy install nahi).
 Dimaag = **tumhari apni free API key** (Gemini main, Groq fast, OpenRouter backup).
@@ -25,7 +25,7 @@ Key na ho to app mock/teacher mode me jawab deti hai; asal dimaag key se chalega
 ## Kya kya hai
 
 - Roman Urdu baat samajhna (pehli skill): intent, tumhare jumlon ki misalein, correction par lesson save
-- 55 skills registry (Android se port: FB Studio, browser skill, call diagnose, poll gate…)
+- 59 skills registry (Android se port: FB Studio, browser skill, call diagnose, poll gate, Live Session…)
 - Alag chats, memory (pasand, confirmation rules, lessons)
 - Research: browser_search + browser_open, date/source check, links
 - PC tools confirmation ke saath: app/file/folder kholna, allowed folder (`~/MaharAI-Files`) list/read, notes, PC halat, reminders, din report
@@ -92,7 +92,7 @@ Roman Urdu likho to Roman Urdu jawab.
   jawab ke neeche agent label dikhta hai; assistant aik hi Mahar AI hai.
 - **📥 Share-to-Mahar:** koi text share/paste karo — khulasa, jawab draft, ya
   calendar intent. Calendar save aur draft bhejna confirmation ke baghair nahi hota.
-- Training seed lessons ab **39** hain (2026-12-19 training, topic f memory samet) (update par purani memory me sirf naye add
+- Training seed lessons ab **40** hain (2026-12-19 training topic f memory + v1.7 Live Session lesson) (update par purani memory me sirf naye add
   hotay hain, tumhari seekhi baatein kabhi overwrite nahi hotin).
 
 ## 🎙️ Voice — jawab bol kar sunao
@@ -170,6 +170,7 @@ text browser ki service ko ja sakta hai; local voice offline chalti hai.
 - **39 training lessons:** 2026-12-19 training backup ke saaray 39 lessons
   seed me hain (topic f memory samet). Update par purani memory me sirf
   naye lessons add hotay hain, tumhari seekhi baatein overwrite nahi hotin.
+  (v1.7 me Live Session lesson ke saath kul **40** ho gaye.)
 
 ### PC par jo nahi hai (imandari)
 
@@ -180,3 +181,44 @@ text browser ki service ko ja sakta hai; local voice offline chalti hai.
   click nahi karti (Android accessibility jaisa control yahan nahi).
   PC tools sirf allowed folder (`~/MaharAI-Files`), notes, reminders aur
   confirmation ke saath app/file/folder kholna hain.
+
+## 🔴 Live Session (v1.7) — Joyride technique
+
+Live Session ki **technique** Joyride (github.com/fundotinc/joyride, MIT
+license) se seekh kar PC ke hisaab se adopt ki hai — un ka code copy nahi
+kiya. **Sach pehle:** ye ChatGPT Pro Skydive access **nahi** hai. Ye Mahar ka
+apna Live Session hai, **tumhari apni API key** se chalta hai. PC par phone
+ki screen/mic live share **nahi** hoti — ye session/timer/guard technique
+hai, screen-share nahi.
+
+- **Shuru/band:** chat me "live session shuru karo" / "live session band
+  karo" kaho, ya upar **🔴 Live Session** button dabao (aik click shuru,
+  aik click band). "20 minute ka live session shuru karo" bhi chalta hai.
+- **Timer + auto-stop:** default **10 minute** (⚙️ Settings → Live Session
+  me 5/10/20/30 chun sakte ho). Auto-stop ON ho to waqt khatam honay par
+  session khud band ho jata hai, **wajah + summary** ke saath (kitne hukum,
+  kitni der chala). Auto-stop band bhi kar sakte ho.
+- **Status hamesha wazeh:** header me aur session ke dauran **har jawab ke
+  neeche** `🔴 LIVE mm:ss baaki • hukum #N` aata hai. "session status" kaho
+  to poori halat milti hai.
+- **Idle pause (screen-lock jaisa):** default 3 minute koi hukum na aye to
+  session khud **pause** ho jata hai wajah ke saath (Settings me
+  band/1/2/3/5/10 minute). Pause ke dauran timer ruka rehta hai aur hukum
+  nahi chalta — "session resume karo" kaho to dobara chalega, ya
+  "live session band karo".
+- **Sensitive guard:** session me password/PIN/OTP/API key wali baat aye to
+  session foran **pause + warning** — secret chat history, memory ya backup
+  me **save nahi** hota, jawab me echo bhi nahi. Wo cheez khud likho, phir
+  resume karo.
+- **Generation guard (purana hukum reject):** har session ka aik number
+  (generation) hota hai. Session band/naya shuru honay ke baad purane
+  session ka hukum der se aye to **reject** ho jata hai wajah ke saath,
+  chalta nahi — hukum dobara dena hoga.
+- **Skill + lesson:** registry me `live-session` skill hai (Roman
+  Urdu/English triggers, steps, verification, risks) aur seed lessons ab
+  **40** hain (naya lesson isi technique ka hai, MIT credit ke saath).
+- **Hadd (imandari):** session sirf is PC ki memory me hai — app band ya PC
+  restart ho to session bhi band (backup me session state nahi jati, sirf
+  Live Session settings jati hain, backup format wahi `mahar-ai-backup/1`).
+  Phone screen/mic live share, wake word aur screen-tap control PC par
+  ab bhi nahi hain.
