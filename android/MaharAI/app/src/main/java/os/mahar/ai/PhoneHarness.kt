@@ -137,18 +137,18 @@ object FbStudio {
         "create post", "write something", "stories", "reels",
         "friend requests", "notifications", "menu")
 
-    fun looksLoggedOut(screenText: String): Boolean {
-        val s = screenText.lowercase()
-        val loginHits = LOGIN_MARKERS.count { s.contains(it) }
-        val inHits = LOGGED_IN_MARKERS.count { s.contains(it) }
-        return loginHits >= 2 && inHits == 0
-    }
+    // Login faisla SIRF taaza live screen se (LoginState) — cache ya
+    // purani maloomat se "expire ho gaya" kabhi nahi.
+    fun loginVerdict(liveText: String, liveAtMs: Long): LoginState.Verdict =
+        LoginState.assess(liveText, liveAtMs, System.currentTimeMillis())
 
-    fun looksLoggedIn(screenText: String): Boolean {
-        val s = screenText.lowercase()
-        return LOGGED_IN_MARKERS.count { s.contains(it) } >= 2 &&
-            !looksLoggedOut(screenText)
-    }
+    fun looksLoggedOut(screenText: String): Boolean =
+        LoginState.assess(screenText, System.currentTimeMillis(),
+            System.currentTimeMillis()) == LoginState.Verdict.LOGGED_OUT
+
+    fun looksLoggedIn(screenText: String): Boolean =
+        LoginState.assess(screenText, System.currentTimeMillis(),
+            System.currentTimeMillis()) == LoginState.Verdict.LOGGED_IN
 
     private fun sp(ctx: Context) =
         ctx.getSharedPreferences("mahar_fb_studio", Context.MODE_PRIVATE)
@@ -173,28 +173,33 @@ object FbStudio {
             .remove("pending_asked").apply()
     }
 
-    // ---------- Zero-duplicate guard (48h) ----------
-    fun contentHash(caption: String, fileName: String): String {
-        val norm = caption.lowercase().replace(Regex("\\s+"), " ").trim() +
-            "|" + fileName.lowercase().trim()
-        val digest = MessageDigest.getInstance("SHA-256")
-            .digest(norm.toByteArray(Charsets.UTF_8))
-        return digest.joinToString("") { "%02x".format(it) }.take(24)
-    }
+    // ---------- Zero-duplicate guard (48h, ALL platforms) ----------
+    fun contentHash(caption: String, fileName: String): String =
+        PublishGuard.contentHash("facebook", caption, fileName)
 
-    /** true = yehi caption+file 48 ghante me pehle publish ho chuka hai. */
     fun isDuplicate(ctx: Context, caption: String,
-                    fileName: String): Boolean {
-        val hash = contentHash(caption, fileName)
+                    fileName: String): Boolean =
+        isDuplicate(ctx, "facebook", caption, fileName)
+
+    fun recordPublished(ctx: Context, caption: String, fileName: String) =
+        recordPublished(ctx, "facebook", caption, fileName)
+
+    /** Har platform: wahi caption+file 48h me dobara publish nahi. */
+    fun isDuplicate(ctx: Context, platform: String, caption: String,
+                    fileKey: String): Boolean {
+        if (caption.isBlank() && fileKey.isBlank()) return false
+        val hash = PublishGuard.contentHash(platform, caption, fileKey)
         val at = sp(ctx).getLong("pub_$hash", 0)
-        return at > 0 &&
-            System.currentTimeMillis() - at < 48L * 3600 * 1000
+        return PublishGuard.isDuplicateAt(at, System.currentTimeMillis())
     }
 
-    fun recordPublished(ctx: Context, caption: String, fileName: String) {
-        val hash = contentHash(caption, fileName)
+    fun recordPublished(ctx: Context, platform: String, caption: String,
+                        fileKey: String) {
+        if (caption.isBlank() && fileKey.isBlank()) return
+        val hash = PublishGuard.contentHash(platform, caption, fileKey)
+        // commit: app kill ho jaye to bhi guard yaad rahe
         sp(ctx).edit().putLong("pub_$hash", System.currentTimeMillis())
-            .apply()
+            .commit()
     }
 
     // ---------- FB SEO caption generator ----------

@@ -505,23 +505,8 @@ object Voice {
      * aksar ghalat hota hai, dusra sahi nikalta hai.
      */
     fun pickBestAlternative(alternatives: List<String>,
-                            confidences: FloatArray?): String {
-        if (alternatives.isEmpty()) return ""
-        val commandWords = listOf("kholo", "upload", "bhejo", "bhej", "karo",
-            "youtube", "yutub", "whatsapp", "watsap", "facebook", "video",
-            "search", "batao", "ruko", "band", "game", "torch", "time",
-            "photo", "message", "call", "lagao", "dalo", "post")
-        var best = alternatives.first().trim()
-        var bestScore = -1.0
-        alternatives.forEachIndexed { i, alt ->
-            val t = alt.lowercase()
-            var score = (confidences?.getOrNull(i)?.toDouble() ?: 0.5) * 2
-            score += commandWords.count { t.contains(it) } * 1.5
-            if (t.length in 4..80) score += 0.5
-            if (score > bestScore) { bestScore = score; best = alt.trim() }
-        }
-        return best
-    }
+                            confidences: FloatArray?): String =
+        SpeechCleanup.pickBest(alternatives, confidences)
 
     enum class ErrorKind { RETRY_FAST, RETRY_BACKOFF, FATAL }
 
@@ -575,12 +560,35 @@ object Voice {
                 return {}
             }
         var finished = false
+        // Urdu+English: pehle ur-PK; phone par Urdu pack na ho to
+        // khamoshi se en-US par dobara — garbled/khaali result nahi.
+        var localeTried = 0
+        val locales = listOf("ur-PK", "en-US")
         fun finish(state: String, result: String?) {
             if (finished) return
             finished = true
             try { recognizer.destroy() } catch (e: Exception) { }
             onState(state)
             if (result != null) onResult(result)
+        }
+        fun startWith(locale: String) {
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, locale)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1400L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1200L)
+            }
+            requestAudioFocus(ctx)
+            try { recognizer.startListening(intent) }
+            catch (e: Exception) {
+                finish("error: Voice shuru nahi hui. Dobara try karo.", null)
+            }
         }
         recognizer.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) { onState("listening") }
@@ -589,6 +597,13 @@ object Voice {
             override fun onBufferReceived(buffer: ByteArray?) { }
             override fun onEndOfSpeech() { }
             override fun onError(error: Int) {
+                if ((error == 12 || error == 13) &&
+                    localeTried < locales.size - 1) {
+                    localeTried++
+                    try { recognizer.cancel() } catch (e: Exception) { }
+                    startWith(locales[localeTried])
+                    return
+                }
                 val kind = classifyError(error)
                 finish("error:" + kind.name + ":" + errorMessage(error), null)
             }
@@ -604,31 +619,15 @@ object Voice {
             override fun onPartialResults(partialResults: Bundle?) {
                 val list = partialResults?.getStringArrayList(
                     SpeechRecognizer.RESULTS_RECOGNITION)
-                val text = list?.firstOrNull()?.trim().orEmpty()
+                    ?: arrayListOf()
+                val conf = partialResults?.getFloatArray(
+                    SpeechRecognizer.CONFIDENCE_SCORES)
+                val text = pickBestAlternative(list, conf)
                 if (text.isNotEmpty()) onPartial(text)
             }
             override fun onEvent(eventType: Int, params: Bundle?) { }
         })
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ur-PK")
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ur-PK")
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-            putExtra("android.speech.extra.ADDITIONAL_LANGUAGES",
-                arrayOf("en-US"))
-            // Jaldi cut na ho: bolne ke darmiyan khamoshi par thoda sabar
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1400L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1200L)
-        }
-        requestAudioFocus(ctx)
-        try {
-            recognizer.startListening(intent)
-        } catch (e: Exception) {
-            finish("error: Voice shuru nahi hui. Dobara try karo.", null)
-        }
+        startWith(locales[0])
         return {
             if (!finished) {
                 finished = true

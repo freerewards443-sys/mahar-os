@@ -1,4 +1,4 @@
-# Mahar AI — PC Version v1.4 (Windows + Linux)
+# Mahar AI — PC Version v1.6 (Windows + Linux)
 
 Mahar AI ka PC version: premium local web UI + CLI, Python stdlib only (koi heavy install nahi).
 Dimaag = **tumhari apni free API key** (Gemini main, Groq fast, OpenRouter backup).
@@ -92,7 +92,7 @@ Roman Urdu likho to Roman Urdu jawab.
   jawab ke neeche agent label dikhta hai; assistant aik hi Mahar AI hai.
 - **📥 Share-to-Mahar:** koi text share/paste karo — khulasa, jawab draft, ya
   calendar intent. Calendar save aur draft bhejna confirmation ke baghair nahi hota.
-- Training seed lessons ab **33** hain (update par purani memory me sirf naye add
+- Training seed lessons ab **39** hain (2026-12-19 training, topic f memory samet) (update par purani memory me sirf naye add
   hotay hain, tumhari seekhi baatein kabhi overwrite nahi hotin).
 
 ## 🎙️ Voice — jawab bol kar sunao
@@ -127,3 +127,56 @@ text browser ki service ko ja sakta hai; local voice offline chalti hai.
 - Key storage obfuscation hai, bank-grade encryption nahi — PC apna rakho, key share mat karo.
 - Screenshot samajhna vision key (Gemini) se behtar chalega.
 - PC tools sirf allowed folder parhte hain; kholne/delete par pehle confirmation.
+
+## 🛠️ v1.6 fixes (2026-12-19)
+
+- **Online/refresh loop guard:** online/offline state tez badle (flapping) to
+  page khud refresh/reload nahi hota — debounce + cooldown ke baad aik dafa
+  status badalta hai. Update check bhi baar baar network nahi marta
+  (cooldown me saaf jawab milta hai), aur Bhejo button double-click par
+  wahi hukum do dafa nahi jata.
+- **Garbled Roman Urdu safai:** voice/typo se tooti baat pehle saaf hoti hai
+  ("yutub par video upload krdo" → "youtube par video upload kar do",
+  dohraaya lafz, kheenchay harf). Asal jumla chat me rehta hai; link, number
+  aur naam nahi badaltay. Sirf maloom garble theek hota hai — har galti
+  pakarna guarantee nahi.
+- **Tool timeout/recovery:** har PC tool ki waqt-hadd hai (default 15 second).
+  Timeout/error par saaf recovery jawab milta hai. Sirf parhne wale tools
+  (status/files/reminders) aik dafa khud retry hotay hain; badlao wale
+  (note/reminder/kholna) khud retry nahi — pehle verify karo kaam ho to
+  nahi gaya, warna duplicate ban sakta hai. Sach: Python thread zabardasti
+  roka nahi ja sakta, timeout ka matlab jawab ka intzar chhor diya hai.
+- **Duplicate post guard (48 ghante):** caption + file (naam ya bytes) +
+  platform/account ka hash save hota hai; wahi post 48 ghante ke andar
+  dobara block, us ke baad ijazat. Publish verify honay ke **baad** record
+  karo (`/api/post-guard/check` aur `/api/post-guard/record`, ya tool
+  `check_duplicate_post` / `record_post`). Guard sirf is PC ke record par
+  hai — dusre phone/PC se ki gayi post isay nazar nahi aati.
+- **Login live-check rule:** login expire andaze par kabhi nahi. Profile/
+  dashboard dikhe to logged-in, slow load/khaali screen logout nahi
+  (intzar/reload, dobara check), sirf asal login page dikhe tab expire —
+  pending kaam save, aik dafa batao, login ke baad wahi se resume.
+  CAPTCHA par rukna hai, baar baar try nahi.
+- **Memory conflict — nayi baat jeet-ti hai:** `yaad rakho: rang = neela`
+  phir `yaad rakho: rang = hara` kaho to purani value replace ho jati hai
+  aur jawab me saaf likha aata hai kya badla. Takrati lesson bhi purani ko
+  replace karti hai, duplicate nahi banti. Secret (password/OTP/API key/
+  card) memory me kabhi save nahi, hukum ho tab bhi nahi.
+- **Settings categories + search:** ⚙️ Settings ab sections me hai —
+  Aam (personality), Awaaz (voice/rate/pitch), Dimaag (API key), Memory,
+  Safety, About (version/update) — upar search box hai, Roman Urdu ya
+  English lafz likho ("awaaz", "key", "duplicate") to sirf wahi section
+  dikhta hai.
+- **39 training lessons:** 2026-12-19 training backup ke saaray 39 lessons
+  seed me hain (topic f memory samet). Update par purani memory me sirf
+  naye lessons add hotay hain, tumhari seekhi baatein overwrite nahi hotin.
+
+### PC par jo nahi hai (imandari)
+
+- **Wake word nahi hai:** PC web UI hamesha nahi sunti. 🎙️ mic button dabao
+  ge tab hi sunegi, wo bhi browser permission se (Chrome/Edge). Background
+  me "Mahar AI" kehne se khud nahi jaagti — ye mobile wali sahulat hai.
+- **Screen-tap control nahi hai:** PC version dusri apps ki screen par tap/
+  click nahi karti (Android accessibility jaisa control yahan nahi).
+  PC tools sirf allowed folder (`~/MaharAI-Files`), notes, reminders aur
+  confirmation ke saath app/file/folder kholna hain.

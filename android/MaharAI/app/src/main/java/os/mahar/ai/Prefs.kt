@@ -244,6 +244,12 @@ object Prefs {
     fun setMadeForKids(ctx: Context, v: Boolean) {
         sp(ctx).edit().putBoolean("made_for_kids", v).apply()
     }
+    /** Wake word sensitivity: 0 kam (ghalat jagna kam) / 1 darmiyana / 2 zyada (miss kam). */
+    fun wakeSensitivity(ctx: Context): Int =
+        sp(ctx).getInt("wake_sensitivity", 1).coerceIn(0, 2)
+    fun setWakeSensitivity(ctx: Context, v: Int) {
+        sp(ctx).edit().putInt("wake_sensitivity", v.coerceIn(0, 2)).apply() }
+
     fun userName(ctx: Context): String = sp(ctx).getString("user_name", "") ?: ""
     fun setUserName(ctx: Context, v: String) { sp(ctx).edit().putString("user_name", v.trim()).apply() }
 

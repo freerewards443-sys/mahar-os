@@ -70,6 +70,16 @@ class OverlayService : Service() {
     private var cancelListen: (() -> Unit)? = null
     @Volatile private var listening = false
     private var silentStreak = 0
+    // Popup mic watchdog: recognizer atak jaye to listening hamesha
+    // true reh jata tha aur mic kabhi dobara nahi sunta tha.
+    private var listenWatchdog: Runnable? = null
+    @Volatile private var lastPartialAt = 0L
+    @Volatile private var keepPillUntil = 0L
+    // Popup typing state: sirf typing ke waqt window focusable
+    private var typingMode = false
+    private var imeAnimating = false
+    private var imePoll: Runnable? = null
+    private var lastImeH = 0
     private var mascotView: MascotView? = null
     private var ring: View? = null
     @Volatile private var confirmRoot: View? = null
@@ -93,6 +103,8 @@ class OverlayService : Service() {
 
     override fun onDestroy() {
         cancelListen?.invoke(); cancelListen = null
+        stopImePoll()
+        listenWatchdog?.let { main.removeCallbacks(it) }
         stopPulse()
         main.removeCallbacks(pillHideRunnable)
         removeView(bar); bar = null
@@ -172,10 +184,31 @@ class OverlayService : Service() {
         micBtn = Ui.text(ctx, "🎙️", 15f, p.onAccent)
         micBtn!!.gravity = Gravity.CENTER
         micBtn!!.elevation = Ui.dp(ctx, 10).toFloat()
-        val badgeLp = FrameLayout.LayoutParams(Ui.dp(ctx, 32), Ui.dp(ctx, 32))
+        val badgeLp = FrameLayout.LayoutParams(Ui.dp(ctx, 42), Ui.dp(ctx, 42))
         badgeLp.gravity = Gravity.BOTTOM or Gravity.END
         micBtn!!.layoutParams = badgeLp
         micBtn!!.setOnClickListener { toggleMic() }
+        micBtn!!.setOnLongClickListener {
+            // Long-press badge = mic bilkul OFF (tap = suno/bhej do)
+            Prefs.setMicEnabled(ctx, false)
+            val off = ExecutionGuard.onMicOff(lastPartial,
+                AgentState.running)
+            cancelListen?.invoke(); cancelListen = null
+            listening = false
+            stopPulse(); updateMicBadge()
+            lastPartial = ""
+            if (off.dispatchHeard != null &&
+                off.dispatchHeard != dispatchedPartial) {
+                dispatchedPartial = off.dispatchHeard
+                dispatchCommand(off.dispatchHeard)
+            } else if (AgentState.running) {
+                setStatus("Mic band hai 🔇 — kaam jaari hai: " +
+                    AgentState.status)
+            } else {
+                setStatus("Mic band hai 🔇 — badge dabao to sunoon ga")
+            }
+            true
+        }
         bubbleFrame.addView(micBtn)
         updateMicBadge()
 
@@ -405,8 +438,10 @@ class OverlayService : Service() {
         params.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
         params.y = Ui.dp(ctx, 22)
         barBaseY = params.y
+        // ADJUST_NOTHING: patti ki jagah hum khud smooth animate karte
+        // hain. RESIZE + manual move dono saath = double jump/glitch tha.
         params.softInputMode =
-            WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+            WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING or
                 WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN
         // Slider: tap = kholo/band karo, drag = patti kahin bhi le jao
         var sDownX = 0f; var sDownY = 0f; var sStartX = 0; var sStartY = 0
@@ -419,6 +454,7 @@ class OverlayService : Service() {
                     sMoved = false; true
                 }
                 android.view.MotionEvent.ACTION_MOVE -> {
+                    if (typingMode) return@setOnTouchListener true
                     val dx = (ev.rawX - sDownX).toInt()
                     val dy = (ev.rawY - sDownY).toInt()
                     if (kotlin.math.abs(dx) > Ui.dp(ctx, 10) ||
@@ -440,20 +476,31 @@ class OverlayService : Service() {
                 else -> false
             }
         }
-        // Keyboard height measure kar ke patti hamesha us ke upar rakho
-        container.viewTreeObserver.addOnGlobalLayoutListener {
-            try {
-                val rect = Rect()
-                container.getWindowVisibleDisplayFrame(rect)
-                val screenH = resources.displayMetrics.heightPixels
-                val imeH = screenH - rect.bottom
-                val targetY = if (imeH > Ui.dp(ctx, 120))
-                    barBaseY + imeH else barBaseY
-                if (params.y != targetY) {
-                    params.y = targetY
-                    wm?.updateViewLayout(container, params)
+        // Keyboard height: WindowInsets (asal IME height). Purana
+        // GlobalLayoutListener har layout par updateViewLayout karta
+        // tha, jo phir layout trigger karta tha — feedback loop hi
+        // glitch/atakne ki jad tha. Ab: insets + hysteresis + smooth
+        // animation, aur sirf typing ke waqt.
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(
+            container) { _, insets ->
+            val imeH = insets.getInsets(
+                androidx.core.view.WindowInsetsCompat.Type.ime()).bottom
+            onImeHeight(imeH)
+            insets
+        }
+        // Back press: pehle keyboard band, phir patti band
+        input.setOnKeyListener { _, keyCode, event ->
+            if (keyCode == android.view.KeyEvent.KEYCODE_BACK &&
+                event.action == android.view.KeyEvent.ACTION_DOWN) {
+                if (typingMode &&
+                    ImeMath.keyboardVisible(lastImeH, Ui.dp(ctx, 120))) {
+                    setTypingMode(false)
+                } else {
+                    setTypingMode(false)
+                    setBarExpanded(false)
                 }
-            } catch (e: Exception) { }
+                true
+            } else false
         }
         try {
             wm?.addView(container, params)
@@ -474,7 +521,7 @@ class OverlayService : Service() {
                 .setDuration(220).start()
             try { bar?.visibility = View.VISIBLE } catch (e: Exception) { }
         } else {
-            hideKeyboard()
+            if (typingMode) setTypingMode(false)
             body.animate().alpha(0f)
                 .translationY(Ui.dp(this, 14).toFloat())
                 .setDuration(180)
@@ -484,31 +531,125 @@ class OverlayService : Service() {
 
     private fun toggleTypeRow() {
         val row = typeRow ?: return
-        val params = barParams ?: return
-        if (row.visibility == View.VISIBLE) {
+        if (row.visibility == View.VISIBLE && typingMode) {
+            setTypingMode(false)
             row.visibility = View.GONE
-            hideKeyboard()
-            params.flags = params.flags or
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
         } else {
             setBarExpanded(true)
             row.visibility = View.VISIBLE
-            // Type karne ke liye window focusable karo + keyboard kholo;
-            // patti keyboard ke upar global-layout listener rakhta hai
+            setTypingMode(true)
+        }
+    }
+
+    /**
+     * Typing mode ON: FLAG_NOT_FOCUSABLE hatao (sirf ab), focus +
+     * keyboard. OFF: keyboard band, flag wapas, patti asal jagah
+     * smooth wapas — dusri app par focus atakna khatam.
+     */
+    private fun setTypingMode(on: Boolean) {
+        val params = barParams ?: return
+        typingMode = on
+        if (on) {
             params.flags = params.flags and
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
             try { wm?.updateViewLayout(bar, params) } catch (e: Exception) { }
-            typeInput?.requestFocus()
-            main.postDelayed({
+            // Layout settle hone ke baad focus+keyboard (aik hi frame
+            // me sab karne se keyboard khulte hi glitch hota tha)
+            bar?.post {
+                typeInput?.requestFocus()
                 try {
                     val imm = getSystemService(INPUT_METHOD_SERVICE)
                         as InputMethodManager
                     imm.showSoftInput(typeInput,
                         InputMethodManager.SHOW_IMPLICIT)
                 } catch (e: Exception) { }
-            }, 150)
+            }
+            startImePoll()
+        } else {
+            stopImePoll()
+            hideKeyboard()
+            typeInput?.clearFocus()
+            params.flags = params.flags or
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+            lastImeH = 0
+            animateBarY(barBaseY)
+            try { wm?.updateViewLayout(bar, params) } catch (e: Exception) { }
         }
-        try { wm?.updateViewLayout(bar, params) } catch (e: Exception) { }
+    }
+
+    /** IME height aya: patti smooth keyboard ke upar / asal jagah. */
+    private fun onImeHeight(imeH: Int) {
+        if (!typingMode && imeH == 0) return
+        lastImeH = imeH
+        val threshold = Ui.dp(this, 120)
+        val target = ImeMath.targetY(barBaseY, imeH, threshold)
+        val params = barParams ?: return
+        if (ImeMath.shouldMove(params.y, target, Ui.dp(this, 24)))
+            animateBarY(target)
+        // Keyboard band ho gaya (back/swipe) lekin typing mode on hai:
+        // flag wapas + asal jagah, taake dusri app atak na jaye.
+        if (typingMode && !ImeMath.keyboardVisible(imeH, threshold) &&
+            imeH == 0) {
+            main.postDelayed({
+                if (typingMode && lastImeH == 0) setTypingMode(false)
+            }, 350)
+        }
+    }
+
+    /** Insets na milein to visible-frame poll — sirf typing me,
+     *  hysteresis ke saath, loop nahi ban sakta. */
+    private fun startImePoll() {
+        stopImePoll()
+        val r = object : Runnable {
+            override fun run() {
+                if (!typingMode) return
+                try {
+                    val rect = Rect()
+                    bar?.getWindowVisibleDisplayFrame(rect)
+                    val screenH = resources.displayMetrics.heightPixels
+                    val imeH = (screenH - rect.bottom).coerceAtLeast(0)
+                    // Sirf tab jab insets ne kuch na diya ho
+                    if (imeH > Ui.dp(this@OverlayService, 120) &&
+                        lastImeH == 0) onImeHeight(imeH)
+                } catch (e: Exception) { }
+                main.postDelayed(this, 250)
+            }
+        }
+        imePoll = r
+        main.postDelayed(r, 400)
+    }
+
+    private fun stopImePoll() {
+        imePoll?.let { main.removeCallbacks(it) }
+        imePoll = null
+    }
+
+    /** Patti ki y smooth badlo — jump nahi, animation ke darmiyan
+     *  dobara move nahi (glitch guard). */
+    private fun animateBarY(targetY: Int) {
+        val params = barParams ?: return
+        val container = bar ?: return
+        if (imeAnimating || params.y == targetY) return
+        imeAnimating = true
+        val startY = params.y
+        val anim = android.animation.ValueAnimator.ofInt(startY, targetY)
+        anim.duration = 200
+        anim.interpolator =
+            android.view.animation.DecelerateInterpolator()
+        anim.addUpdateListener { a ->
+            params.y = a.animatedValue as Int
+            try { wm?.updateViewLayout(container, params) }
+            catch (e: Exception) { }
+        }
+        anim.addListener(object : android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: android.animation.Animator) {
+                imeAnimating = false
+                params.y = targetY
+                try { wm?.updateViewLayout(container, params) }
+                catch (e: Exception) { }
+            }
+        })
+        anim.start()
     }
 
     private fun hideKeyboard() {
@@ -526,7 +667,7 @@ class OverlayService : Service() {
         val text = typeInput?.text?.toString()?.trim().orEmpty()
         if (text.isEmpty()) return
         typeInput?.setText("")
-        hideKeyboard()
+        setTypingMode(false)
         typeRow?.visibility = View.GONE
         dispatchCommand(text)
     }
@@ -564,24 +705,15 @@ class OverlayService : Service() {
         startActivity(i)
     }
 
-    /** Mic badge toggle: ON = sunta rahe, OFF = bilkul khamosh, koi recognition nahi. */
+    /**
+     * Mic badge tap = SUNO. Pehle ye toggle tha: mic pehle se ON ho to
+     * tap use OFF kar deta tha — user ko lagta tha popup sun hi nahi
+     * raha. Ab: sun nahi raha to suno; sun raha hai aur kuch suna hai
+     * to wahi hukum bhej do; kuch nahi suna to band. Long-press = OFF.
+     */
     private fun toggleMic() {
-        val nowOn = !Prefs.micEnabled(this)
-        Prefs.setMicEnabled(this, nowOn)
         micBtn?.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-        updateMicBadge()
-        if (nowOn) {
-            if (!Perms.micOn(this)) {
-                setStatus("Microphone permission nahi hai — Mahar AI khol kar Settings se on karo.")
-                return
-            }
-            Voice.stopSpeaking()
-            promoteMicForeground()
-            setStatus("Sun raha hoon 🎙️")
-            startListeningLoop()
-        } else {
-            // Mic OFF sirf sunna band karta hai — suna hua hukum
-            // KABHI cancel nahi hota, wo chalta rahega.
+        if (listening) {
             val heard = lastPartial.trim()
             cancelListen?.invoke(); cancelListen = null
             listening = false
@@ -591,10 +723,24 @@ class OverlayService : Service() {
                 !Voice.isStopCommand(heard)) {
                 dispatchedPartial = heard
                 dispatchCommand(heard)
+                waitIdleThenListen()
             } else {
                 setStatus("Mic band hai 🔇 — badge dabao to phir sunoon ga")
             }
+            updateMicBadge()
+            return
         }
+        Prefs.setMicEnabled(this, true)
+        updateMicBadge()
+        if (!Perms.micOn(this)) {
+            keepPillUntil = System.currentTimeMillis() + 30_000
+            setStatus("🎙️ Microphone permission nahi hai — Mahar AI " +
+                "khol kar permission do, phir badge dabao.")
+            return
+        }
+        Voice.stopSpeaking()
+        silentStreak = 0
+        startListeningLoop()
     }
 
     private fun updateMicBadge() {
@@ -613,8 +759,9 @@ class OverlayService : Service() {
 
     /** Mic ON ho to hukum suno, jawab ke baad phir suno — app kholna nahi parta. */
     /** Android 14: background mic ke liye microphone-type FGS lazmi hai. */
-    private fun promoteMicForeground() {
-        if (Build.VERSION.SDK_INT < 30 || !Perms.micOn(this)) return
+    private fun promoteMicForeground(): Boolean {
+        if (Build.VERSION.SDK_INT < 30) return true
+        if (!Perms.micOn(this)) return false
         try {
             val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
             val notif: Notification = NotificationCompat.Builder(this, "mahar_ai_bar")
@@ -625,17 +772,55 @@ class OverlayService : Service() {
                 .build()
             startForeground(7, notif,
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
-        } catch (e: Exception) { }
+            return true
+        } catch (e: Exception) {
+            // Khamoshi se fail = mic band lekin pata nahi. Wajah saaf.
+            keepPillUntil = System.currentTimeMillis() + 30_000
+            setStatus("🎙️ Background mic Android ne roka hai — " +
+                "Mahar AI aik dafa kholo, phir badge dabao. " +
+                "Battery setting me Mahar AI ko Unrestricted bhi karo.")
+            return false
+        }
     }
 
     private fun startListeningLoop() {
-        if (!Prefs.micEnabled(this) || listening) return
-        if (!Perms.micOn(this)) {
-            setStatus("Microphone permission nahi hai — Mahar AI khol kar Settings se on karo.")
+        // SpeechRecognizer sirf main thread par banta/chalta hai
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            main.post { startListeningLoop() }
             return
         }
-        promoteMicForeground()
+        if (!Prefs.micEnabled(this) || listening) return
+        if (!Perms.micOn(this)) {
+            keepPillUntil = System.currentTimeMillis() + 30_000
+            setStatus("🎙️ Microphone permission nahi hai — Mahar AI " +
+                "khol kar permission do, phir badge dabao.")
+            return
+        }
+        if (!promoteMicForeground()) return
         listening = true
+        lastPartialAt = System.currentTimeMillis()
+        listenWatchdog?.let { main.removeCallbacks(it) }
+        val wd = Runnable {
+            if (!listening) return@Runnable
+            // 20s se koi partial/result nahi = recognizer atak gaya.
+            // Suna hua hukum bhej do, warna dobara suno — atakna nahi.
+            val heard = lastPartial.trim()
+            cancelListen?.invoke(); cancelListen = null
+            listening = false
+            stopPulse()
+            lastPartial = ""
+            if (heard.length >= 3 && heard != dispatchedPartial &&
+                !Voice.isStopCommand(heard)) {
+                dispatchedPartial = heard
+                dispatchCommand(heard)
+                waitIdleThenListen()
+            } else if (Prefs.micEnabled(this)) {
+                setStatus("🎙️ Dobara sun raha hoon… bolo")
+                main.postDelayed({ startListeningLoop() }, 600)
+            }
+        }
+        listenWatchdog = wd
+        main.postDelayed(wd, 20_000)
         setStatus("Sun raha hoon 🎙️ bolo…")
         startPulse()
         beepCue()
@@ -643,9 +828,21 @@ class OverlayService : Service() {
             onState = { state ->
                 if (state == "listening") return@listenOnce
                 listening = false
+                listenWatchdog?.let { main.removeCallbacks(it) }
                 stopPulse()
                 if (state == "cancelled" || !Prefs.micEnabled(this)) return@listenOnce
                 if (state.startsWith("error:")) {
+                    // Kuch suna tha to error par bhi hukum mukammal —
+                    // suna hua hukum cancel NAHI hota.
+                    val heard = lastPartial.trim()
+                    if (heard.length >= 3 && heard != dispatchedPartial &&
+                        !Voice.isStopCommand(heard)) {
+                        lastPartial = ""
+                        dispatchedPartial = heard
+                        dispatchCommand(heard)
+                        waitIdleThenListen()
+                        return@listenOnce
+                    }
                     // error:<KIND>:<msg> — kind ke hisaab se dobara suno
                     val parts = state.removePrefix("error:").split(":", limit = 2)
                     val kind = try {
@@ -655,11 +852,13 @@ class OverlayService : Service() {
                     silentStreak++
                     val delay = Voice.retryDelayMs(kind, silentStreak)
                     if (delay < 0) {
-                        setStatus(msg)
+                        // Error pill par saaf + dair tak dikhe + retry rasta
+                        keepPillUntil = System.currentTimeMillis() + 30_000
+                        setStatus("🎙️ $msg Badge dabao to dobara sunoon ga.")
                         if (Prefs.popupVoice(this))
                             Voice.speak(this, msg)
                     } else {
-                        setStatus(msg)
+                        setStatus("🎙️ $msg Dobara sun raha hoon…")
                         main.postDelayed({ startListeningLoop() }, delay)
                     }
                 }
@@ -703,6 +902,8 @@ class OverlayService : Service() {
                     setStatus("Ruk gaya 🤐 — bolo…")
                 } else {
                     lastPartial = partial
+                    lastPartialAt = System.currentTimeMillis()
+                    silentStreak = 0
                     setStatus("Sun raha hoon 🎙️ $partial…")
                 }
             })
@@ -796,7 +997,9 @@ class OverlayService : Service() {
         // Kaam chal raha ho ya mic sun raha ho to pill dikhta rahe,
         // warna 5 second baad ghayab taake dusri app aaram se chale.
         if (!AgentState.running && !listening) {
-            main.postDelayed(pillHideRunnable, 5000)
+            val keep = keepPillUntil - System.currentTimeMillis()
+            main.postDelayed(pillHideRunnable,
+                if (keep > 5000) keep else 5000)
         }
     }
 

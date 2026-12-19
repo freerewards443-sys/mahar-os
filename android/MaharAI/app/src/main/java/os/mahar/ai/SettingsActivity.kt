@@ -27,11 +27,14 @@ class SettingsActivity : Activity() {
     private var allowBox: LinearLayout? = null
     private var allowSearch: EditText? = null
     private var allApps: List<Pair<String, String>> = emptyList() // label to pkg
+    // v2.6: categorized settings — aik click seedha section, lambi scroll nahi
+    private var openCategory: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         p = Ui.palette(this)
         Ui.applyWindow(this, p)
+        openCategory = intent?.getStringExtra("category")
         build()
     }
 
@@ -47,32 +50,118 @@ class SettingsActivity : Activity() {
         root.setPadding(Ui.dp(this, 20), Ui.dp(this, 20), Ui.dp(this, 20), Ui.dp(this, 32))
         scroll.addView(root)
 
+        val cat = openCategory?.let { SettingsCatalog.byId(it) }
         val head = Ui.row(this)
         val back = Ui.text(this, "←", 24f, p.text, bold = true)
         back.setPadding(Ui.dp(this, 8), Ui.dp(this, 4), Ui.dp(this, 12), Ui.dp(this, 4))
-        back.setOnClickListener { finish() }
+        back.setOnClickListener {
+            if (cat != null) { openCategory = null; build() } else finish()
+        }
         head.addView(back)
-        head.addView(Ui.text(this, "Settings", 24f, p.text, bold = true))
+        head.addView(Ui.text(this, cat?.title ?: "Settings",
+            24f, p.text, bold = true))
         root.addView(head)
         root.addView(Ui.space(this, 18))
 
-        providersSection()
-        seekhoDataSection()
-        featuresSection()
-        skillsSection()
-        callModeSection()
-        themeSection()
-        voiceSection()
-        memorySection()
-        lessonsSection()
-        chatsSection()
-        permissionsSection()
-        allowlistSection()
-        updateSection()
-        reportSection()
-        aboutSection()
+        if (cat == null) {
+            // Home: search + categories (aik click = seedha section)
+            val search = EditText(this)
+            search.hint = "🔎 Setting dhundo… (voice, call, apps…)"
+            search.setHintTextColor(p.muted)
+            search.setTextColor(p.text)
+            search.textSize = 15f
+            search.maxLines = 1
+            search.background = Ui.rounded(p.surface, 18f, this, p.border, 1)
+            search.setPadding(Ui.dp(this, 14), Ui.dp(this, 10),
+                Ui.dp(this, 14), Ui.dp(this, 10))
+            root.addView(search)
+            root.addView(Ui.space(this, 14))
+            val listBox = Ui.col(this)
+            root.addView(listBox)
+            fun renderCats(query: String) {
+                listBox.removeAllViews()
+                val cats = SettingsCatalog.search(query)
+                if (cats.isEmpty()) {
+                    listBox.addView(Ui.text(this,
+                        "Kuch nahi mila — dusra lafz try karo " +
+                            "(voice / call / apps / network).",
+                        14f, p.muted))
+                    return
+                }
+                for (c in cats) {
+                    val row = Ui.card(this, p)
+                    val r = Ui.row(this)
+                    r.addView(Ui.text(this, c.title, 17f, p.text,
+                        bold = true),
+                        Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                    r.addView(Ui.text(this, "›", 22f, p.muted, bold = true))
+                    row.addView(r)
+                    row.setOnClickListener {
+                        openCategory = c.id; build()
+                    }
+                    listBox.addView(row)
+                    listBox.addView(Ui.space(this, 10))
+                }
+            }
+            renderCats("")
+            search.addTextChangedListener(object :
+                android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?,
+                    a: Int, b: Int, c: Int) { }
+                override fun onTextChanged(s: CharSequence?,
+                    a: Int, b: Int, c: Int) {
+                    renderCats(s?.toString() ?: "")
+                }
+                override fun afterTextChanged(
+                    s: android.text.Editable?) { }
+            })
+        } else {
+            when (cat.id) {
+                "apps" -> allowlistSection()
+                "network" -> seekhoDataSection()
+                "voice" -> voiceSection()
+                "notifications" -> featuresSection()
+                "call" -> callModeSection()
+                "browser" -> browserSection()
+                "learning" -> {
+                    seekhoDataSection(); skillsSection()
+                    lessonsSection(); memorySection()
+                }
+                "safety" -> permissionsSection()
+                "brain" -> providersSection()
+                "look" -> themeSection()
+                "chats" -> chatsSection()
+                "features" -> featuresSection()
+                "update" -> {
+                    updateSection(); reportSection(); aboutSection()
+                }
+                else -> featuresSection()
+            }
+        }
         setContentView(scroll)
         refreshPerms()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (openCategory != null) { openCategory = null; build() }
+        else super.onBackPressed()
+    }
+
+    private fun browserSection() {
+        sectionTitle("🌐 Browser / Research")
+        val card = Ui.card(this, p)
+        card.addView(switchRow("Research mode default ON",
+            "Har sawal se pehle online search + sources parh kar jawab.",
+            Prefs.researchDefault(this)) { Prefs.setResearchDefault(this, it) })
+        card.addView(Ui.space(this, 12))
+        card.addView(Ui.text(this,
+            "Mahar Browser chat ke andar chalta hai — website kholna, " +
+            "parhna, click karna sab wahi hota hai. Login expire ka " +
+            "daawa main sirf live page dekh kar karta hoon, andaze se " +
+            "kabhi nahi. Data Bachao Network section me hai.",
+            13f, p.muted))
+        root.addView(card)
     }
 
     /** v2.2: Aik Baar Seekho + Data Bachao + Offline queue. */
@@ -524,8 +613,38 @@ class SettingsActivity : Activity() {
             "Bubble kabhi na sune to phone ki battery setting me Mahar AI ko " +
             "\"Unrestricted\" kar do — kuch phones background mic band kar " +
             "dete hain. " +
-            "Wake word (bina dabaye jagna) abhi nahi hai — battery aur privacy ki " +
-            "wajah se baad me ayega, abhi badge dabana hai.", 13f, p.muted))
+            "Wake word \"Mahar\" Features me ON karo to bina dabaye " +
+            "jagta hoon — sach ye hai ke ye phone ka recognizer loop " +
+            "hai, dedicated wake engine nahi: kabhi miss ho sakta hai " +
+            "aur battery zyada lagti hai. Neeche sensitivity chuno.", 13f, p.muted))
+        card.addView(Ui.space(this, 12))
+        card.addView(Ui.text(this, "🗣️ Wake word sensitivity",
+            15f, p.text, bold = true))
+        card.addView(Ui.space(this, 4))
+        card.addView(Ui.text(this,
+            "Kam = ghalat jagna kam, miss zyada. Zyada = foran jagta " +
+            "hai, kabhi ghalat bhi jag sakta hai.", 13f, p.muted))
+        card.addView(Ui.space(this, 8))
+        val sensRow = Ui.row(this)
+        val sensLabels = listOf("Kam", "Darmiyana", "Zyada")
+        fun renderSens() {
+            sensRow.removeAllViews()
+            sensLabels.forEachIndexed { i, label ->
+                val chip = Ui.chip(this, p,
+                    (if (Prefs.wakeSensitivity(this) == i) "● " else "") +
+                        label)
+                chip.setOnClickListener {
+                    Prefs.setWakeSensitivity(this, i)
+                    renderSens()
+                    Toast.makeText(this,
+                        "Wake sensitivity: $label", Toast.LENGTH_SHORT).show()
+                }
+                sensRow.addView(chip)
+                sensRow.addView(Ui.hspace(this, 8))
+            }
+        }
+        renderSens()
+        card.addView(sensRow)
         card.addView(Ui.space(this, 16))
         card.addView(Ui.text(this, "🌸 Online neural Urdu awaaz (sab se achi)",
             15f, p.text, bold = true))

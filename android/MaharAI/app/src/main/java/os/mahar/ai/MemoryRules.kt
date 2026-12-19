@@ -28,13 +28,34 @@ object MemoryRules {
                 .any { t.contains(it) } -> "voice-pref"
             listOf("hamesha", "kabhi mat", "kabhi nahi", "rule", "usool",
                 "ab se", "aindah").any { t.contains(it) } ->
-                "rule:" + t.replace(Regex("[^a-z0-9 ]"), "")
-                    .split(" ").filter { it.length > 3 }.take(3)
-                    .joinToString("-")
-            else -> "fact:" + t.replace(Regex("[^a-z0-9 ]"), "")
-                .split(" ").filter { it.length > 3 }.take(4)
-                .joinToString("-")
+                "rule:" + topicWords(t).take(4).joinToString("-")
+            else -> "fact:" + topicWords(t).take(4).joinToString("-")
         }
+    }
+
+    /**
+     * Topic alfaaz: polarity/rule alfaaz (hamesha/kabhi mat/nahi/baghair…)
+     * hata kar — taake "hamesha subah message bhejo" aur "kabhi mat subah
+     * message bhejo" AIK hi topic par ayen aur nayi baat purani ko badal
+     * de (newest wins), dono saath na rahen.
+     */
+    private val STOP = setOf("hamesha", "kabhi", "mat", "nahi", "nahin",
+        "rule", "usool", "ab", "se", "aindah", "yaad", "rakho", "rakhna",
+        "baghair", "bina", "karna", "karo", "kar", "hai", "hain", "ko",
+        "ka", "ki", "ke", "me", "mein", "par", "aur", "bhi", "ye", "wo",
+        "mera", "meri", "mujhe", "tum", "aap", "please", "zaroor")
+    fun topicWords(t: String): List<String> =
+        t.lowercase().replace(Regex("[^a-z0-9 ]"), " ")
+            .split(" ").filter { it.length > 2 && it !in STOP }
+            .distinct()
+
+    /** Do baatein aik hi topic par takrati hain? (same key ya topic overlap) */
+    fun conflicts(a: String, b: String): Boolean {
+        if (keyOf(a) == keyOf(b)) return true
+        val ta = topicWords(a).toSet(); val tb = topicWords(b).toSet()
+        if (ta.isEmpty() || tb.isEmpty()) return false
+        val overlap = ta.intersect(tb).size
+        return overlap >= 2 && overlap * 2 >= minOf(ta.size, tb.size)
     }
 
     fun isRule(fact: String): Boolean {
@@ -47,7 +68,12 @@ object MemoryRules {
         val clean = fact.trim()
         if (clean.isBlank()) return list
         val key = keyOf(clean)
-        val out = list.filter { keyOf(it) != key }.toMutableList()
+        // Newest wins: same-key YA topic par takrane wali purani baat
+        // hat jati hai — naya rule purane conflicting rule ko override.
+        val out = list.filter {
+            keyOf(it) != key &&
+                !(conflicts(it, clean) && (isRule(it) || isRule(clean)))
+        }.toMutableList()
         out.add(clean)
         return out.takeLast(80)
     }

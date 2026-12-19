@@ -43,6 +43,9 @@ class WakeWordService : Service() {
     private var recognizer: SpeechRecognizer? = null
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var running = false
+    @Volatile private var listening = false
+    private var errorStreak = 0
+    private var lastWake = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -53,13 +56,38 @@ class WakeWordService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int,
                                 startId: Int): Int {
-        running = true
-        main.post { listenLoop() }
+        if (!FeatureToggles.isOn(this, "wake_word")) {
+            stopSelf(); return START_NOT_STICKY
+        }
+        // Dobara start par dusra loop NAHI — aik hi sunne wala.
+        if (!running) {
+            running = true
+            main.post { listenLoop() }
+        }
         return START_STICKY
+    }
+
+    /** App recent se hata di jaye to bhi wake word wapas aye (toggle ON ho). */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (FeatureToggles.isOn(this, "wake_word")) {
+            try {
+                val restart = Intent(this, WakeWordService::class.java)
+                val pi = PendingIntent.getService(this, 7102, restart,
+                    PendingIntent.FLAG_ONE_SHOT or
+                        PendingIntent.FLAG_IMMUTABLE)
+                val am = getSystemService(
+                    android.app.AlarmManager::class.java)
+                am.set(android.app.AlarmManager.RTC_WAKEUP,
+                    System.currentTimeMillis() + 2000, pi)
+            } catch (e: Exception) { }
+        }
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
         running = false
+        listening = false
+        main.removeCallbacksAndMessages(null)
         try { recognizer?.destroy() } catch (e: Exception) { }
         recognizer = null
         super.onDestroy()
@@ -72,17 +100,28 @@ class WakeWordService : Service() {
                 "mahar_wake", "Wake word",
                 NotificationManager.IMPORTANCE_LOW))
         }
+        val open = PendingIntent.getActivity(this, 7103,
+            Intent(this, SettingsActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_UPDATE_CURRENT or
+                PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, "mahar_wake")
             .setSmallIcon(R.drawable.ic_stat_mascot)
-            .setContentTitle("🗣️ \"Mahar\" sun raha hoon")
-            .setContentText("Naam lo, main jag jaunga. Battery zyada " +
-                "lagti hai — Settings se band kar sakte ho.")
+            .setContentTitle("\uD83D\uDDE3\uFE0F \"Mahar\" sun raha hoon (best-effort)")
+            .setContentText("Naam lo, main jag jaunga. Ye phone ka " +
+                "recognizer hai, dedicated wake engine nahi — kabhi " +
+                "miss ho sakta hai, battery zyada lagti hai. " +
+                "Sensitivity Settings > Voice me hai.")
+            .setContentIntent(open)
             .setOngoing(true)
             .build()
     }
 
+    private fun sensitivity() =
+        WakeWord.sensitivityOf(Prefs.wakeSensitivity(this))
+
     private fun listenLoop() {
-        if (!running) return
+        if (!running || listening) return
         if (!FeatureToggles.isOn(this, "wake_word")) { stopSelf(); return }
         try {
             if (recognizer == null) {
@@ -90,20 +129,35 @@ class WakeWordService : Service() {
                 recognizer?.setRecognitionListener(object :
                     RecognitionListener {
                     override fun onResults(results: Bundle?) {
+                        listening = false
+                        errorStreak = 0
                         val texts = results?.getStringArrayList(
                             SpeechRecognizer.RESULTS_RECOGNITION)
                             ?: arrayListOf()
                         handleHeard(texts)
-                        restart()
+                        restart(350)
                     }
-                    override fun onError(error: Int) { restart() }
+                    override fun onError(error: Int) {
+                        listening = false
+                        errorStreak++
+                        val delay = WakeWord.restartDelayMs(
+                            error, errorStreak)
+                        if (delay < 0) {
+                            // Permission nahi — loop band, wajah saaf.
+                            Notify.show(this@WakeWordService, 7104,
+                                "Wake word band hai",
+                                "Microphone permission nahi hai. " +
+                                    "Settings > Voice se permission do, " +
+                                    "phir wake word ON karo.")
+                            stopSelf()
+                        } else restart(delay)
+                    }
                     override fun onPartialResults(partial: Bundle?) {
+                        // Foran respond: partial me naam aate hi jag jao
                         val texts = partial?.getStringArrayList(
                             SpeechRecognizer.RESULTS_RECOGNITION)
                             ?: arrayListOf()
-                        if (texts.any { isWake(it) }) {
-                            handleHeard(texts)
-                        }
+                        handleHeard(texts)
                     }
                     override fun onReadyForSpeech(params: Bundle?) { }
                     override fun onBeginningOfSpeech() { }
@@ -116,26 +170,27 @@ class WakeWordService : Service() {
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                     RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ur-PK")
                 .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+                .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+            listening = true
             recognizer?.startListening(intent)
-        } catch (e: Exception) { restart() }
+        } catch (e: Exception) {
+            listening = false
+            errorStreak++
+            restart(WakeWord.restartDelayMs(5, errorStreak)
+                .coerceAtLeast(700))
+        }
     }
 
-    private fun restart() {
+    private fun restart(delayMs: Long) {
         if (!running) return
-        main.postDelayed({ listenLoop() }, 700)
+        main.postDelayed({ listenLoop() }, delayMs)
     }
 
-    private fun isWake(text: String): Boolean {
-        val t = text.lowercase()
-        return t.contains("mahar") || t.contains("mahaar") ||
-            t.contains("مہر")
-    }
-
-    private var lastWake = 0L
     private fun handleHeard(texts: List<String>) {
-        if (texts.none { isWake(it) }) return
+        val s = sensitivity()
+        if (texts.none { WakeWord.isWake(it, s) }) return
         val now = System.currentTimeMillis()
         if (now - lastWake < 8000) return
         lastWake = now

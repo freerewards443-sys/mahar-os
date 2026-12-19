@@ -53,6 +53,17 @@ class MainActivity : Activity() {
     private lateinit var queueChip: TextView
     private var executingQueuedId: Long = -1L
     private var netCallback: android.net.ConnectivityManager.NetworkCallback? = null
+    // v2.6: net callback debounce/guard + queue prompt aik hi dafa
+    private val netGuard = NetGuard()
+    private var netRunnable: Runnable? = null
+    private val promptedQueueIds = mutableSetOf<Long>()
+    @Volatile private var drainingQueue = false
+    // v2.6 voice flow: suna hua partial + box ka pehla text
+    private var voiceState = VoiceFlow.State.IDLE
+    private var heardPartial = ""
+    private var voiceBaseText = ""
+    private var lastSharedFileKey = ""
+    private var agentListener: ((AgentState.Snapshot) -> Unit)? = null
     private var researchOn = false
     @Volatile private var busy = false
     private var typingRow: View? = null
@@ -144,6 +155,20 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         OverlayService.setOwnAppForeground(true)
+        // Single source se sync: background me jo badla, UI taaza karo
+        val snap = AgentState.snapshot()
+        if (::stepText.isInitialized && snap.status.isNotBlank())
+            stepText.text = snap.status
+        if (::sendBtn.isInitialized)
+            sendBtn.text = if (snap.running) "■" else "➤"
+        val listener: (AgentState.Snapshot) -> Unit = { s ->
+            runOnUiThread {
+                if (!isFinishing && ::stepText.isInitialized &&
+                    s.status.isNotBlank()) stepText.text = s.status
+            }
+        }
+        agentListener = listener
+        AgentState.addListener(listener)
         if (::micBtn.isInitialized) updateMicIcon()
         updateOfflineChip()
         if (::accBanner.isInitialized) updateAccBanner()
@@ -168,6 +193,8 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         OverlayService.setOwnAppForeground(false)
+        agentListener?.let { AgentState.removeListener(it) }
+        agentListener = null
     }
 
     override fun onDestroy() {
@@ -178,12 +205,30 @@ class MainActivity : Activity() {
         if (AgentState.voiceCommandHandler != null) AgentState.voiceCommandHandler = null
         AgentState.confirmHandler = null
         AgentState.statusListener = null
+        agentListener?.let { AgentState.removeListener(it) }
+        netRunnable?.let { main.removeCallbacks(it) }
+        try {
+            val cm = getSystemService(android.content.Context
+                .CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+            netCallback?.let { cm.unregisterNetworkCallback(it) }
+        } catch (e: Exception) { }
+        netCallback = null
         super.onDestroy()
     }
 
     private fun registerHandlers() {
         AgentState.voiceCommandHandler = { text ->
-            runOnUiThread { sendMessage(text) }
+            runOnUiThread {
+                if (busy) {
+                    // Busy ho to popup hukum ghayab nahi — queue me
+                    // mehfooz, kaam khatam hote hi khud chalega.
+                    OfflineQueue.enqueue(this, text)
+                    updateQueueChip()
+                    addStep("🕐 Kaam chal raha hai — hukum queue me " +
+                        "mehfooz hai, khatam hote hi chala doon ga: " +
+                        "\"$text\"")
+                } else sendMessage(text)
+            }
         }
         AgentState.confirmHandler = { question -> confirmBlocking(question) }
         AgentState.statusListener = { s ->
@@ -481,6 +526,27 @@ class MainActivity : Activity() {
         input.inputType = InputType.TYPE_CLASS_TEXT or
             InputType.TYPE_TEXT_FLAG_MULTI_LINE or
             InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        // Enter = SEND (pehle Enter sirf nayi line tha, hukum jata hi
+        // nahi tha). Shift+Enter = nayi line.
+        input.imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
+        input.setOnEditorActionListener { _, actionId, event ->
+            val isEnter = actionId ==
+                android.view.inputmethod.EditorInfo.IME_ACTION_SEND ||
+                (event?.keyCode == android.view.KeyEvent.KEYCODE_ENTER &&
+                    event.action == android.view.KeyEvent.ACTION_DOWN)
+            if (isEnter) {
+                sendComposer(shiftPressed = event?.isShiftPressed == true)
+                true
+            } else false
+        }
+        input.setOnKeyListener { _, keyCode, event ->
+            if (keyCode == android.view.KeyEvent.KEYCODE_ENTER &&
+                event.action == android.view.KeyEvent.ACTION_DOWN &&
+                !event.isShiftPressed) {
+                sendComposer(shiftPressed = false)
+                true
+            } else false
+        }
         composer.addView(input, Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
         sendBtn = Ui.text(this, "➤", 20f, p.onAccent, bold = true)
@@ -488,18 +554,29 @@ class MainActivity : Activity() {
         sendBtn.background = Ui.gradientCircle()
         sendBtn.layoutParams = LinearLayout.LayoutParams(Ui.dp(this, 46), Ui.dp(this, 46))
         sendBtn.setOnClickListener {
-            if (busy) {
+            if (busy && input.text.toString().trim().isEmpty()) {
                 AgentState.stopped = true
                 AgentState.paused = false
                 addStep("⏹ Tum ne kaam rok diya.")
-            } else {
-                val text = input.text.toString().trim()
-                if (text.isNotEmpty() || pendingAtts.isNotEmpty()) {
-                    input.setText("")
-                    popAnimate(sendBtn)
-                    sendMessage(text)
-                }
-            }
+            } else sendComposer(shiftPressed = false)
+        }
+        micBtn.setOnLongClickListener {
+            // Long-press mic = mic bilkul OFF (tap = suno/bhej do)
+            Prefs.setMicEnabled(this, false)
+            val off = ExecutionGuard.onMicOff(heardPartial, busy)
+            cancelChatListen?.invoke(); cancelChatListen = null
+            chatListening = false
+            voiceState = VoiceFlow.State.IDLE
+            updateMicIcon()
+            if (off.dispatchHeard != null) {
+                input.setText(off.dispatchHeard)
+                heardPartial = ""
+                sendComposer(shiftPressed = false)
+            } else Toast.makeText(this,
+                if (busy) "Mic band hai 🔇 — kaam jaari hai"
+                else "Mic band hai 🔇 (tap = suno)",
+                Toast.LENGTH_SHORT).show()
+            true
         }
         composer.addView(sendBtn)
         composerWrap.addView(composer)
@@ -661,11 +738,19 @@ class MainActivity : Activity() {
      * Risky hukum par pehle ijazat — notification + chat me sawal.
      */
     private fun drainQueue() {
+        if (drainingQueue || busy || !Offline.isOnline(this)) return
+        drainingQueue = true
+        try { drainQueueInner() } finally { drainingQueue = false }
+    }
+
+    private fun drainQueueInner() {
         if (busy || !Offline.isOnline(this)) return
         val items = try { OfflineQueue.list(this) } catch (e: Exception) { return }
         if (items.isEmpty()) { updateQueueChip(); return }
         val item = items.first()
         if (item.risky) {
+            // Aik hi risky hukum ka prompt baar baar nahi (loop guard)
+            if (!promptedQueueIds.add(item.id)) return
             OfflineQueue.notify(this, "🕐 Queue wala hukum ijazat mangta hai",
                 item.text.take(90))
             runOnUiThread {
@@ -673,6 +758,7 @@ class MainActivity : Activity() {
                     "is liye pehle tumhari ijazat chahiye:\n\"" + item.text +
                     "\"\nChalaun?", animate = true)
                 val yes = actionBtn("▶ Haan chalao") {
+                    promptedQueueIds.remove(item.id)
                     OfflineQueue.remove(this, item.id)
                     updateQueueChip()
                     executingQueuedId = item.id
@@ -680,6 +766,7 @@ class MainActivity : Activity() {
                 }
                 chatBox.addView(yes)
                 val no = actionBtn("✕ Cancel karo") {
+                    promptedQueueIds.remove(item.id)
                     OfflineQueue.remove(this, item.id)
                     updateQueueChip()
                     addBubble("ai", "Queue wala hukum cancel kar diya.",
@@ -706,12 +793,37 @@ class MainActivity : Activity() {
             val cb = object : android.net.ConnectivityManager
                 .NetworkCallback() {
                 override fun onAvailable(network: android.net.Network) {
-                    main.postDelayed({ drainQueue() }, 1200)
+                    onNetChanged(true)
+                }
+                override fun onLost(network: android.net.Network) {
+                    onNetChanged(false)
+                }
+                override fun onCapabilitiesChanged(
+                    network: android.net.Network,
+                    caps: android.net.NetworkCapabilities) {
+                    onNetChanged(caps.hasCapability(
+                        android.net.NetworkCapabilities
+                            .NET_CAPABILITY_INTERNET))
                 }
             }
             cm.registerDefaultNetworkCallback(cb)
             netCallback = cb
         } catch (e: Exception) { }
+    }
+
+    /**
+     * Net tabdeeli debounce: callback baar baar fire ho to aik hi
+     * action; queue sirf offline->online par drain (NetGuard).
+     */
+    private fun onNetChanged(online: Boolean) {
+        netRunnable?.let { main.removeCallbacks(it) }
+        val r = Runnable {
+            runOnUiThread { updateOfflineChip() }
+            if (netGuard.onState(online, System.currentTimeMillis()))
+                drainQueue()
+        }
+        netRunnable = r
+        main.postDelayed(r, 900)
     }
 
     private fun updateCallChip() {
@@ -1586,6 +1698,29 @@ class MainActivity : Activity() {
         }
     }
 
+    /**
+     * Box ka hukum bhejo — Enter, send button aur voice final teeno
+     * yahin se. Busy ho to text box me MEHFOOZ rehta hai (ghayab nahi),
+     * wajah saaf milti hai.
+     */
+    private fun sendComposer(shiftPressed: Boolean) {
+        val text = input.text.toString().trim()
+        if (text.isEmpty() && pendingAtts.isEmpty()) return
+        val r = VoiceFlow.onEnter(text, busy, shiftPressed)
+        when (r.action) {
+            VoiceFlow.Action.SEND_NOW -> {
+                input.setText("")
+                heardPartial = ""
+                voiceState = VoiceFlow.State.IDLE
+                popAnimate(sendBtn)
+                sendMessage(r.text)
+            }
+            VoiceFlow.Action.KEEP_IN_BOX ->
+                Toast.makeText(this, r.message, Toast.LENGTH_LONG).show()
+            else -> { }
+        }
+    }
+
     // ================= Voice input (composer) =================
     // Wahi mic toggle jo bubble badge par hai — dono sync rehte hain.
     private var cancelChatListen: (() -> Unit)? = null
@@ -1609,95 +1744,143 @@ class MainActivity : Activity() {
         micBtn.setTextColor(if (on) p.onAccent else p.text)
     }
 
+    /**
+     * Mic tap = SUNO (toggle ka purana jhanjhat khatam: pehle mic pehle
+     * se ON ho to tap use OFF kar deta tha, user samajhta tha sun nahi
+     * raha). Sunte hue tap = "bas, bhej do". Long-press = mic OFF.
+     */
     private fun voiceInput() {
-        val nowOn = !Prefs.micEnabled(this)
-        Prefs.setMicEnabled(this, nowOn)
-        micBtn.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
-        updateMicIcon()
-        if (!nowOn) {
-            cancelChatListen?.invoke(); cancelChatListen = null
-            chatListening = false
-            input.hint = "Mic band hai — 🎙️ dabao to sunoon ga"
-            Toast.makeText(this, "Mic band hai 🔇", Toast.LENGTH_SHORT).show()
-            return
+        micBtn.performHapticFeedback(
+            android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+        val r = VoiceFlow.onMicTap(voiceState, heardPartial)
+        when (r.action) {
+            VoiceFlow.Action.SEND_NOW -> {
+                // Suna hua hukum box me daal kar foran bhejo
+                cancelChatListen?.invoke(); cancelChatListen = null
+                chatListening = false
+                input.setText(r.text)
+                input.setSelection(input.text.length)
+                voiceState = VoiceFlow.State.HEARD
+                sendComposer(shiftPressed = false)
+            }
+            VoiceFlow.Action.STOP_LISTEN -> {
+                cancelChatListen?.invoke(); cancelChatListen = null
+                chatListening = false
+                voiceState = VoiceFlow.State.IDLE
+                micBtn.animate().scaleX(1f).scaleY(1f)
+                    .setDuration(300).start()
+                input.hint = "Mahar AI ko hukum do… (mic dabao to sunoon ga)"
+            }
+            else -> {
+                if (!Perms.micOn(this)) {
+                    Prefs.setMicEnabled(this, true)
+                    Perms.requestMic(this)
+                    showVoiceError("Microphone ki permission nahi hai — " +
+                        "permission do, phir mic dabao, main sunoon ga 🎙️")
+                    return
+                }
+                Prefs.setMicEnabled(this, true)
+                updateMicIcon()
+                listenChat()
+            }
         }
-        if (!Perms.micOn(this)) {
-            Perms.requestMic(this)
-            Toast.makeText(this, "Microphone ki permission do, phir bol sakte ho.",
-                Toast.LENGTH_LONG).show()
-            return
+    }
+
+    /** Voice error: wajah saaf Roman Urdu + retry button chat me. */
+    private fun showVoiceError(msg: String) {
+        voiceState = VoiceFlow.State.ERROR
+        input.hint = msg
+        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+        runOnUiThread {
+            addBubble("ai", "🎙️ $msg", animate = true)
+            val retry = actionBtn("🔄 Dobara suno") { voiceInput() }
+            chatBox.addView(retry)
+            scrollToBottom()
         }
-        Toast.makeText(this, "Sun raha hoon 🎙️", Toast.LENGTH_SHORT).show()
-        listenChat()
     }
 
     private fun listenChat() {
-        if (!Prefs.micEnabled(this) || chatListening || busy) return
+        if (chatListening) return
+        if (busy) {
+            Toast.makeText(this, "Kaam chal raha hai — khatam hote hi " +
+                "mic dabao, ya hukum likh kar Enter dabao (box me " +
+                "mehfooz rahega).", Toast.LENGTH_LONG).show()
+            return
+        }
         Voice.stopSpeaking()
         chatListening = true
+        voiceState = VoiceFlow.State.LISTENING
+        heardPartial = ""
+        voiceBaseText = input.text.toString().trim()
+        // Listening state FORAN saaf dikhe: mic bara + hint + status
+        micBtn.text = "🎙️"
+        micBtn.background = Ui.gradientCircle()
+        micBtn.setTextColor(p.onAccent)
+        micBtn.animate().scaleX(1.3f).scaleY(1.3f).setDuration(300).start()
+        input.hint = "🎙️ Sun raha hoon… bolo (tap = bhej do)"
+        showStatus("🎙️ Sun raha hoon… bolo")
         micTimeout?.let { main.removeCallbacks(it) }
         micTimeout = Runnable {
-            if (chatListening) {
-                cancelChatListen?.invoke(); cancelChatListen = null
-                chatListening = false
-                micBtn.animate().scaleX(1f).scaleY(1f).setDuration(300).start()
-                input.hint = "Mahar AI ko hukum do… (mic dobara dabao)"
-                Toast.makeText(this,
-                    "Kuch suna nahi — mic band kar diya, dobara dabao 🎙️",
-                    Toast.LENGTH_SHORT).show()
-            }
+            if (!chatListening) return@Runnable
+            // Timeout par suna hua hukum CANCEL nahi — mukammal karo
+            val heard = heardPartial.trim()
+            cancelChatListen?.invoke(); cancelChatListen = null
+            chatListening = false
+            val r = VoiceFlow.onTimeoutOrError(heard, busy,
+                "Kuch suna nahi — mic dabao aur dobara bolo 🎙️")
+            handleVoiceResult(r)
         }
         main.postDelayed(micTimeout!!, 20000)
-        micBtn.animate().scaleX(1.3f).scaleY(1.3f).setDuration(300).start()
-        input.hint = "Sun raha hoon… bolo"
         cancelChatListen = Voice.listenOnce(this,
             onState = { state ->
                 if (state == "listening") return@listenOnce
                 micTimeout?.let { main.removeCallbacks(it) }
                 chatListening = false
-                micBtn.animate().scaleX(1f).scaleY(1f).setDuration(300).start()
-                input.hint = if (Prefs.micEnabled(this)) "Mahar AI ko hukum do…"
-                    else "Mic band hai — 🎙️ dabao to sunoon ga"
-                if (state.startsWith("error:") && Prefs.micEnabled(this)) {
-                    val parts = state.removePrefix("error:").split(":", limit = 2)
-                    val kind = try { Voice.ErrorKind.valueOf(parts[0]) }
-                        catch (e: Exception) { Voice.ErrorKind.RETRY_FAST }
-                    val msg = parts.getOrNull(1) ?: ""
-                    val delay = Voice.retryDelayMs(kind, 1)
-                    if (delay < 0) {
-                        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
-                    } else {
-                        // Khamoshi/busy — mic ON hai to khud dobara suno
-                        input.hint = msg
-                        main.postDelayed({ listenChat() }, delay)
-                    }
+                micBtn.animate().scaleX(1f).scaleY(1f)
+                    .setDuration(300).start()
+                updateMicIcon()
+                if (state.startsWith("error:")) {
+                    val parts = state.removePrefix("error:")
+                        .split(":", limit = 2)
+                    val msg = if (parts.size == 2) parts[1] else parts[0]
+                    // Kuch suna tha to error par bhi hukum mukammal
+                    val r = VoiceFlow.onTimeoutOrError(
+                        heardPartial, busy, msg)
+                    handleVoiceResult(r)
                 }
             },
             onResult = { text ->
                 if (Voice.isSpeaking() &&
                     Voice.isEcho(text, Voice.currentSpokenText()) &&
                     !Voice.isStopCommand(text)) {
+                    voiceState = VoiceFlow.State.IDLE
                     main.postDelayed({ listenChat() }, 500)
                     return@listenOnce
                 }
                 if (Voice.isSpeaking()) Voice.stopSpeaking()
                 if (Voice.isStopCommand(text)) {
+                    voiceState = VoiceFlow.State.IDLE
                     input.hint = "Ruk gaya 🤐 — bolo…"
                     main.postDelayed({ listenChat() }, 500)
                     return@listenOnce
                 }
                 if (Voice.isMicOffCommand(text)) {
                     Prefs.setMicEnabled(this, false)
+                    voiceState = VoiceFlow.State.IDLE
                     updateMicIcon()
                     input.hint = "Mic band hai — 🎙️ dabao to sunoon ga"
-                    Toast.makeText(this, "Mic band hai 🔇", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Mic band hai 🔇",
+                        Toast.LENGTH_SHORT).show()
                     return@listenOnce
                 }
-                sendMessage(text)
+                val full = listOf(voiceBaseText, text)
+                    .filter { it.isNotBlank() }.joinToString(" ")
+                handleVoiceResult(VoiceFlow.onFinal(full, busy))
                 // Jawab ke baad mic ON ho to phir suno
                 main.postDelayed({
                     fun check() {
-                        if (!Prefs.micEnabled(this)) return
+                        if (!Prefs.micEnabled(this) ||
+                            voiceState == VoiceFlow.State.LISTENING) return
                         if (busy) main.postDelayed({ check() }, 1200)
                         else listenChat()
                     }
@@ -1711,9 +1894,37 @@ class MainActivity : Activity() {
                     Voice.stopSpeaking()
                     input.hint = "Ruk gaya 🤐 — bolo…"
                 } else {
-                    input.hint = "🎙️ $partial…"
+                    // Live partial alfaaz seedha TYPE BOX me
+                    heardPartial = partial
+                    val shown = listOf(voiceBaseText, partial)
+                        .filter { it.isNotBlank() }.joinToString(" ")
+                    input.setText(shown)
+                    input.setSelection(input.text.length)
+                    input.hint = "🎙️ Sun raha hoon… (tap = bhej do)"
                 }
             })
+    }
+
+    /** VoiceFlow ka faisla UI par lagao. */
+    private fun handleVoiceResult(r: VoiceFlow.Result) {
+        voiceState = r.state
+        when (r.action) {
+            VoiceFlow.Action.SEND_NOW -> {
+                input.setText(r.text)
+                input.setSelection(input.text.length)
+                heardPartial = ""
+                sendComposer(shiftPressed = false)
+            }
+            VoiceFlow.Action.KEEP_IN_BOX -> {
+                input.setText(r.text)
+                input.setSelection(input.text.length)
+                Toast.makeText(this, r.message, Toast.LENGTH_LONG).show()
+            }
+            VoiceFlow.Action.SHOW_ERROR -> showVoiceError(r.message)
+            else -> { }
+        }
+        if (r.action != VoiceFlow.Action.SHOW_ERROR)
+            input.hint = "Mahar AI ko hukum do…"
     }
 
     // ================= Agent loop =================
@@ -2027,12 +2238,18 @@ class MainActivity : Activity() {
             // (bina internet/AI key). Har hukum ka result alag line.
             val multiParts = JarvisClone.splitCommands(lastUserText)
             if (multiParts.size > 1) {
-                val results = multiParts.map { part ->
-                    JarvisClone.handleInstant(this, part)
+                var anyInstant = false
+                val results = MultiTask.runSequence(multiParts) { part ->
+                    AgentState.updateStatus("Kaam chal raha hai: $part")
+                    addStep("▶ $part")
+                    val r = JarvisClone.handleInstant(this, part)
                         ?: Jarvis.handleLocal(this, part)
+                    if (r != null) anyInstant = true
+                    Thread.sleep(350)
+                    r
                 }
-                if (results.all { it != null }) {
-                    finishAnswer(chat, results.joinToString("\n"))
+                if (anyInstant) {
+                    finishAnswer(chat, MultiTask.report(results))
                     return
                 }
             }
@@ -2361,6 +2578,8 @@ class MainActivity : Activity() {
         } finally {
             AgentState.end()
             setBusy(false)
+            // Queue me ruka hukum (popup mic wala bhi) ab chalao
+            main.postDelayed({ drainQueue() }, 900)
         }
     }
 
@@ -2418,7 +2637,55 @@ class MainActivity : Activity() {
     private fun parseTool(reply: String): JSONObject? = ToolProtocol.parse(reply)
 
     // ================= Tools =================
+    /**
+     * Tool watchdog: har tool ki had (ToolGuard) + progress heartbeat.
+     * Lambe task freeze nahi honge — had guzre to cancel + wajah +
+     * retry ka rasta. Confirmation ka intezaar timeout me nahi ginta.
+     */
     private fun executeTool(tool: JSONObject): String {
+        val name = tool.optString("tool")
+        val timeout = ToolGuard.timeoutMs(name)
+        val exec = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+            Thread(r, "mahar-tool-$name").apply { isDaemon = true }
+        }
+        val started = System.currentTimeMillis()
+        AgentState.beat()
+        val future = exec.submit<String> { executeToolInner(tool) }
+        try {
+            while (true) {
+                try {
+                    return future.get(5, TimeUnit.SECONDS)
+                } catch (e: java.util.concurrent.TimeoutException) {
+                    val elapsed = System.currentTimeMillis() - started
+                    AgentState.beat()
+                    if (elapsed > 8000)
+                        addStep(ToolGuard.progressNote(name, elapsed))
+                    if (AgentState.stopped) {
+                        future.cancel(true)
+                        return "Kaam rok diya gaya hai."
+                    }
+                    if (elapsed > timeout &&
+                        !AgentState.waitingConfirm) {
+                        future.cancel(true)
+                        addStep("⏱️ $name atak gaya tha — rok diya, " +
+                            "dobara try kar sakte ho.")
+                        return "⏱️ TOOL TIMEOUT: $name ${timeout / 1000}s " +
+                            "me mukammal nahi hua, rok diya gaya hai " +
+                            "(freeze nahi). Screen dobara parh kar " +
+                            "chhota step try karo, ya wahi tool aik " +
+                            "daar dobara bhejo."
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            return "Tool mein masla aya (${e.javaClass.simpleName}). " +
+                "Dusra tareeqa try karo."
+        } finally {
+            exec.shutdownNow()
+        }
+    }
+
+    private fun executeToolInner(tool: JSONObject): String {
         val name = tool.optString("tool")
         return try {
             when (name) {
@@ -2468,7 +2735,16 @@ class MainActivity : Activity() {
                     // baad auto-resume.
                     if (pkg.contains("facebook") ||
                         pkg.contains("katana")) {
-                        if (FbStudio.looksLoggedOut(text)) {
+                        // LIVE-CHECK: faisla sirf abhi parhi screen se;
+                        // UNKNOWN ho to expiry ka daawa bilkul nahi.
+                        val verdict = FbStudio.loginVerdict(
+                            text, System.currentTimeMillis())
+                        if (verdict == LoginState.Verdict.UNKNOWN) {
+                            addStep("🔐 Login halat pakki nahi — " +
+                                "andaze se expire nahi kahoon ga, " +
+                                "screen se aage barhta hoon.")
+                        }
+                        if (verdict == LoginState.Verdict.LOGGED_OUT) {
                             FbStudio.savePending(this, lastUserText)
                             addStep("🔐 Facebook login nahi hai — " +
                                 "kaam save kar liya, login ke baad " +
@@ -2483,7 +2759,7 @@ class MainActivity : Activity() {
                         }
                         val pending = FbStudio.pendingTask(this)
                         if (pending != null &&
-                            FbStudio.looksLoggedIn(text)) {
+                            verdict == LoginState.Verdict.LOGGED_IN) {
                             FbStudio.clearPending(this)
                             addStep("🔓 Login ho gaya — save kiya " +
                                 "kaam jaari kar raha hoon.")
@@ -2594,6 +2870,19 @@ class MainActivity : Activity() {
         if (pkg != null && !Prefs.isAllowed(this, pkg))
             return "\"${appLabel(pkg)}\" Settings me block hai. " +
                 "Block hatao, phir hukum do."
+        val sharePlatform = PublishGuard.platformOf(pkg ?: "")
+        val fileKey = PublishGuard.fileKey(media.name, media.size,
+            media.dateAdded)
+        if (pkg != null && FbStudio.isDuplicate(this, sharePlatform,
+                caption, fileKey)) {
+            return "⛔ DUPLICATE GUARD: yehi file" +
+                (if (caption.isNotBlank()) "+caption" else "") +
+                " pichle 48 ghante me $sharePlatform par bheji ja " +
+                "chuki hai. Dobara nahi bheji. User ko batao; jaan " +
+                "boojh kar hai to caption badal kar hukum de."
+        }
+        lastSharedFileKey = fileKey
+        if (caption.isNotBlank()) lastTypedText = caption
         addStep("📤 Folder se share kar raha hoon: ${media.name}")
         val send = Intent(Intent.ACTION_SEND).apply {
             type = media.mime
@@ -2647,6 +2936,16 @@ class MainActivity : Activity() {
             return "\"${appLabel(pkg)}\" tum ne Settings me block ki hui " +
                 "hai. Block hatao, phir hukum do."
         }
+        val latestPlatform = PublishGuard.platformOf(pkg ?: "")
+        val latestKey = PublishGuard.fileKey(video.name, video.size,
+            video.dateAdded)
+        if (pkg != null && FbStudio.isDuplicate(this, latestPlatform,
+                lastTypedText, latestKey)) {
+            return "⛔ DUPLICATE GUARD: yehi video pichle 48 ghante " +
+                "me $latestPlatform par bheji ja chuki hai. Dobara " +
+                "nahi bheji. User ko batao."
+        }
+        lastSharedFileKey = latestKey
         addStep("🎬 Folder se video utha raha hoon: ${video.name}")
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "video/*"
@@ -2704,18 +3003,20 @@ class MainActivity : Activity() {
                 "\"$target\" dabaoon? ($why)")
             if (!ok) return "User ne ijazat nahi di. \"$target\" nahi dabaya. User ko batao ke ruk gaya hoon."
         }
-        // FB ZERO-DUPLICATE GUARD: wahi caption 48h me dobara nahi
+        // ZERO-DUPLICATE GUARD (ALL platforms): wahi caption+file
+        // 48h me dobara publish nahi — FB/IG/YT/TikTok/WhatsApp sab.
         val pkgNow = svc.currentPackage()
-        val isFbPublish = (pkgNow.contains("facebook") ||
-            pkgNow.contains("katana")) &&
-            listOf("post", "share", "publish").any {
-                target.lowercase().contains(it) }
-        if (isFbPublish && lastTypedText.isNotBlank() &&
-            FbStudio.isDuplicate(this, lastTypedText, "")) {
-            addStep("♻️ Duplicate guard: yehi caption 48 ghante me " +
-                "pehle publish ho chuka hai — rok diya.")
-            return "⛔ DUPLICATE GUARD: yehi caption pichle 48 " +
-                "ghante me Facebook par publish ho chuka hai. " +
+        val platform = PublishGuard.platformOf(pkgNow)
+        val isPublish = PublishGuard.isPublishTap(pkgNow, target)
+        if (isPublish &&
+            (lastTypedText.isNotBlank() ||
+                lastSharedFileKey.isNotBlank()) &&
+            FbStudio.isDuplicate(this, platform, lastTypedText,
+                lastSharedFileKey)) {
+            addStep("♻️ Duplicate guard: yehi caption/file 48 ghante " +
+                "me $platform par pehle publish ho chuka hai — rok diya.")
+            return "⛔ DUPLICATE GUARD: yehi caption/file pichle 48 " +
+                "ghante me $platform par publish ho chuka hai. " +
                 "Dobara publish NAHI kiya. User ko batao; agar " +
                 "jaan boojh kar dobara hai to caption badal kar " +
                 "phir hukum de."
@@ -2723,13 +3024,33 @@ class MainActivity : Activity() {
         addStep("👆 \"$target\" daba raha hoon…")
         OverlayService.show(this)
         val before = Harness.perceive(this)
-        val ok = svc.tapText(target)
+        val tapResult = svc.tapTextVerified(target)
+        val ok = tapResult == "ok"
+        if (tapResult == "ambiguous") {
+            addStep("⛔ Screen par \"$target\" jaisi kai jagah hain — " +
+                "ghalat tap se bachne ke liye ruk gaya.")
+            return "⛔ AMBIGUOUS TAP: screen par \"$target\" se milti " +
+                "kai jagah hain, ghalat dabne ke dar se tap NAHI kiya. " +
+                "screen_read ki numbered list se tap_number use karo:\n" +
+                PhoneHarness.formatElements(svc.elements())
+        }
+        if (tapResult == "moved") {
+            addStep("⛔ Element tap se pehle hil gaya — tap abort.")
+            return "⛔ CHECK-THEN-ACT: \"$target\" tap se pehle hil/" +
+                "gayab ho gaya (scroll/loading). Tap abort kar diya. " +
+                "Nayi screen parh kar sahi jagah chuno:\n" +
+                svc.screenText().take(1200) + "\n" +
+                PhoneHarness.formatElements(svc.elements())
+        }
         pause(750)
         val after = Harness.perceive(this)
         val verifyNote = Harness.verifyChange(before, after)
             ?.let { "\n" + it } ?: ""
-        if (ok && isFbPublish && lastTypedText.isNotBlank())
-            FbStudio.recordPublished(this, lastTypedText, "")
+        if (ok && isPublish &&
+            (lastTypedText.isNotBlank() ||
+                lastSharedFileKey.isNotBlank()))
+            FbStudio.recordPublished(this, platform, lastTypedText,
+                lastSharedFileKey)
         lastResultTainted = true
         return if (ok) {
             "Daba diya. Nayi screen:\n" + svc.screenText().take(1500) +
@@ -3009,6 +3330,12 @@ class MainActivity : Activity() {
 
     // ================= Confirmation =================
     private fun confirmBlocking(question: String): Boolean {
+        AgentState.waitingConfirm = true
+        try { return confirmBlockingInner(question) }
+        finally { AgentState.waitingConfirm = false }
+    }
+
+    private fun confirmBlockingInner(question: String): Boolean {
         val overlay = OverlayService.instance
         if (overlay != null && OverlayService.isShowing()) {
             return overlay.askConfirm(question)

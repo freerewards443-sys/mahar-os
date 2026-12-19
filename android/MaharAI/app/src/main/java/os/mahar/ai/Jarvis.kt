@@ -209,6 +209,16 @@ object Jarvis {
                 addFavorite(ctx, raw.substringAfter("banao").trim()
                     .ifBlank { history(ctx).firstOrNull() ?: "" })
             else -> {
+                // "2 ghante ka alarm" = ab se 2 ghante baad
+                val relMins = RelativeAlarm.parseMinutes(raw)
+                if (relMins != null) {
+                    val cal = Calendar.getInstance()
+                    val (h, m) = RelativeAlarm.targetHourMinute(
+                        cal.get(Calendar.HOUR_OF_DAY),
+                        cal.get(Calendar.MINUTE), relMins)
+                    return setAlarm(ctx, h, m,
+                        "Mahar AI alarm (${relMins} minute baad)")
+                }
                 val timer = Regex("(\\d+)\\s*(minute|min).*timer|" +
                     "timer.*?(\\d+)\\s*(minute|min)").find(t)
                 val alarm = Regex("alarm.*?(\\d{1,2})[:\\s](\\d{2})|" +

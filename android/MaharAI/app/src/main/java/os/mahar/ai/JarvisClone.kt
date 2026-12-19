@@ -48,11 +48,7 @@ object JarvisClone {
         "Ye hissa tum khud likho, phir mujhe wapas de do."
 
     // ---------- Multi-command ek saans (pure) ----------
-    fun splitCommands(raw: String): List<String> {
-        val parts = raw.split(Regex("\\s+(?:aur phir|phir|aur|and then|and)\\s+|;"))
-            .map { it.trim().trim(',', '.') }.filter { it.length >= 3 }
-        return if (parts.size in 2..4) parts else listOf(raw.trim())
-    }
+    fun splitCommands(raw: String): List<String> = MultiTask.split(raw)
 
     // ---------- Contact nickname/typo match (pure) ----------
     fun levenshtein(a: String, b: String): Int {
@@ -158,6 +154,22 @@ object JarvisClone {
         val en = isEnglish(raw)
         fun done(ur: String, eng: String) = lehja(ctx, if (en) eng else ur, en)
         return when {
+            t.contains("screenshot") -> {
+                val svc = MaharAccessibilityService.instance
+                if (svc == null)
+                    "❌ Screenshot ke liye App Control (Accessibility) " +
+                        "ON karo — Settings > Accessibility > Mahar AI."
+                else svc.saveScreenshot(ctx)
+            }
+            t.contains("camera") &&
+                (t.contains("pic") || t.contains("photo") ||
+                 t.contains("tasveer") || t.contains("nikalo")) ->
+                cameraPhoto(ctx)
+            t.contains("camera") && t.contains("kholo") ->
+                openKnownApp(ctx, "camera") ?: cameraPhoto(ctx)
+            (t.contains("kholo") || t.endsWith(" open") ||
+                t.startsWith("open ")) ->
+                openAppFromCommand(ctx, t)
             t.contains("volume") && (t.contains("barhao") || t.contains("up") ||
                 t.contains("zyada") || t.contains("tez")) ->
                 adjustVolume(ctx, 2)?.let { done("Volume barha diya, ab $it%.",
@@ -214,6 +226,47 @@ object JarvisClone {
                 CallDiag.summaryText(ctx)
             else -> null
         }
+    }
+
+    private fun cameraPhoto(ctx: Context): String {
+        return try {
+            val i = Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ctx.startActivity(i)
+            Thread.sleep(1800)
+            val svc = MaharAccessibilityService.instance
+            val tapped = svc?.let {
+                listOf("Shutter", "Capture", "Take photo", "Photo")
+                    .any { label -> it.tapTextVerified(label) == "ok" }
+            } ?: false
+            if (tapped) "📷 Camera khola aur pic nikal li."
+            else "📷 Camera khol diya — shutter tum dabao " +
+                "(auto shutter is phone par nahi mila)."
+        } catch (e: Exception) {
+            "❌ Camera nahi khula (${e.javaClass.simpleName})."
+        }
+    }
+
+    private fun openKnownApp(ctx: Context, name: String): String? {
+        val pkg = AppMastery.knownPackage(name) ?: return null
+        val launch = ctx.packageManager.getLaunchIntentForPackage(pkg)
+            ?: return "❌ $name app install nahi hai."
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return try {
+            ctx.startActivity(launch)
+            Thread.sleep(900)
+            "📱 $name khol diya."
+        } catch (e: Exception) {
+            "❌ $name nahi khula (${e.javaClass.simpleName})."
+        }
+    }
+
+    private fun openAppFromCommand(ctx: Context, t: String): String? {
+        val name = t.removeSuffix("kholo").removePrefix("open ")
+            .removeSuffix(" open").trim()
+            .removeSuffix("app").trim()
+        if (name.isBlank()) return null
+        return openKnownApp(ctx, name)
     }
 
     private fun adjustVolume(ctx: Context, deltaSteps: Int): Int? = try {

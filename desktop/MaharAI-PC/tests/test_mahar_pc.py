@@ -311,8 +311,8 @@ triggers: darwaza check karo, darwaza band hai
 
 class TestJarvisPC14(unittest.TestCase):
     def test_version_seed_and_planner_limits(self):
-        self.assertEqual(M.VERSION, "1.5")
-        self.assertEqual(len(M.SEED_MEMORY["lessons"]), 37)
+        self.assertEqual(M.VERSION, "1.6")
+        self.assertEqual(len(M.SEED_MEMORY["lessons"]), 39)
         self.assertEqual((M.PLANNER_MAX_STEPS, M.PLANNER_MAX_RETRIES,
                           M.PLANNER_TIMEOUT_SECONDS), (15, 2, 120))
         self.assertTrue(M.planner_guard(list(range(15)))["ok"])
@@ -556,6 +556,201 @@ class TestJarvisPC14(unittest.TestCase):
             srv.shutdown()
             M.set_voice_settings({"enabled": False, "voice_name": "",
                                   "rate": 0.97, "pitch": 1.0})
+
+
+class TestMaharPC16Fixes(unittest.TestCase):
+    """Rehan 10-item list 2026-12-19 ke PC par lagne wale hisay + 39 lessons."""
+
+    def test_39_lessons_topic_f_memory(self):
+        lessons = M.SEED_MEMORY["lessons"]
+        self.assertEqual(len(lessons), 39)
+        self.assertIn("design premium rakho yaar ajeeb lag raha hai", lessons)
+        self.assertIn("hamesha jawab chhota rakho", lessons)
+        # topic f (memory) aakhri lessons: teen qismein, nayi jeet-ti, secret nahi, X/Y
+        tail = " ".join(lessons[-4:])
+        for needle in ["teen qismein", "nayi jeet-ti hai", "Secret memory me kabhi",
+                       "PEHLA (X)"]:
+            self.assertIn(needle, tail)
+
+    def test_2_refresh_loop_guard(self):
+        g = M.RefreshLoopGuard(max_refreshes=3, window_seconds=60, cooldown_seconds=10)
+        self.assertTrue(g.note_state("net", "online", now=0)["allowed"])
+        # wahi state dobara = loop, ignore
+        dup = g.note_state("net", "online", now=1)
+        self.assertFalse(dup["changed"]); self.assertFalse(dup["allowed"])
+        # tez flapping -> cooldown
+        g.note_state("net", "offline", now=2)
+        g.note_state("net", "online", now=3)
+        flap = g.note_state("net", "offline", now=4)
+        self.assertFalse(flap["allowed"]); self.assertGreater(flap["retry_after"], 0)
+        self.assertFalse(g.allow_refresh("net", now=5)["allowed"])
+        self.assertTrue(g.allow_refresh("net", now=100)["allowed"])
+        # refresh hadd window me
+        g2 = M.RefreshLoopGuard(max_refreshes=2, window_seconds=60)
+        self.assertTrue(g2.allow_refresh("upd", now=0)["allowed"])
+        self.assertTrue(g2.allow_refresh("upd", now=1)["allowed"])
+        blocked = g2.allow_refresh("upd", now=2)
+        self.assertFalse(blocked["allowed"]); self.assertIn("loop", blocked["reason"])
+        # update check loop guard (network chhue baghair doosri dafa rukta hai)
+        M.REFRESH_GUARD.reset("update_check")
+        self.assertTrue(M.REFRESH_GUARD.allow_refresh("update_check")["allowed"])
+        for _ in range(6):
+            M.REFRESH_GUARD.allow_refresh("update_check")
+        r = M.check_update()
+        self.assertTrue(r.get("loop_guard")); M.REFRESH_GUARD.reset("update_check")
+        # UI: online listener debounce, reload kabhi nahi, send double-guard
+        for needle in ["addEventListener('online'", "_noteOnline", "_sending"]:
+            self.assertIn(needle, M.UI)
+        self.assertNotIn("location.reload", M.UI)
+
+    def test_3_garbled_roman_urdu_cleanup(self):
+        cases = {
+            "yutub par video upload krdo": "youtube par video upload kar do",
+            "fezbook par poll lagado": "facebook par poll laga do",
+            "kyaaa hai ye ye": "kya hai ye",
+            "watsap par bheijdo plz": "whatsapp par bhej do please",
+            "hogya kaam": "ho gaya kaam",
+        }
+        for raw, want in cases.items():
+            self.assertEqual(M.clean_roman_urdu(raw), want, raw)
+        # link/number/naam nahi badaltay
+        keep = "ye link kholo https://example.com/KrDo123 aur 1500 rupay batao"
+        self.assertIn("https://example.com/KrDo123", M.clean_roman_urdu(keep))
+        self.assertIn("1500", M.clean_roman_urdu(keep))
+        # chat me garbled hukum bhi sahi skill pakarta hai, asal jumla record me
+        r = M.handle_chat("yutub par video upload krdo", mock=True)
+        self.assertEqual(r["skill"], "yt_upload")
+        self.assertEqual(r["cleaned_text"], "youtube par video upload kar do")
+        chat = next(c for c in M.get_chats() if c["id"] == r["chat_id"])
+        self.assertEqual(chat["messages"][0]["content"],
+                         "yutub par video upload krdo")
+
+    def test_5_tool_timeout_recovery(self):
+        import time as _time
+        def slow(name, args, confirmed):
+            _time.sleep(0.6); return {"ok": True, "result": "der se aya"}
+        # ghair-idempotent: timeout, khud retry nahi, pehle verify ki hidayat
+        r = M.run_tool("create_note", {"title": "x", "text": "y"},
+                       timeout=0.05, _runner=slow)
+        self.assertFalse(r["ok"]); self.assertTrue(r["timeout"])
+        self.assertFalse(r["retryable"]); self.assertEqual(r["attempts"], 1)
+        self.assertIn("duplicate", r["recovery"])
+        # idempotent: aik retry, phir recovery jawab
+        calls = []
+        def slow_count(name, args, confirmed):
+            calls.append(1); _time.sleep(0.6); return {"ok": True}
+        r2 = M.run_tool("list_files", timeout=0.05, _runner=slow_count)
+        self.assertTrue(r2["timeout"]); self.assertTrue(r2["retryable"])
+        self.assertEqual(r2["attempts"], 2); self.assertEqual(len(calls), 2)
+        # error par bhi structured recovery, crash nahi
+        def boom(name, args, confirmed):
+            raise RuntimeError("disk full")
+        r3 = M.run_tool("create_note", {}, timeout=2, _runner=boom)
+        self.assertFalse(r3["ok"]); self.assertIn("disk full", r3["message"])
+        self.assertTrue(r3["recovery"])
+        # aam tool pehle ki tarah chalta hai
+        self.assertTrue(M.run_tool("system_status")["ok"])
+
+    def test_7_duplicate_post_guard_48h(self):
+        M._save("post_registry.json", [])
+        t0 = 1_800_000_000.0
+        cap = "Aaj ki best video dekho doston!"
+        self.assertTrue(M.check_duplicate_post(cap, "v.mp4", platform="youtube", now=t0)["allowed"])
+        rec = M.record_post(cap, "v.mp4", platform="youtube", now=t0)
+        self.assertTrue(rec["ok"])
+        # wahi caption (case/space/punct farq) 1 ghante baad = duplicate
+        dup = M.check_duplicate_post("aaj ki  best video dekho doston", "v.mp4",
+                                     platform="youtube", now=t0 + 3600)
+        self.assertTrue(dup["duplicate"]); self.assertFalse(dup["allowed"])
+        self.assertAlmostEqual(dup["retry_after_hours"], 47.0, places=1)
+        # duplicate record dobara nahi banta
+        self.assertFalse(M.record_post(cap, "v.mp4", platform="youtube",
+                                       now=t0 + 3600)["ok"])
+        # dusra platform / dusri file = alag post
+        self.assertTrue(M.check_duplicate_post(cap, "v.mp4", platform="facebook",
+                                               now=t0 + 3600)["allowed"])
+        self.assertTrue(M.check_duplicate_post(cap, "dusri.mp4", platform="youtube",
+                                               now=t0 + 3600)["allowed"])
+        # file bytes hash: naam badle tab bhi wahi file pakri jaye
+        M.record_post("naya caption", file_bytes=b"video-bytes", platform="tiktok", now=t0)
+        self.assertTrue(M.check_duplicate_post(
+            "naya caption", file_bytes=b"video-bytes", platform="tiktok",
+            now=t0 + 60)["duplicate"])
+        # 48 ghante guzar jayein to ijazat
+        self.assertTrue(M.check_duplicate_post(
+            cap, "v.mp4", platform="youtube", now=t0 + 48 * 3600 + 1)["allowed"])
+        # tool route bhi
+        rt = M.run_tool("check_duplicate_post",
+                        {"caption": cap, "file_name": "v.mp4", "platform": "youtube"})
+        self.assertTrue(rt["ok"])
+
+    def test_8_login_live_check_rule(self):
+        # slow/khaali screen par expire kehna mana hai
+        for ev in ["slow load ho raha hai", "khaali screen", "loading spinner", ""]:
+            r = M.assess_login_state(ev)
+            self.assertEqual(r["state"], "unknown", ev)
+            self.assertFalse(r["claim_expired"], ev)
+        self.assertEqual(M.assess_login_state("profile naam aur dashboard dikh raha")["state"],
+                         "logged_in")
+        exp = M.assess_login_state("login page, sign in to continue")
+        self.assertEqual(exp["state"], "expired"); self.assertTrue(exp["claim_expired"])
+        self.assertIn("pending", exp["action"])
+        cap = M.assess_login_state("captcha aa gaya")
+        self.assertEqual(cap["state"], "captcha"); self.assertFalse(cap["claim_expired"])
+        # rule prompt + mock jawab dono me
+        self.assertIn("LIVE check", M.system_prompt("login"))
+        r = M.handle_chat("login expire ho gaya hai na", mock=True)
+        self.assertIn("live check", r["reply"].lower())
+        self.assertIn("slow load", r["reply"].lower())
+
+    def test_9_memory_overwrite_newest_wins(self):
+        r1 = M.set_memory_value("preferences", "zeta jawab andaaz", "lamba tafseeli")
+        self.assertTrue(r1["ok"]); self.assertIsNone(r1["old"])
+        r2 = M.set_memory_value("preferences", "zeta jawab andaaz", "chhota outcome-first")
+        self.assertEqual(r2["old"], "lamba tafseeli")
+        self.assertEqual(r2["new"], "chhota outcome-first")
+        self.assertIn("nayi baat jeeti", r2["message"])
+        # memory me sirf nayi value hai, purani kahin nahi
+        self.assertEqual(M.get_memory()["preferences"]["zeta jawab andaaz"],
+                         "chhota outcome-first")
+        # chat se: yaad rakho: key = value, dobara badlo to nayi jeete
+        M.handle_chat("yaad rakho: zeta rang = neela", mock=True)
+        rc = M.handle_chat("yaad rakho: zeta rang = hara", mock=True)
+        self.assertIn("Badal diya", rc["reply"])
+        self.assertEqual(M.get_memory()["preferences"]["zeta rang"], "hara")
+        # takrati lesson purani ko replace kare, dono na rahen
+        M.add_lesson("jawab lamba rakho hamesha zeta")
+        before = [l for l in M.get_memory()["lessons"] if "zeta" in l]
+        M.add_lesson("jawab chhota rakho hamesha zeta")
+        after = [l for l in M.get_memory()["lessons"] if "zeta" in l]
+        self.assertEqual(after, ["jawab chhota rakho hamesha zeta"])
+        # secret kabhi nahi, chahe hukum ho
+        self.assertFalse(M.set_memory_value("preferences", "mera password", "abc123")["ok"])
+        self.assertFalse(M.add_lesson("hamesha mera otp yaad rakho 123456")["ok"])
+
+    def test_10_categorized_settings_search_ui(self):
+        ids = [s["id"] for s in M.SETTINGS_SECTIONS]
+        self.assertEqual(ids, ["aam", "awaaz", "dimaag", "memory", "safety", "about"])
+        self.assertEqual([s["id"] for s in M.search_settings("awaaz")], ["awaaz"])
+        self.assertEqual([s["id"] for s in M.search_settings("api key")], ["dimaag"])
+        self.assertEqual([s["id"] for s in M.search_settings("duplicate")], ["safety"])
+        self.assertEqual(len(M.search_settings("")), 6)
+        self.assertEqual(M.search_settings("xyzqq"), [])
+        for needle in ["id=setsearch", "filterSettings", "class=setsec",
+                       "Aam — personality", "Awaaz — voice", "Dimaag — API key",
+                       "Memory — pasand", "Safety — confirmation",
+                       "About — version", "v1.6", "wake word"]:
+            self.assertIn(needle, M.UI, needle)
+
+    def test_version_16_everywhere(self):
+        self.assertEqual(M.VERSION, "1.6")
+        self.assertIn("Mahar AI PC 1.6", M.claude_report()["body"])
+        self.assertIn("v1.6", M.UI)
+        # update check khud ko update na bataye (v1.6 = pc-7 expected)
+        self.assertFalse(M.update_available("pc-6"))
+        self.assertFalse(M.update_available("pc-7"))
+        self.assertTrue(M.update_available("pc-8"))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

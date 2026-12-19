@@ -86,20 +86,65 @@ class MaharAccessibilityService : AccessibilityService() {
      * Text wala button dabao. Pehle tap-highlight ring dikhta hai,
      * phir asal click. Return: screen par jagah mili ya nahi.
      */
-    fun tapText(target: String): Boolean {
-        val node = findByText(target) ?: return false
+    /**
+     * Screen settle ka intezaar: scroll/loading ke baad signature ruk
+     * jaye tab aage barho (max ~2.4s). Loading dikhe to zyada ruko.
+     */
+    fun waitSettle(maxMs: Long = 2400) {
+        val sigs = mutableListOf<String>()
+        val deadline = System.currentTimeMillis() + maxMs
+        while (System.currentTimeMillis() < deadline) {
+            val text = screenText()
+            sigs.add(currentPackage() + "|" + text.hashCode())
+            if (TapVerify.isSettled(sigs) &&
+                !TapVerify.looksLoading(text)) return
+            try { Thread.sleep(300) } catch (e: InterruptedException) { return }
+        }
+    }
+
+    /**
+     * Text wala button dabao — DESYNC GUARD: pehle settle, phir target
+     * ki pakki pehchan (ambiguous ho to tap nahi), ring ke baad tap se
+     * FORAN pehle dobara parh kar verify ke wahi element wahi jagah hai;
+     * hila/badla ho to abort (ghalat tap kabhi nahi).
+     * Return: "ok" / "notfound" / "ambiguous" / "moved"
+     */
+    fun tapTextVerified(target: String): String {
+        waitSettle()
+        val labels = elements().map { it.label }
+        when (TapVerify.matchOf(target, labels)) {
+            TapVerify.Match.AMBIGUOUS -> return "ambiguous"
+            TapVerify.Match.NONE -> {
+                // Numbered list me nahi, lekin text screen par ho sakta hai
+                if (findByText(target) == null) return "notfound"
+            }
+            else -> { }
+        }
+        val node = findByText(target) ?: return "notfound"
         val rect = Rect()
         node.getBoundsInScreen(rect)
         if (!rect.isEmpty) {
             OverlayService.showTapRing(rect.centerX(), rect.centerY())
             try { Thread.sleep(250) } catch (e: InterruptedException) { }
         }
-        val clicked = node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-        if (clicked) return true
-        // Click action na chale to gesture se tap karo
-        if (!rect.isEmpty) return gestureTap(rect.centerX().toFloat(), rect.centerY().toFloat())
-        return false
+        // Tap se foran pehle re-read + verify
+        val again = findByText(target) ?: return "moved"
+        val rect2 = Rect()
+        again.getBoundsInScreen(rect2)
+        if (!rect.isEmpty && !rect2.isEmpty &&
+            TapVerify.moved(rect.centerX(), rect.centerY(),
+                rect2.centerX(), rect2.centerY())) return "moved"
+        val clicked = again.performAction(
+            AccessibilityNodeInfo.ACTION_CLICK)
+        if (clicked) return "ok"
+        if (!rect2.isEmpty) return if (gestureTap(
+                rect2.centerX().toFloat(), rect2.centerY().toFloat()))
+            "ok" else "notfound"
+        return "notfound"
     }
+
+    fun tapText(target: String): Boolean =
+        tapTextVerified(target) == "ok"
 
     fun gestureTap(x: Float, y: Float): Boolean {
         val path = Path(); path.moveTo(x, y)
@@ -184,6 +229,7 @@ class MaharAccessibilityService : AccessibilityService() {
                 "(${wanted.pkg} → ${currentPackage()}). Tap abort. " +
                 "Nayi screen parho:\n" +
                 PhoneHarness.formatElements(elements())
+        waitSettle()
         val fresh = elements()
         val now = fresh.firstOrNull {
             it.label.equals(wanted.label, ignoreCase = true) &&
@@ -195,10 +241,17 @@ class MaharAccessibilityService : AccessibilityService() {
             "sahi number chuno:\n" + PhoneHarness.formatElements(fresh)
         OverlayService.showTapRing(now.cx, now.cy)
         try { Thread.sleep(250) } catch (e: InterruptedException) { }
-        val node = findByText(now.label)
-        val clicked = node?.performAction(
-            AccessibilityNodeInfo.ACTION_CLICK) == true
-        if (!clicked) gestureTap(now.cx.toFloat(), now.cy.toFloat())
+        // Ring ke baad FORAN pehle dobara verify: wahi label wahi jagah?
+        // (findByText same-label dusra element daba sakta tha — ab nahi;
+        // verified coordinates par hi tap hota hai.)
+        val recheck = elements().firstOrNull {
+            it.label.equals(now.label, ignoreCase = true) &&
+                !TapVerify.moved(now.cx, now.cy, it.cx, it.cy)
+        } ?: return "⛔ CHECK-THEN-ACT: element [$number] " +
+            "\"${now.label}\" tap se pehle hil gaya (scroll/loading). " +
+            "Tap abort kar diya. Nayi list se sahi number chuno:\n" +
+            PhoneHarness.formatElements(elements())
+        gestureTap(recheck.cx.toFloat(), recheck.cy.toFloat())
         return null
     }
 
@@ -276,6 +329,63 @@ class MaharAccessibilityService : AccessibilityService() {
             }
             file
         } catch (e: Exception) { null }
+    }
+
+    /**
+     * Screenshot nikalo aur gallery (Pictures/Mahar AI) me save karo.
+     * API 30+ accessibility takeScreenshot; warna saaf wajah.
+     * Return: kamyabi ka message ya "❌ wajah".
+     */
+    fun saveScreenshot(ctx: android.content.Context): String {
+        if (android.os.Build.VERSION.SDK_INT < 30)
+            return "❌ Screenshot is purane Android par accessibility " +
+                "se nahi banta — power+volume dabao."
+        val latch = java.util.concurrent.CountDownLatch(1)
+        var bitmap: android.graphics.Bitmap? = null
+        try {
+            takeScreenshot(android.view.Display.DEFAULT_DISPLAY,
+                ctx.mainExecutor,
+                object : TakeScreenshotCallback {
+                    override fun onSuccess(result: ScreenshotResult) {
+                        try {
+                            val buffer = result.hardwareBuffer
+                            val bmp = android.graphics.Bitmap
+                                .wrapHardwareBuffer(buffer, result.colorSpace)
+                            bitmap = bmp?.copy(
+                                android.graphics.Bitmap.Config.ARGB_8888, true)
+                            buffer.close()
+                        } catch (e: Exception) { }
+                        latch.countDown()
+                    }
+                    override fun onFailure(errorCode: Int) {
+                        latch.countDown()
+                    }
+                })
+            latch.await(4, java.util.concurrent.TimeUnit.SECONDS)
+        } catch (e: Exception) {
+            return "❌ Screenshot nahi bana (${e.javaClass.simpleName})."
+        }
+        val bmp = bitmap ?: return "❌ Screenshot nahi bana — " +
+            "shayad secure screen hai (bank/password wali)."
+        return try {
+            val name = "MaharAI-" + System.currentTimeMillis() + ".png"
+            val values = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name)
+                put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
+                if (android.os.Build.VERSION.SDK_INT >= 29)
+                    put(android.provider.MediaStore.Images.Media.RELATIVE_PATH,
+                        "Pictures/Mahar AI")
+            }
+            val uri = ctx.contentResolver.insert(
+                android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                values) ?: return "❌ Gallery me save nahi hua."
+            ctx.contentResolver.openOutputStream(uri)?.use { out ->
+                bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+            }
+            "📸 Screenshot save ho gaya gallery me (Pictures/Mahar AI/$name)"
+        } catch (e: Exception) {
+            "❌ Screenshot save nahi hua (${e.javaClass.simpleName})."
+        }
     }
 
     fun press(key: String): Boolean = when (key.lowercase()) {
