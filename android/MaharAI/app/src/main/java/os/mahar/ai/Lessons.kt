@@ -205,7 +205,7 @@ object Lessons {
             app = app.ifBlank { existing.app }, labels = labels,
             verify = cleanVerify.ifBlank { existing.verify })
         val out = list.filter { it.key != existing.key } + updated
-        return out.takeLast(80) // 44 seed lessons + user ki apni to
+        return out.takeLast(40) to
             if (sameSteps) RecordOutcome.SAME
             else RecordOutcome.VERSION_BUMP
     }
@@ -319,7 +319,7 @@ object Lessons {
 
     private fun saveLessons(ctx: Context, list: List<String>) {
         val arr = JSONArray()
-        list.takeLast(40).forEach { arr.put(it) }
+        list.takeLast(80).forEach { arr.put(it) } // 44 seed + apni
         sp(ctx).edit().putString("lessons", arr.toString()).apply()
     }
 
