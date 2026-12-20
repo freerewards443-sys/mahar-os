@@ -135,6 +135,8 @@ class MainActivity : Activity() {
             main.postDelayed({ startLiveSession() }, 700)
         if (intent?.getBooleanExtra("mic_guide", false) == true)
             main.postDelayed({ micGuide() }, 700)
+        if (intent?.getBooleanExtra("wake_listen", false) == true)
+            main.postDelayed({ wakeListen() }, 900)
         handleAttach(intent)
         handleIncomingIntent(intent)
         if (intent?.getBooleanExtra("show_bubble", false) == true) {
@@ -153,6 +155,8 @@ class MainActivity : Activity() {
             startLiveSession()
         if (intent?.getBooleanExtra("mic_guide", false) == true)
             micGuide()
+        if (intent?.getBooleanExtra("wake_listen", false) == true)
+            main.postDelayed({ wakeListen() }, 600)
         if (intent?.getBooleanExtra("open_browser", false) == true)
             showBrowserPanel(true)
         handleAttach(intent)
@@ -194,6 +198,8 @@ class MainActivity : Activity() {
         main.postDelayed({ drainQueue() }, 800)
         // Wapsi par call report (boli + notification)
         try { CallMode.announcePendingReports(this) } catch (e: Exception) { }
+        // Wake word state sync: toggle ON ho to service zinda rakho
+        try { WakeWordService.sync(this) } catch (e: Exception) { }
         // Mic ON chhoda tha aur bubble nahi hai to chat me hi sunna jaari rakho
         if (Prefs.micEnabled(this) && Perms.micOn(this) && !busy &&
             !OverlayService.isShowing()) {
@@ -888,6 +894,12 @@ class MainActivity : Activity() {
     }
 
     /** Chip/tile/widget/voice — sab ka aik hi start/stop rasta. */
+    /** Wake word se jaga: "Ji Rehan" ke baad mic sunna foran shuru. */
+    private fun wakeListen() {
+        if (!Perms.micOn(this)) { micGuide(); return }
+        if (!busy && !chatListening) listenChat()
+    }
+
     /** Live Session pill se aya: mic permission guide + button. */
     private fun micGuide() {
         if (Perms.micOn(this)) {

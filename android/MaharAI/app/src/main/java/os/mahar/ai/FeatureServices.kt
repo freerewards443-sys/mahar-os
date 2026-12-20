@@ -38,6 +38,36 @@ import javax.crypto.spec.SecretKeySpec
  * baar baar sunta hai, is liye battery zyada lagti hai aur kabhi miss/
  * ghalat bhi ho sakta hai. Default OFF hai.
  */
+/**
+ * Wake state — SINGLE SOURCE (v2.9): Settings/Features/notification
+ * sab yahin se parhte hain, ON/OFF har jagah aik jaisa dikhta hai.
+ */
+object WakeState {
+    @Volatile var serviceAlive = false
+    @Volatile var listening = false
+    @Volatile var lastWakeAt = 0L
+    @Volatile var lastError = ""
+
+    fun statusLine(ctx: Context): String {
+        val on = FeatureToggles.isOn(ctx, "wake_word")
+        val mic = Perms.micOn(ctx)
+        val battery = WakeWordService.batteryUnrestricted(ctx)
+        return when {
+            !on -> "⚪ Wake word OFF hai — ON karo to \"Hello Mahar\" " +
+                "par jagunga."
+            !mic -> "🎙️ Wake word ON hai lekin microphone permission " +
+                "nahi — is liye sun nahi sakta. Neeche button se do."
+            !serviceAlive -> "⚠️ Wake word ON hai lekin service zinda " +
+                "nahi (battery ne band ki hogi) — app khulte hi " +
+                "dobara chalu kar doon ga, battery Unrestricted karo."
+            else -> "🟢 Wake word ON + service zinda + sun raha hoon" +
+                (if (battery) " + battery Unrestricted ✅"
+                 else " — battery abhi restricted hai ⚠️") +
+                ". \"Hello Mahar\" bolo."
+        }
+    }
+}
+
 class WakeWordService : Service() {
 
     private var recognizer: SpeechRecognizer? = null
@@ -46,17 +76,43 @@ class WakeWordService : Service() {
     @Volatile private var listening = false
     private var errorStreak = 0
     private var lastWake = 0L
+    private var localeFlip = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
-        startForeground(NOTIF_ID, buildNotification())
+        WakeState.serviceAlive = true
+        // Microphone FGS type lazmi (Android 14): baghair type ke
+        // service khamoshi se mar jati thi — wake kaam hi nahi karta tha
+        try {
+            if (Build.VERSION.SDK_INT >= 29 && Perms.micOn(this))
+                startForeground(NOTIF_ID, buildNotification(),
+                    android.content.pm.ServiceInfo
+                        .FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            else startForeground(NOTIF_ID, buildNotification())
+        } catch (e: Exception) {
+            try {
+                val nm = getSystemService(NotificationManager::class.java)
+                nm.notify(NOTIF_ID, buildNotification())
+            } catch (e2: Exception) { }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int,
                                 startId: Int): Int {
+        if (intent?.action == ACTION_SIMULATE) {
+            onWake()
+            return START_STICKY
+        }
         if (!FeatureToggles.isOn(this, "wake_word")) {
+            stopSelf(); return START_NOT_STICKY
+        }
+        if (!Perms.micOn(this)) {
+            WakeState.lastError = "mic permission nahi"
+            Notify.show(this, 7104, "🎙️ Wake word: mic permission nahi",
+                "Microphone permission ke baghair \"Hello Mahar\" " +
+                    "sun nahi sakta. Tap karo, permission do.")
             stopSelf(); return START_NOT_STICKY
         }
         // Dobara start par dusra loop NAHI — aik hi sunne wala.
@@ -85,6 +141,8 @@ class WakeWordService : Service() {
     }
 
     override fun onDestroy() {
+        WakeState.serviceAlive = false
+        WakeState.listening = false
         running = false
         listening = false
         main.removeCallbacksAndMessages(null)
@@ -170,10 +228,15 @@ class WakeWordService : Service() {
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                     RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ur-PK")
+                // "Hello Mahar" English hai, "suno mahar" Urdu —
+                // dono locale baari baari, aik par atka na rahe
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE,
+                    if (localeFlip) "en-US" else "ur-PK")
                 .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
             listening = true
+            WakeState.listening = true
+            localeFlip = !localeFlip
             recognizer?.startListening(intent)
         } catch (e: Exception) {
             listening = false
@@ -194,16 +257,121 @@ class WakeWordService : Service() {
         val now = System.currentTimeMillis()
         if (now - lastWake < 8000) return
         lastWake = now
-        Voice.speak(this, "Ji " + Prefs.userName(this).ifBlank { "Rehan" } + "? Main hazir hoon, hukum karo.", force = true)
+        onWake()
+    }
+
+    /**
+     * Jag gaya: "Ji Rehan" + bubble foran + app khule + mic sunna
+     * shuru (wake_listen). Background se activity Android rok de to
+     * full-screen notification rasta. Sach: screen OFF/locked par
+     * Android har app ko rokta hai — unlock ke baad hi khulega.
+     */
+    private fun onWake() {
+        WakeState.lastWakeAt = System.currentTimeMillis()
+        val name = Prefs.userName(this).ifBlank { "Rehan" }
+        Voice.speak(this, "Ji $name, sun raha hoon.", force = true)
+        try { OverlayService.show(this) } catch (e: Exception) { }
+        val open = Intent(this, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra("wake_listen", true)
+        var opened = false
         try {
-            val open = Intent(this, MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             startActivity(open)
+            opened = true
         } catch (e: Exception) { }
+        if (!opened || !OverlayService.canShow(this)) {
+            // Full-screen intent: lock/background me bhi app samne
+            try {
+                val pi = PendingIntent.getActivity(this, 7105, open,
+                    PendingIntent.FLAG_UPDATE_CURRENT or
+                        PendingIntent.FLAG_IMMUTABLE)
+                val nm = getSystemService(NotificationManager::class.java)
+                if (Build.VERSION.SDK_INT >= 26) {
+                    nm.createNotificationChannel(NotificationChannel(
+                        "mahar_wake_alert", "Wake word jagna",
+                        NotificationManager.IMPORTANCE_HIGH))
+                }
+                val notif = NotificationCompat.Builder(
+                        this, "mahar_wake_alert")
+                    .setSmallIcon(R.drawable.ic_stat_mascot)
+                    .setContentTitle("🗣️ Ji $name — sun raha hoon")
+                    .setContentText("Mahar AI jag gaya, hukum bolo.")
+                    .setContentIntent(pi)
+                    .setFullScreenIntent(pi, true)
+                    .setAutoCancel(true)
+                    .setPriority(NotificationCompat.PRIORITY_HIGH)
+                    .build()
+                nm.notify(7106, notif)
+            } catch (e: Exception) { }
+        }
     }
 
     companion object {
         private const val NOTIF_ID = 7101
+        const val ACTION_SIMULATE = "os.mahar.ai.WAKE_SIMULATE"
+
+        fun batteryUnrestricted(ctx: Context): Boolean = try {
+            val pm = ctx.getSystemService(
+                android.os.PowerManager::class.java)
+            pm.isIgnoringBatteryOptimizations(ctx.packageName)
+        } catch (e: Exception) { false }
+
+        /** Battery Unrestricted guide — system screen kholo. */
+        fun openBatteryGuide(ctx: Context) {
+            try {
+                val i = Intent(android.provider.Settings
+                    .ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    android.net.Uri.parse("package:" + ctx.packageName))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                ctx.startActivity(i)
+            } catch (e: Exception) {
+                try {
+                    ctx.startActivity(Intent(android.provider.Settings
+                        .ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (e2: Exception) { }
+            }
+        }
+
+        /**
+         * State sync (v2.9): toggle ON + mic ho to service zinda
+         * rakho (app khulne par bhi — battery ne mari ho to wapas),
+         * OFF ho to band. Har jagah se yahi bulaya jata hai.
+         */
+        fun sync(ctx: Context) {
+            if (!FeatureToggles.isOn(ctx, "wake_word")) {
+                stop(ctx); return
+            }
+            if (!Perms.micOn(ctx)) {
+                WakeState.lastError = "mic permission nahi"
+                return
+            }
+            if (!WakeState.serviceAlive) start(ctx)
+        }
+
+        /** Settings test button: asal wake wala rasta simulate karo. */
+        fun simulate(ctx: Context) {
+            try {
+                val i = Intent(ctx, WakeWordService::class.java)
+                    .setAction(ACTION_SIMULATE)
+                if (Build.VERSION.SDK_INT >= 26)
+                    ctx.startForegroundService(i)
+                else ctx.startService(i)
+            } catch (e: Exception) {
+                // Service na chale to bhi test ka result dikhao
+                Voice.speak(ctx, "Ji " +
+                    Prefs.userName(ctx).ifBlank { "Rehan" } +
+                    ", sun raha hoon.", force = true)
+                try {
+                    ctx.startActivity(Intent(ctx, MainActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        .putExtra("wake_listen", true))
+                } catch (e2: Exception) { }
+            }
+        }
+
         fun start(ctx: Context) {
             try {
                 val intent = Intent(ctx, WakeWordService::class.java)

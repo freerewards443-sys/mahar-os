@@ -196,6 +196,27 @@ class CallLiveFixTest {
         assertTrue(pill.contains("9:00"))
     }
 
+    // ---- Wake word phrases (v2.9) ----
+    @Test fun wakePhrases() {
+        val n = WakeWord.Sensitivity.NORMAL
+        assertTrue(WakeWord.isWake("hello mahar", n))
+        assertTrue(WakeWord.isWake("Hello Mahar!", n))
+        assertTrue(WakeWord.isWake("mahar", n))
+        assertTrue(WakeWord.isWake("suno mahar", n))
+        assertTrue(WakeWord.isWake("mahar suno", n))
+        assertTrue(WakeWord.isWake("hellomahar", n))
+        assertTrue(WakeWord.isWake("hello maher", n))
+        assertTrue(WakeWord.isWake("ہیلو مہار", n))
+        assertTrue(WakeWord.isWake("hello mahar app kholo", n))
+        assertFalse(WakeWord.isWake("hello dost", n))
+        assertFalse(WakeWord.isWake("aaj mausam kaisa hai", n))
+        // LOW par sirf saaf mahar
+        assertTrue(WakeWord.isWake("hello mahar",
+            WakeWord.Sensitivity.LOW))
+        assertFalse(WakeWord.isWake("maher",
+            WakeWord.Sensitivity.LOW))
+    }
+
     // ---- Training 44 lessons ----
     @Test fun seedLessons44Unique() {
         assertEquals(44, Lessons.PC_SEED_LESSONS.size)

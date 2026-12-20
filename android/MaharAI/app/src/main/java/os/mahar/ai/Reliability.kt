@@ -22,7 +22,14 @@ object WakeWord {
     private val EXACT = setOf("mahar", "mahaar", "مہر", "مہار")
     private val NEAR = setOf("maher", "mehar", "mahr", "maharji",
         "mahar ji", "hey mahar", "hi mahar", "o mahar", "aye mahar",
-        "suno mahar", "mahar suno", "mahar bhai")
+        "suno mahar", "mahar suno", "mahar bhai",
+        // v2.9 Rehan report: "Hello Mahar" bol raha, app nahi khul rahi
+        "hello mahar", "hallo mahar", "helo mahar", "hello mahaar",
+        "hello maher", "hello mehar", "suno mahaar", "mahar hello",
+        "ہیلو مہار", "ہیلو مہر", "سنو مہار")
+    /** Baghair space wali garbled shaklein: "hellomahar" waghera. */
+    private val JOINED = listOf("hellomahar", "hellomahaar",
+        "sunomahar", "maharsuno", "heymahar")
 
     /**
      * LOW: sirf saaf alag lafz "mahar" (ghalat jagna kam).
@@ -36,8 +43,12 @@ object WakeWord {
         if (t.isEmpty()) return false
         val words = t.split(" ")
         if (words.any { it in EXACT }) return true
+        val joined = t.replace(" ", "")
+        if (JOINED.any { joined.contains(it) }) return true
         if (s == Sensitivity.LOW) return false
         if (NEAR.any { t == it || t.startsWith("$it ") || t.endsWith(" $it") })
+            return true
+        if (words.any { it in setOf("maher", "mehar", "maharji") })
             return true
         if (s == Sensitivity.NORMAL) return false
         // HIGH: aik harf idhar udhar wali garbled shakl bhi

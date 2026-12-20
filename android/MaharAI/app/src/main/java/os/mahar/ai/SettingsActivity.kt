@@ -743,6 +743,76 @@ class SettingsActivity : Activity() {
         renderSens()
         card.addView(sensRow)
         card.addView(Ui.space(this, 16))
+        // ---- Wake word card (v2.9): state + guide buttons + test ----
+        card.addView(Ui.text(this, "🗣️ Wake word \"Hello Mahar\"",
+            15f, p.text, bold = true))
+        card.addView(Ui.space(this, 4))
+        card.addView(Ui.text(this, WakeState.statusLine(this),
+            13f, p.muted))
+        card.addView(Ui.space(this, 4))
+        card.addView(Ui.text(this,
+            "Sach: screen OFF ya phone locked ho to Android har app " +
+            "ko jagane se rokta hai — wake tab kaam karega jab screen " +
+            "on/unlocked ho, ya unlock karte hi. Ye phone ka recognizer " +
+            "loop hai, dedicated wake engine nahi: kabhi miss ho sakta " +
+            "hai, battery zyada lagti hai.",
+            13f, p.muted))
+        card.addView(Ui.space(this, 10))
+        val wakeOn = FeatureToggles.isOn(this, "wake_word")
+        val wakeToggle = Ui.primaryButton(this, p,
+            if (wakeOn) "⏹ Wake word band karo"
+            else "▶️ Wake word ON karo")
+        wakeToggle.setOnClickListener {
+            FeatureToggles.setOn(this, "wake_word", !wakeOn)
+            if (!wakeOn && !Perms.micOn(this)) {
+                Perms.requestMic(this)
+                Toast.makeText(this,
+                    "🎙️ Pehle microphone permission Allow karo, " +
+                    "phir \"Hello Mahar\" sunoon ga.",
+                    Toast.LENGTH_LONG).show()
+            } else {
+                Toast.makeText(this,
+                    if (!wakeOn) "Wake word ON — \"Hello Mahar\" bolo."
+                    else "Wake word band.",
+                    Toast.LENGTH_LONG).show()
+            }
+            recreate()
+        }
+        card.addView(wakeToggle, Ui.lp())
+        card.addView(Ui.space(this, 8))
+        val wakeTest = Ui.ghostButton(this, p,
+            "🧪 Test: wake simulate karo (Ji Rehan + mic)")
+        wakeTest.setOnClickListener {
+            if (!Perms.micOn(this)) {
+                Perms.requestMic(this)
+                Toast.makeText(this,
+                    "🎙️ Mic permission nahi hai — pehle Allow karo.",
+                    Toast.LENGTH_LONG).show()
+            } else {
+                Toast.makeText(this,
+                    "Wake simulate ho raha hai…",
+                    Toast.LENGTH_SHORT).show()
+                WakeWordService.simulate(this)
+            }
+        }
+        card.addView(wakeTest, Ui.lp())
+        card.addView(Ui.space(this, 8))
+        val batteryBtn = Ui.ghostButton(this, p,
+            if (WakeWordService.batteryUnrestricted(this))
+                "🔋 Battery Unrestricted hai ✅"
+            else "🔋 Battery Unrestricted karo (guide)")
+        batteryBtn.setOnClickListener {
+            WakeWordService.openBatteryGuide(this)
+        }
+        card.addView(batteryBtn, Ui.lp())
+        if (!Perms.micOn(this)) {
+            card.addView(Ui.space(this, 8))
+            val micBtn = Ui.ghostButton(this, p,
+                "🎙️ Microphone permission do")
+            micBtn.setOnClickListener { Perms.requestMic(this) }
+            card.addView(micBtn, Ui.lp())
+        }
+        card.addView(Ui.space(this, 16))
         card.addView(Ui.text(this, "🌸 Online neural Urdu awaaz (sab se achi)",
             15f, p.text, bold = true))
         card.addView(Ui.space(this, 4))
