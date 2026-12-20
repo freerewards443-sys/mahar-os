@@ -102,7 +102,7 @@ object CallDiag {
         CallMode.notify(ctx, "⚠️ Call nahi uthi ($route)",
             "$reason\nCall Mode > Setup check me ja kar theek karo, " +
                 "ya chat me likho: call kyon nahi utha rahe",
-            urgent = true)
+            urgent = true, key = "missed")
         if (speak) {
             try {
                 Voice.speak(ctx, "Call nahi uthi. $reason", force = true)
@@ -529,7 +529,7 @@ class CallWatchService : Service() {
                 "Fallback route se call utha li (acceptRingingCall).")
             CallMode.notify(ctx, "📞 Call Mode baat kar raha hai",
                 "SIM call Mahar AI ne uthai hai. Khud baat karni ho " +
-                    "to Call Mode band karo.")
+                    "to Call Mode band karo.", key = "active")
             handler.postDelayed({
                 CallTalk.speaker(ctx, true)
                 CallConversation.run(ctx, "", "SIM caller",

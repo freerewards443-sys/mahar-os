@@ -54,6 +54,13 @@ class LiveSessionService : Service() {
     private var workStartedAt = 0L
     private var tickCount = 0
     private var ended = false
+    /** Pill action/result/fail line — user ko har step dikhe. */
+    @Volatile private var actionLine = ""
+    /** Guide chahiye: "mic" / "accessibility" — pill tap guide kholta hai. */
+    @Volatile private var guideNeeded: String? = null
+    /** Risky action confirmation ke intezaar me. */
+    @Volatile private var pendingConfirm: LiveAction.Action? = null
+    @Volatile private var pendingCommand = ""
 
     private var wm: WindowManager? = null
     private var pill: TextView? = null
@@ -100,11 +107,10 @@ class LiveSessionService : Service() {
                 "se ON karo.")
             stopSelf(); return
         }
-        if (!Perms.micOn(this)) {
-            toast("🎙️ Live Session ke liye microphone permission chahiye — " +
-                "Mahar AI khol kar permission do.")
-            publishEnded(LiveEndReason.MIC_PERMISSION, 0)
-            stopSelf(); return
+        guideNeeded = when {
+            !Perms.micOn(this) -> "mic"
+            !MaharAccessibilityService.isOn() -> "accessibility"
+            else -> null
         }
         ended = false
         commands = 0
@@ -125,10 +131,30 @@ class LiveSessionService : Service() {
             receiverOn = true
         } catch (e: Exception) { }
         showPill()
-        publish()
+        when (guideNeeded) {
+            "mic" -> {
+                actionLine = "🎙️ Mic permission nahi hai — pill tap " +
+                    "karo, guide khulegi"
+                publish(); updatePill()
+                toast("🎙️ Microphone permission chahiye — laal pill " +
+                    "tap karo, guide khulegi.")
+            }
+            "accessibility" -> {
+                actionLine = "⚠️ App Control OFF hai — screen action " +
+                    "ke liye pill tap karo, guide khulegi"
+                publish(); updatePill()
+                Voice.speak(this, "Live Session shuru, lekin App " +
+                    "Control band hai. Screen par action ke liye " +
+                    "laal pill tap kar ke guide se ON karo.",
+                    force = true)
+            }
+            else -> {
+                publish()
+                Voice.speak(this, "Live Session shuru — $durationMin " +
+                    "minute. Screen dekh kar action karoon ga. Bolo.")
+            }
+        }
         refreshTileAndWidget()
-        Voice.speak(this, "Live Session shuru — $durationMin minute. " +
-            "Bolo, sun raha hoon. Band karna ho to kaho: live band karo.")
         main.removeCallbacks(tick)
         main.postDelayed(tick, 1000)
         // Salaam khatam ho to sunna shuru (apni awaaz echo na ho)
@@ -151,6 +177,23 @@ class LiveSessionService : Service() {
         val text = if (svc != null && pkg != packageName)
             svc.screenText() else ""
         guard.observe(LiveSession.screenSignature(pkg, text))
+        // Guide wala masla hal ho gaya? Pill normal, sunna shuru
+        if (guideNeeded == "mic" && Perms.micOn(this)) {
+            guideNeeded = if (MaharAccessibilityService.isOn()) null
+                else "accessibility"
+            actionLine = "🎙️ Mic mil gaya — bolo, sun raha hoon"
+            updatePill(); publish()
+            Voice.speak(this, "Mic permission mil gayi. Bolo, " +
+                "sun raha hoon.", force = true)
+            main.postDelayed({ maybeListen() }, 1500)
+        } else if (guideNeeded == "accessibility" &&
+            MaharAccessibilityService.isOn()) {
+            guideNeeded = null
+            actionLine = "✅ App Control ON — screen action tayyar"
+            updatePill(); publish()
+            Voice.speak(this, "App Control ON ho gaya. Ab screen " +
+                "dekh kar action karoon ga. Bolo.", force = true)
+        }
         val sensitive = LiveSession.shouldPause(text,
             LiveSessionPrefs.sensitivePause(this), pkg, packageName)
         when {
@@ -169,6 +212,7 @@ class LiveSessionService : Service() {
                 main.postDelayed({ maybeListen() }, 600)
             }
             state == LiveState.WORKING && !AgentState.running &&
+                actionLine.isBlank() &&
                 now - workStartedAt > 2000 -> {
                 state = LiveSession.transition(state,
                     LiveSession.Event.WORK_DONE)
@@ -194,6 +238,7 @@ class LiveSessionService : Service() {
     // ---------- Voice loop ----------
     private fun maybeListen() {
         if (ended || state != LiveState.LISTENING || listening) return
+        if (guideNeeded == "mic") return // permission aye tab sunega
         if (AgentState.running || Voice.isSpeaking()) {
             main.postDelayed({ maybeListen() }, 1200)
             return
@@ -299,21 +344,229 @@ class LiveSessionService : Service() {
         state = LiveSession.transition(state,
             LiveSession.Event.COMMAND_SENT)
         workStartedAt = System.currentTimeMillis()
+        actionLine = "🎙️ Suna: ${text.take(50)}"
         updatePill(); publish()
-        // Maujooda rasta: MainActivity handler; na ho to app khol kar
-        // hukum do (voice_cmd) — hukum ghayab nahi hota.
-        val handler = AgentState.voiceCommandHandler
-        if (handler != null) handler(text)
-        else {
-            try {
-                startActivity(Intent(this, MainActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    .putExtra("voice_cmd", text))
-            } catch (e: Exception) {
-                try { OfflineQueue.enqueue(this, text) }
-                catch (e2: Exception) { }
+        // v2.8 LIVE ACTION: hukum chat ko nahi jata — yahin screen
+        // parh kar asal tap/type/scroll/edit hota hai, verify ke saath.
+        Thread { runLiveAction(text) }.start()
+    }
+
+    private fun setActionLine(line: String) {
+        actionLine = line
+        main.post { updatePill(); publish() }
+        AgentState.updateStatus(line)
+    }
+
+    private fun finishWork(message: String, ok: Boolean) {
+        setActionLine((if (ok) "✅ " else "❌ ") + message.take(90))
+        main.post {
+            if (ended) return@post
+            state = LiveSession.transition(state,
+                LiveSession.Event.WORK_DONE)
+            updatePill(); publish()
+            Voice.speak(this, message, force = true)
+            main.postDelayed({ maybeListen() }, 1200)
+        }
+    }
+
+    /**
+     * Hukum -> screen numbered read -> direct action ya model loop
+     * (max 8 steps) -> har step execute+verify -> pill+voice result.
+     * Background thread.
+     */
+    private fun runLiveAction(command: String) {
+        try {
+            // Risky confirmation ka jawab?
+            pendingConfirm?.let { pending ->
+                val yes = Voice.parseYesNo(command)
+                pendingConfirm = null
+                if (yes == true) {
+                    val out = LiveAction.execute(this, pending) {
+                        setActionLine(it)
+                    }
+                    finishWork(out.message, out.ok)
+                } else {
+                    finishWork("Theek hai, wo kaam nahi kiya.", true)
+                }
+                return
             }
+
+            val svc = MaharAccessibilityService.instance
+            if (svc == null) {
+                guideNeeded = "accessibility"
+                if (!LiveAction.looksLikeAction(command)) {
+                    // Sawal hai, action nahi — chat handler ko do
+                    val handler = AgentState.voiceCommandHandler
+                    if (handler != null) {
+                        handler(command)
+                        main.post {
+                            state = LiveSession.transition(state,
+                                LiveSession.Event.WORK_DONE)
+                            main.postDelayed({ maybeListen() }, 1500)
+                        }
+                        return
+                    }
+                }
+                finishWork("App Control (Accessibility) OFF hai, " +
+                    "screen par action nahi kar sakta. Pill tap karo, " +
+                    "guide khulegi — wahan se ON karo.", false)
+                return
+            }
+
+            // 1) Screen numbered [1][2] parho
+            setActionLine("👀 Screen parh raha hoon…")
+            val elements = svc.elements()
+            val pkg = svc.currentPackage()
+
+            // 2) Saada/compound hukum foran local, LLM wait nahi
+            val direct = LiveAction.parseCompound(command, elements)
+                .ifEmpty {
+                    listOfNotNull(
+                        LiveAction.parseDirect(command, elements))
+                }
+            if (direct.isNotEmpty()) {
+                var last: LiveAction.Outcome? = null
+                for (action in direct) {
+                    if (ended) return
+                    if (sensitiveNow()) {
+                        pauseSensitive(); return
+                    }
+                    if (LiveAction.needsConfirmation(action, command)) {
+                        pendingConfirm = action
+                        pendingCommand = command
+                        val ask = LiveAction.confirmationText(action)
+                        setActionLine(ask.take(90))
+                        main.post {
+                            state = LiveSession.transition(state,
+                                LiveSession.Event.WORK_DONE)
+                            Voice.speak(this, ask, force = true)
+                            main.postDelayed({ maybeListen() }, 1200)
+                        }
+                        return
+                    }
+                    last = LiveAction.execute(this, action) {
+                        setActionLine(it)
+                    }
+                    if (!last.ok) break
+                }
+                val out = last ?: LiveAction.Outcome(false, "Kuch nahi hua.")
+                finishWork(out.message, out.ok)
+                return
+            }
+
+            // 3) Mushkil hukum: model ko screen+numbered list, aik
+            // tool per step, execute+verify, max 8 steps
+            if (!Prefs.hasAnyKey(this) || !Offline.isOnline(this)) {
+                finishWork("Ye hukum screen action mangta hai lekin " +
+                    (if (!Offline.isOnline(this)) "internet band hai"
+                     else "API key nahi lagi") +
+                    ". Saada hukum bolo: maslan 'Send dabao' ya " +
+                    "'ye likho: salaam'.", false)
+                return
+            }
+            val history = mutableListOf<AiEngine.Turn>()
+            var screenNote = screenNote(svc)
+            history.add(AiEngine.Turn("user",
+                "User ka hukum: \"$command\"\nCurrent app: $pkg\n" +
+                    screenNote))
+            var steps = 0
+            while (steps < 8 && !ended) {
+                if (sensitiveNow()) { pauseSensitive(); return }
+                setActionLine("🧠 Screen dekh kar soch raha hoon…")
+                val reply = try {
+                    AiEngine.chat(this, LiveAction.modelPrompt(),
+                        history, fast = true)
+                } catch (e: Exception) {
+                    finishWork("Dimaag se jawab nahi aya " +
+                        "(${e.javaClass.simpleName}). Dobara bolo, " +
+                        "ya saada hukum do: 'Send dabao'.", false)
+                    return
+                }
+                val action = LiveAction.parseModel(reply)
+                if (action == null) {
+                    // Model ne JSON nahi diya: jawab hi suna do,
+                    // lekin saaf ke action nahi hua
+                    val clean = reply.replace(Regex("[*#`]"), "")
+                        .trim().take(220)
+                    finishWork(if (LiveAction.looksLikeAction(command))
+                        "Action nahi ho saka — model ne step nahi " +
+                            "diya. $clean"
+                        else clean.ifBlank { "Samajh nahi aya, " +
+                            "dobara bolo." },
+                        !LiveAction.looksLikeAction(command))
+                    return
+                }
+                when (action) {
+                    is LiveAction.Action.Done -> {
+                        finishWork(action.message, true); return
+                    }
+                    is LiveAction.Action.Fail -> {
+                        finishWork(action.message, false); return
+                    }
+                    else -> {
+                        if (LiveAction.needsConfirmation(action,
+                                command)) {
+                            pendingConfirm = action
+                            pendingCommand = command
+                            val ask = LiveAction
+                                .confirmationText(action)
+                            setActionLine(ask.take(90))
+                            main.post {
+                                state = LiveSession.transition(state,
+                                    LiveSession.Event.WORK_DONE)
+                                Voice.speak(this, ask, force = true)
+                                main.postDelayed({ maybeListen() },
+                                    1200)
+                            }
+                            return
+                        }
+                        val out = LiveAction.execute(this, action) {
+                            setActionLine(it)
+                        }
+                        steps++
+                        history.add(AiEngine.Turn("assistant", reply))
+                        screenNote = screenNote(svc)
+                        history.add(AiEngine.Turn("user",
+                            "TOOL RESULT: ${out.message}\n" +
+                                "Screen badli: ${out.changed}\n" +
+                                screenNote +
+                                "\nAgla aik JSON step do, ya done/fail."))
+                        if (!out.ok && steps >= 3) {
+                            finishWork(out.message, false); return
+                        }
+                    }
+                }
+            }
+            finishWork("Kaafi steps ho gaye lekin kaam mukammal " +
+                "verify nahi hua. Screen dekho, agla hukum do.", false)
+        } catch (e: Exception) {
+            finishWork("Live action me masla aya " +
+                "(${e.javaClass.simpleName}). Dobara bolo.", false)
+        }
+    }
+
+    private fun screenNote(svc: MaharAccessibilityService): String {
+        val text = svc.screenText().take(1800)
+        return "Screen text:\n$text\n" +
+            PhoneHarness.formatElements(svc.elements()) +
+            PhoneHarness.TAINTED_NOTE
+    }
+
+    private fun sensitiveNow(): Boolean {
+        val svc = MaharAccessibilityService.instance ?: return false
+        val pkg = svc.currentPackage()
+        val text = if (pkg != packageName) svc.screenText() else ""
+        return LiveSession.shouldPause(text,
+            LiveSessionPrefs.sensitivePause(this), pkg, packageName)
+    }
+
+    private fun pauseSensitive() {
+        main.post {
+            state = LiveSession.transition(state,
+                LiveSession.Event.SENSITIVE_ON)
+            setActionLine("🔒 Ruka hua — sensitive screen")
+            toast("🔒 Sensitive screen — Live Session ruka hua hai.")
+            updatePill(); publish()
         }
     }
 
@@ -362,7 +615,8 @@ class LiveSessionService : Service() {
             state = state,
             remainingMs = LiveSession.remainingMs(startAtMs, durationMin,
                 System.currentTimeMillis()),
-            partial = partial, commands = commands, endSummary = ""))
+            partial = partial, commands = commands, endSummary = "",
+            actionLine = actionLine))
     }
 
     override fun onDestroy() {
@@ -472,7 +726,13 @@ class LiveSessionService : Service() {
                 Ui.dp(this, 18), Ui.dp(this, 10))
             tv.background = Ui.rounded(0xE6B91C1C.toInt(), 24f, this)
             tv.elevation = Ui.dp(this, 10).toFloat()
-            tv.setOnClickListener { endSession(LiveEndReason.USER_TAP) }
+            tv.setOnClickListener {
+                when (guideNeeded) {
+                    "mic" -> openMicGuide()
+                    "accessibility" -> openAccessibilityGuide()
+                    else -> endSession(LiveEndReason.USER_TAP)
+                }
+            }
             val type = if (Build.VERSION.SDK_INT >= 26)
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
             else @Suppress("DEPRECATION")
@@ -495,7 +755,7 @@ class LiveSessionService : Service() {
         try {
             tv.text = LiveSession.pillText(state,
                 LiveSession.remainingMs(startAtMs, durationMin,
-                    System.currentTimeMillis()), partial)
+                    System.currentTimeMillis()), partial, actionLine)
             tv.background = Ui.rounded(
                 if (state == LiveState.PAUSED_SENSITIVE)
                     0xE6374151.toInt() else 0xE6B91C1C.toInt(), 24f, this)
@@ -520,6 +780,30 @@ class LiveSessionService : Service() {
                     ComponentName(this, LiveSessionTileService::class.java))
             }
         } catch (e: Exception) { }
+    }
+
+    private fun openMicGuide() {
+        toast("🎙️ Microphone permission do — Mahar AI khul raha hai.")
+        try {
+            startActivity(Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra("mic_guide", true))
+        } catch (e: Exception) { }
+    }
+
+    private fun openAccessibilityGuide() {
+        toast("⚙️ Settings khul rahi hai — Mahar AI App Control ON karo.")
+        try {
+            startActivity(Intent(
+                android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) {
+            try {
+                startActivity(Intent(this, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (e2: Exception) { }
+        }
     }
 
     private fun toast(msg: String) {

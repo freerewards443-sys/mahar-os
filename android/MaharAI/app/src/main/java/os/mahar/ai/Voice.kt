@@ -304,16 +304,28 @@ object Voice {
      * VOICE_COMMUNICATION usage + VOICE_CALL stream taake awaaz
      * speaker/call route par jaye. Done callback lazmi (ok/why).
      */
+    /**
+     * Call TTS speed (v2.8, Rehan report: awaaz bahut SLOW thi):
+     * user ki slow setting call par OVERRIDE — normal/fast default
+     * 1.05, kam se kam 1.0, zyada se zyada 1.15. Pure — unit test.
+     */
+    fun callSpeechRate(userRate: Float): Float =
+        maxOf(userRate, 1.05f).coerceIn(1.0f, 1.15f)
+
     fun speakForCall(ctx: Context, text: String,
                      done: (Boolean, String) -> Unit) {
         initTts(ctx)
-        val clean = summarizeForVoice(
+        // Turn-taking cap TTS par bhi enforce: 1-2 jumle max,
+        // lambi taqreer call par kabhi nahi (v2.8)
+        val clean = CallMode.shortenForCall(
             text.replace(Regex("[*#`>_\\[\\]]"), ""))
         if (clean.isBlank()) { done(false, "bolne ko kuch nahi"); return }
         Thread {
+            // Offline TTS foran: sirf 1.2s intezaar, online synthesis
+            // ka wait caller ko khamoshi deta tha
             var waited = 0
-            while (!ttsReady && waited < 3000) {
-                Thread.sleep(150); waited += 150
+            while (!ttsReady && waited < 1200) {
+                Thread.sleep(100); waited += 100
             }
             val engine = tts
             if (engine == null || !ttsReady) {
@@ -327,11 +339,10 @@ object Voice {
             }
             spokenText = clean
             speaking = true
-            // Greeting saaf + buland: rate thoda slow (samajh aye),
-            // pitch asal, volume full (params me 1.0). Offline pehle.
+            // v2.8: rate normal/fast (slow setting override), pitch
+            // asal, volume full. Offline pehle, online wait nahi.
             try {
-                engine.setSpeechRate(
-                    (Prefs.ttsRate(ctx) * 0.92f).coerceIn(0.78f, 0.95f))
+                engine.setSpeechRate(callSpeechRate(Prefs.ttsRate(ctx)))
                 engine.setPitch(1.0f)
             } catch (e: Exception) { }
             var finished = false
@@ -368,7 +379,7 @@ object Voice {
                         else TextToSpeech.QUEUE_ADD, params, id)
                     if (i < chunks.size - 1 &&
                         Build.VERSION.SDK_INT >= 21) {
-                        engine.playSilentUtterance(280,
+                        engine.playSilentUtterance(110,
                             TextToSpeech.QUEUE_ADD, "call_pause_$i")
                     }
                 }
@@ -377,7 +388,7 @@ object Voice {
                     return@Thread
                 }
                 // Timeout: lambai ke hisaab se, phir wajah ke saath fail
-                val timeoutMs = 8000L + clean.length * 90L
+                val timeoutMs = 6000L + clean.length * 70L
                 main.postDelayed({
                     if (!finished) finish(false,
                         "TTS ${timeoutMs / 1000}s me khatam nahi hua")

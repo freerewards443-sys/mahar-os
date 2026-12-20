@@ -90,7 +90,7 @@ object Presence {
                 Prefs.setMicEnabled(ctx, false)
                 CallMode.notify(ctx, "📷 Presence: Rehan maujood nahi",
                     "Call Mode khud ON kar diya, mic band. Call aye to " +
-                    "Mahar AI attend karega.")
+                    "Mahar AI attend karega.", key = "presence")
                 CallDiag.log(ctx, "PRESENCE",
                     "Chehra nahi mila — Call Mode auto ON, mic band.")
             }
@@ -100,7 +100,7 @@ object Presence {
                     "Peeche Call Mode ON tha, report Call Mode screen par hai.",
                     force = true)
                 CallMode.notify(ctx, "📷 Presence: $name wapas aa gaye",
-                    "Salaam kar diya. Call reports Call Mode screen par dekho.")
+                    "Salaam kar diya. Call reports Call Mode screen par dekho.", key = "presence")
                 CallDiag.log(ctx, "PRESENCE", "Chehra mila — wapas aane ki report di.")
             }
         }

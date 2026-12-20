@@ -50,6 +50,6 @@ class JarvisCloneTest {
     }
 
     @Test fun seedLessons33() {
-        assertEquals(33, Lessons.PC_SEED_LESSONS.size)
+        assertEquals(44, Lessons.PC_SEED_LESSONS.size)
     }
 }

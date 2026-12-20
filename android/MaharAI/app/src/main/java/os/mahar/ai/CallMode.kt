@@ -66,9 +66,10 @@ object CallMode {
 
     fun greeting(ctx: Context): String =
         sp(ctx).getString("greeting", null)?.takeIf { it.isNotBlank() }
-            ?: "Assalam-o-Alaikum, main {name} ka assistant baat kar raha hoon. " +
-               "{name} is waqt masroof hai, is liye main ne call uthai hai. " +
-               "Aap be-fikar baat karein, main notes bana kar {name} ko bata doon ga."
+            // Turn-taking (v2.8): greeting SIRF aik chhota jumla,
+            // phir ruko aur caller ka jawab suno — ek saans me
+            // poori taqreer nahi.
+            ?: "Assalam-o-Alaikum, main {name} ka assistant hoon."
     fun setGreeting(ctx: Context, v: String) {
         sp(ctx).edit().putString("greeting", v.trim()).apply()
     }
@@ -200,7 +201,11 @@ object CallMode {
         sb.append("urgent hai, dobara rabta kab aur kis number par ho, aur koi ")
         sb.append("number/tareekh/waqt jo zaroori ho. Jo maloomat mil jaye wo ")
         sb.append("dobara mat poochho.\n")
-        sb.append("Har jawab chhota aur bolne jaisa rakho (1-3 jumle). ")
+        sb.append("TURN-TAKING LAZMI: ek waqt me sirf AIK chhota jawab ")
+        sb.append("ya AIK sawal (1-2 jumle max), phir RUKO aur caller ka ")
+        sb.append("jawab suno. Ek saans me sab kuch mat batao, lambi ")
+        sb.append("taqreer band. Pehle salaam ke baad caller bole to ")
+        sb.append("usi par agla chhota sawal karo. ")
         sb.append("Caller jis zuban me baat kare (Urdu, Roman Urdu, English) ")
         sb.append("usi me jawab do. \"jee\", \"acha\", \"samajh gaya\" jaisi ")
         sb.append("natural baat cheet rakho, robot jaisa lehja nahi.\n")
@@ -240,6 +245,92 @@ object CallMode {
         return "Caller: $callerLabel\n" +
             "Paigham: " + callerSaid.ifBlank { "pata nahi chala" } + "\n" +
             "Urgent: " + if (urgent) "haan — foran dekho" else "nahi"
+    }
+
+
+    // ---------- v2.8: chhoti baat, live transcript, aik notification ----------
+    /**
+     * Call par bolne ke liye text chhota karo: zyada se zyada 2 jumle /
+     * 200 harf. Lambi greeting/jawab caller ko slow + kata hua lagta
+     * tha (Rehan report 2026-12-20). Pure — unit test.
+     */
+    fun shortenForCall(text: String, maxSentences: Int = 2,
+                       maxChars: Int = 200): String {
+        val clean = text.trim().replace(Regex("\\s+"), " ")
+        if (clean.isEmpty()) return clean
+        val sentences = clean.split(Regex("(?<=[.!?۔])\\s+"))
+            .map { it.trim() }.filter { it.isNotEmpty() }
+        var out = sentences.take(maxSentences).joinToString(" ")
+        if (out.length > maxChars) {
+            out = out.take(maxChars)
+            val cut = out.lastIndexOf(' ')
+            if (cut > 80) out = out.substring(0, cut)
+            if (!out.endsWith(".") && !out.endsWith("!") &&
+                !out.endsWith("?")) out += "."
+        }
+        return out.ifBlank { clean.take(maxChars) }
+    }
+
+    /** Transcript ki aik line: "Caller: ..." / "Mahar AI: ..." Pure. */
+    fun transcriptLine(who: String, text: String): String =
+        (if (who == "caller") "Caller: " else "Mahar AI: ") +
+            text.trim().replace("\n", " ")
+
+    fun formatTranscript(turns: List<Pair<String, String>>): String =
+        turns.joinToString("\n") { transcriptLine(it.first, it.second) }
+
+    const val LIVE_SUMMARY = "⏳ Call abhi chal rahi hai — baat cheet " +
+        "neeche live save ho rahi hai."
+
+    /**
+     * Call shuru hote hi report bana kar save karo (seen=true taake
+     * darmiyan me notification na aye). Har turn appendLiveTurn se
+     * foran commit hota hai — crash/process death par bhi transcript
+     * mehfooz. Call khatam par wahi report final summary ke saath
+     * seen=false ho jati hai (sirf EK notification tab).
+     */
+    fun beginLiveReport(ctx: Context, id: Long, caller: String,
+                        number: String, route: String) {
+        saveReport(ctx, Report(id, id, caller, number, route,
+            "", LIVE_SUMMARY, urgent = false, seen = true))
+    }
+
+    @Synchronized
+    fun appendLiveTurn(ctx: Context, id: Long, who: String, text: String) {
+        if (text.isBlank()) return
+        val r = reports(ctx).firstOrNull { it.id == id } ?: return
+        val line = transcriptLine(who, text)
+        if (r.transcript.lineSequence().lastOrNull() == line) return
+        val updated = r.copy(transcript =
+            if (r.transcript.isBlank()) line else r.transcript + "\n" + line)
+        saveReport(ctx, updated)
+    }
+
+    fun liveReport(ctx: Context): Report? =
+        reports(ctx).firstOrNull { it.summary == LIVE_SUMMARY }
+
+    /** Notification dedupe faisla — pure, unit test. */
+    fun shouldNotify(lastAtMs: Long, lastBodyHash: Int, bodyHash: Int,
+                     nowMs: Long, cooldownMs: Long): Boolean =
+        !(bodyHash == lastBodyHash && nowMs - lastAtMs < cooldownMs)
+
+    /** Har report type ka STABLE notification ID — replace, stack nahi. */
+    fun notificationId(key: String): Int = when (key) {
+        "report" -> 7301
+        "urgent" -> 7302
+        "incoming" -> 7303
+        "active" -> 7304
+        "missed" -> 7305
+        "whatsapp" -> 7306
+        "voice_fail" -> 7307
+        "presence" -> 7308
+        else -> 7300 + (key.hashCode() and 0x3F)
+    }
+
+    fun cooldownMs(key: String): Long = when (key) {
+        "report", "urgent" -> 10 * 60_000L
+        "missed", "voice_fail" -> 5 * 60_000L
+        else -> 60_000L
     }
 
     // ---------- Reports store ----------
@@ -330,15 +421,31 @@ object CallMode {
     // ---------- Notifications + wapsi par report ----------
     private const val CHANNEL = "mahar_call_mode"
 
-    fun notify(ctx: Context, title: String, body: String, urgent: Boolean = false) {
+    /**
+     * v2.8: SIRF EK notification per type/call. Stable ID (replace,
+     * stack nahi), same title+body cooldown ke andar dobara nahi
+     * (persisted — process death par bhi), onlyAlertOnce. Pehle har
+     * notify nayi random ID se banti thi aur announce har app-open
+     * par repeat hota tha — yahi "baar baar tang" ki wajah thi.
+     */
+    fun notify(ctx: Context, title: String, body: String,
+               urgent: Boolean = false, key: String = "report") {
         try {
+            val now = System.currentTimeMillis()
+            val hash = (title + "|" + body).hashCode()
+            val prefs = sp(ctx)
+            val lastAt = prefs.getLong("notif_at_$key", 0L)
+            val lastHash = prefs.getInt("notif_hash_$key", 0)
+            if (!shouldNotify(lastAt, lastHash, hash, now,
+                    cooldownMs(key))) return
+            prefs.edit().putLong("notif_at_$key", now)
+                .putInt("notif_hash_$key", hash).commit()
             val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE)
                 as NotificationManager
             if (Build.VERSION.SDK_INT >= 26) {
                 nm.createNotificationChannel(NotificationChannel(
                     CHANNEL, "Mahar AI Call Mode",
-                    if (urgent) NotificationManager.IMPORTANCE_HIGH
-                    else NotificationManager.IMPORTANCE_DEFAULT))
+                    NotificationManager.IMPORTANCE_DEFAULT))
             }
             val intent = Intent(ctx, CallReportsActivity::class.java)
             val pi = PendingIntent.getActivity(ctx, 77, intent,
@@ -350,10 +457,11 @@ object CallMode {
                 .setStyle(NotificationCompat.BigTextStyle().bigText(body))
                 .setContentIntent(pi)
                 .setAutoCancel(true)
+                .setOnlyAlertOnce(true)
                 .setPriority(if (urgent) NotificationCompat.PRIORITY_HIGH
                     else NotificationCompat.PRIORITY_DEFAULT)
                 .build()
-            nm.notify((System.currentTimeMillis() % 100000).toInt() + 500, notif)
+            nm.notify(notificationId(key), notif)
         } catch (e: Exception) { }
     }
 
@@ -362,18 +470,27 @@ object CallMode {
      * "Aapki call ayi thi, {caller} se baat hui, unhon ne ye information di…"
      */
     fun announcePendingReports(ctx: Context) {
-        val unseen = reports(ctx).filter { !it.seen }
-        if (unseen.isEmpty()) return
+        val prefs = sp(ctx)
+        val announced = (prefs.getString("announced_ids", "") ?: "")
+            .split(",").mapNotNull { it.toLongOrNull() }.toMutableSet()
+        val fresh = reports(ctx).filter {
+            !it.seen && it.summary != LIVE_SUMMARY && it.id !in announced
+        }
+        if (fresh.isEmpty()) return
+        // Pehle mark karo, phir bolo — crash/repeat par dobara nahi
+        announced.addAll(fresh.map { it.id })
+        prefs.edit().putString("announced_ids",
+            announced.toList().takeLast(100).joinToString(",")).commit()
         val owner = ownerName(ctx)
-        val lines = unseen.take(3).map { r ->
+        val lines = fresh.take(3).map { r ->
             "Aapki call ayi thi, ${r.caller} se baat hui. " +
                 r.summary.replace("\n", " ")
         }
         val body = lines.joinToString("\n\n") +
-            if (unseen.size > 3) "\n\nAur ${unseen.size - 3} calls ki report " +
+            if (fresh.size > 3) "\n\nAur ${fresh.size - 3} calls ki report " +
                 "Call reports me hai." else ""
         notify(ctx, "📞 Call report — $owner", body,
-            urgent = unseen.any { it.urgent })
+            urgent = fresh.any { it.urgent }, key = "report")
         if (speakReport(ctx)) {
             try { Voice.speak(ctx, lines.first()) } catch (e: Exception) { }
         }

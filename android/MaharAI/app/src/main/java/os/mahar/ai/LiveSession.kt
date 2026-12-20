@@ -195,7 +195,10 @@ object LiveSession {
             "Wajah: ${endReasonText(reason)}."
 
     fun pillText(state: LiveState, remainingMs: Long,
-                 partial: String = ""): String = when (state) {
+                 partial: String = "", actionLine: String = ""): String {
+        if (actionLine.isNotBlank())
+            return "🔴 LIVE ${formatClock(remainingMs)} $actionLine"
+        return when (state) {
         LiveState.PAUSED_SENSITIVE -> "🔒 Ruka hua — sensitive screen"
         LiveState.WORKING -> "🔴 LIVE ${formatClock(remainingMs)} ⏳ kaam…"
         LiveState.LISTENING ->
@@ -204,6 +207,7 @@ object LiveSession {
             else "🔴 LIVE ${formatClock(remainingMs)} ⏹"
         LiveState.ENDED -> "⚪ Live Session khatam"
         LiveState.IDLE -> "⚪ Live Session band hai"
+        }
     }
 }
 
@@ -246,7 +250,9 @@ object LiveSessionStatus {
         val remainingMs: Long = 0,
         val partial: String = "",
         val commands: Int = 0,
-        val endSummary: String = ""
+        val endSummary: String = "",
+        /** Pill par dikhne wali action/result/fail line. */
+        val actionLine: String = ""
     )
 
     @Volatile private var snap = Snapshot()

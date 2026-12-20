@@ -139,7 +139,17 @@ object CallConversation {
         val owner = CallMode.ownerName(ctx)
         val transcript = mutableListOf<Pair<String, String>>()
         var urgent = false
+        var smsFallbackSent = false
         val startedAt = System.currentTimeMillis()
+        // v2.8 LIVE transcript: report abhi se save, har turn foran
+        // commit — crash/process death par bhi baat cheet mehfooz,
+        // call darmiyan report khule to ab tak ki baat dikhe.
+        CallMode.beginLiveReport(ctx, startedAt, callerLabel, number,
+            "call")
+        fun record(who: String, text: String) {
+            transcript.add(who to text)
+            CallMode.appendLiveTurn(ctx, startedAt, who, text)
+        }
 
         fun finish(route: String) {
             if (!active) return
@@ -159,15 +169,12 @@ object CallConversation {
                 val report = CallMode.Report(
                     id = startedAt, time = startedAt, caller = callerLabel,
                     number = number, route = route,
-                    transcript = transcript.joinToString("\n") {
-                        (if (it.first == "caller") "Caller: "
-                         else "Assistant: ") + it.second
-                    },
+                    transcript = CallMode.formatTranscript(transcript),
                     summary = summary, urgent = urgent, seen = false)
                 CallMode.saveReport(ctx, report)
                 CallMode.notify(ctx, "📞 Call report — $callerLabel",
                     "Aapki call ayi thi, $callerLabel se baat hui. " +
-                        summary.replace("\n", " "), urgent)
+                        summary.replace("\n", " "), urgent, key = "report")
                 main.post { hangUp() }
             }
         }
@@ -177,7 +184,7 @@ object CallConversation {
             if (turnsLeft <= 0) {
                 val closing = "Bohat shukriya, main ye sab $owner ko bata " +
                     "doon ga. Allah Hafiz."
-                transcript.add("assistant" to closing)
+                record("assistant", closing)
                 speak(closing) { finish("call") }
                 return
             }
@@ -188,17 +195,17 @@ object CallConversation {
                     if (turnsLeft <= 12) {
                         val prompt = "Jee, main sun raha hoon. Aap apna " +
                             "paigham bata dein, main $owner ko pohncha doon ga."
-                        transcript.add("assistant" to prompt)
+                        record("assistant", prompt)
                         speak(prompt) { turn(history, turnsLeft - 6) }
                     } else finish("call")
                     return@listen
                 }
-                transcript.add("caller" to heard)
+                record("caller", heard)
                 if (CallMode.isUrgent(heard) && !urgent) {
                     urgent = true
                     CallMode.notify(ctx, "🚨 Urgent call — $callerLabel",
                         "Caller ne urgent baat kahi: \"$heard\" — foran dekho!",
-                        urgent = true)
+                        urgent = true, key = "urgent")
                 }
                 val newHistory = history + AiEngine.Turn("user", heard)
                 executor.execute {
@@ -218,9 +225,10 @@ object CallConversation {
                             "jo main $owner ko bataoon?"
                     }
                     val done = reply.contains("[CALL_KHATAM]")
-                    val clean = reply.replace("[CALL_KHATAM]", "").trim()
-                        .ifBlank { "Shukriya, main $owner ko bata doon ga. Allah Hafiz." }
-                    transcript.add("assistant" to clean)
+                    val clean = CallMode.shortenForCall(
+                        reply.replace("[CALL_KHATAM]", "").trim()
+                            .ifBlank { "Shukriya, main $owner ko bata doon ga. Allah Hafiz." })
+                    record("assistant", clean)
                     main.post {
                         speak(clean) {
                             if (done) finish("call")
@@ -233,12 +241,33 @@ object CallConversation {
             }
         }
 
-        val greeting = CallMode.fill(CallMode.greeting(ctx), owner)
-        transcript.add("assistant" to greeting)
+        val greeting = CallMode.shortenForCall(
+            CallMode.fill(CallMode.greeting(ctx), owner))
+        record("assistant", greeting)
         // Audio route settle hone do, warna pehla jumla ghayab hota hai
         main.postDelayed({
-            speak(greeting) { turn(emptyList(), 14) }
-        }, 900)
+            speak(greeting) {
+                // Route/awaaz fail: caller ko SMS fallback (sirf EK
+                // dafa, number ho to) — khamoshi par call na latke
+                if (!CallTalk.lastSpeakOk && !smsFallbackSent &&
+                    number.isNotBlank()) {
+                    smsFallbackSent = true
+                    Thread {
+                        val sent = CallRoutes.sendSms(ctx, number,
+                            CallMode.fill(CallMode.smsReply(ctx), owner))
+                        CallTalk.setStatus(ctx, "CALL",
+                            if (sent) "📩 Awaaz route fail — caller ko " +
+                                "SMS fallback bhej diya."
+                            else "⚠️ Awaaz route fail aur SMS bhi nahi " +
+                                "gaya — khud call kar lo.")
+                        record("assistant",
+                            if (sent) "(SMS fallback bheja)"
+                            else "(SMS fallback nahi gaya)")
+                    }.start()
+                }
+                turn(emptyList(), 14)
+            }
+        }, 700)
     }
 
     fun stop() {
@@ -319,7 +348,7 @@ class MaharInCallService : InCallService() {
                     if (CallMode.enabled(ctx))
                         " — Call Mode ${CallMode.ringDelaySec(ctx)}s me " +
                             "khud uthayega." else ".",
-                urgent = true)
+                urgent = true, key = "incoming")
         }
     }
 
@@ -353,30 +382,14 @@ class MaharInCallService : InCallService() {
 
         CallMode.notify(ctx, "📞 Call Mode baat kar raha hai",
             "${CallMode.callerLabel(ctx, number)} ki call Mahar AI ne uthai hai. " +
-            "Khud baat karni ho to app kholo aur Call Mode band karo.")
+            "Khud baat karni ho to app kholo aur Call Mode band karo.", key = "active")
 
         CallConversation.run(ctx, number, CallMode.callerLabel(ctx, number),
             speak = { text, done ->
                 CallTalk.speakOnCall(ctx, "SIM", text,
                     isGreeting = text.contains("assistant")) { done() }
             },
-            listen = { callback ->
-                CallTalk.setStatus(ctx, "SIM", "👂 Sun raha hoon…")
-                handler.post {
-                    Voice.listenOnce(ctx,
-                        onState = { state ->
-                            if (state.startsWith("error")) callback(null)
-                        },
-                        onResult = { callback(it) },
-                        onPartial = { partial ->
-                            // Barge-in: caller bolna shuru kare to chup
-                            if (partial.length > 3 && Voice.isSpeaking() &&
-                                !Voice.isEcho(partial, Voice.currentSpokenText())) {
-                                Voice.stopSpeaking()
-                            }
-                        })
-                }
-            },
+            listen = CallTalk.listenFn(ctx, "SIM"),
             hangUp = {
                 try { call.disconnect() } catch (e: Exception) { }
                 CallTalk.release(ctx)
@@ -430,7 +443,7 @@ class MaharCallScreeningService : CallScreeningService() {
         CallMode.notify(ctx, "📞 Call report — $label",
             "Aapki call ayi thi, $label ki. " +
                 if (sent) "Mahar AI ne polite SMS bhej diya hai."
-                else "SMS nahi gaya, khud rabta karo.")
+                else "SMS nahi gaya, khud rabta karo.", key = "report")
         CallDiag.explainMissed(ctx, "SIM",
             "Call-screening rasta active hai — ye call UTHATA nahi, " +
                 "reject kar ke SMS bhejta hai. Call uthwani hai to " +

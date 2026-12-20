@@ -133,6 +133,8 @@ class MainActivity : Activity() {
         }
         if (intent?.getBooleanExtra("live_start", false) == true)
             main.postDelayed({ startLiveSession() }, 700)
+        if (intent?.getBooleanExtra("mic_guide", false) == true)
+            main.postDelayed({ micGuide() }, 700)
         handleAttach(intent)
         handleIncomingIntent(intent)
         if (intent?.getBooleanExtra("show_bubble", false) == true) {
@@ -149,6 +151,8 @@ class MainActivity : Activity() {
         intent?.getStringExtra("voice_cmd")?.let { sendMessage(it) }
         if (intent?.getBooleanExtra("live_start", false) == true)
             startLiveSession()
+        if (intent?.getBooleanExtra("mic_guide", false) == true)
+            micGuide()
         if (intent?.getBooleanExtra("open_browser", false) == true)
             showBrowserPanel(true)
         handleAttach(intent)
@@ -884,6 +888,21 @@ class MainActivity : Activity() {
     }
 
     /** Chip/tile/widget/voice — sab ka aik hi start/stop rasta. */
+    /** Live Session pill se aya: mic permission guide + button. */
+    private fun micGuide() {
+        if (Perms.micOn(this)) {
+            android.widget.Toast.makeText(this,
+                "🎙️ Mic permission pehle se ON hai — Live Session " +
+                "sun raha hai.", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        Perms.requestMic(this)
+        android.widget.Toast.makeText(this,
+            "🎙️ Microphone permission Allow karo — Live Session " +
+            "khud sunna shuru kar dega.",
+            android.widget.Toast.LENGTH_LONG).show()
+    }
+
     private fun toggleLiveSession() {
         if (LiveSessionStatus.isActive()) {
             LiveSessionService.stop(this)

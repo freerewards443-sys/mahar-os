@@ -275,14 +275,36 @@ class CallSettingsActivity : Activity() {
 /** 📞 Call reports — kis ki call, kya baat, kya maloomat. */
 class CallReportsActivity : Activity() {
     private lateinit var p: Ui.Palette
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val refresh = object : Runnable {
+        override fun run() {
+            // Call chal rahi ho to transcript live taaza karo
+            if (CallMode.liveReport(this@CallReportsActivity) != null) {
+                build()
+                handler.postDelayed(this, 2000)
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         p = Ui.palette(this)
         Ui.applyWindow(this, p)
         build()
-        // Report dekh li — unseen khatam
+        // Report dekh li — unseen khatam (live wali seen rehti hai)
         CallMode.markAllSeen(this)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        build()
+        handler.removeCallbacks(refresh)
+        handler.postDelayed(refresh, 2000)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        handler.removeCallbacks(refresh)
     }
 
     private fun build() {
@@ -319,6 +341,13 @@ class CallReportsActivity : Activity() {
             titleRow.addView(Ui.text(this, CallMode.timeLabel(r.time),
                 12f, p.muted))
             card.addView(titleRow)
+            if (r.summary == CallMode.LIVE_SUMMARY) {
+                card.addView(Ui.space(this, 4))
+                card.addView(Ui.text(this,
+                    "🔴 LIVE — call abhi chal rahi hai, baat cheet " +
+                    "har turn par yahin save ho rahi hai.",
+                    13f, p.accent, bold = true))
+            }
             if (r.number.isNotBlank() && r.number != r.caller) {
                 card.addView(Ui.space(this, 2))
                 card.addView(Ui.text(this, r.number, 13f, p.muted))
@@ -327,7 +356,8 @@ class CallReportsActivity : Activity() {
             card.addView(Ui.text(this, r.summary, 15f, p.text))
             if (r.transcript.isNotBlank()) {
                 card.addView(Ui.space(this, 10))
-                card.addView(Ui.text(this, "Poori baat cheet:", 13f, p.muted,
+                card.addView(Ui.text(this,
+                    "Poori baat cheet (Caller / Mahar AI):", 13f, p.muted,
                     bold = true))
                 card.addView(Ui.space(this, 4))
                 card.addView(Ui.text(this, r.transcript, 13f, p.muted))
@@ -469,11 +499,18 @@ class CallModeActivity : Activity() {
         val testBtn = Ui.ghostButton(this, p,
             "🧪 Test call simulation — speaker + greeting asal raste se")
         testBtn.setOnClickListener {
-            val line = CallMode.fill(CallMode.greeting(this),
-                CallMode.ownerName(this))
+            val line = CallMode.shortenForCall(
+                CallMode.fill(CallMode.greeting(this),
+                    CallMode.ownerName(this)))
             Toast.makeText(this, line, Toast.LENGTH_LONG).show()
             Thread {
-                CallTalk.prepare(this, "TEST")
+                // Asal speaker→mic route check: speaker/mic unmute/
+                // mode/volume/focus — wahi rasta jo asal call par hai
+                val routeLine = CallTalk.prepare(this, "TEST")
+                runOnUiThread {
+                    Toast.makeText(this, routeLine,
+                        Toast.LENGTH_LONG).show()
+                }
                 CallTalk.speakOnCall(this, "TEST", line,
                     isGreeting = true) {
                     runOnUiThread {

@@ -153,20 +153,62 @@ class MaharAccessibilityService : AccessibilityService() {
         return dispatchGesture(gesture, null, null)
     }
 
-    /** Focused text field me likho; na mile to pehle editable field me. */
-    fun typeText(text: String): Boolean {
-        val root = rootInActiveWindow ?: return false
+    fun typeText(text: String): Boolean =
+        typeTextVerified(text, append = false) == "ok"
+
+    /**
+     * Likhna/edit verify ke saath (v2.8 Live Action): focused field
+     * pehle; focus na ho to SIRF aik editable ho tab wahi, zyada hon
+     * to ambiguous (ghalat field me kabhi nahi). Password kabhi nahi.
+     * Likhne ke baad field dobara parh kar verify.
+     * Return: ok / no-field / ambiguous / password / not-verified
+     */
+    fun typeTextVerified(text: String, append: Boolean): String {
+        val root = rootInActiveWindow ?: return "no-field"
         var target = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
         if (target == null || !target.isEditable) {
             val all = mutableListOf<AccessibilityNodeInfo>()
             collectNodes(root, all, 0)
-            target = all.firstOrNull { it.isEditable }
+            val editables = all.filter {
+                it.isEditable && it.isVisibleToUser && !it.isPassword
+            }
+            target = when {
+                editables.size == 1 -> editables[0]
+                editables.isEmpty() -> null
+                else -> return "ambiguous"
+            }
         }
-        if (target == null) return false
+        if (target == null) return "no-field"
+        if (target.isPassword) return "password"
         target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        val existing = target.text?.toString().orEmpty()
+        val finalText = if (append && existing.isNotBlank() &&
+            !existing.endsWith(" ") && !text.startsWith(" "))
+            "$existing $text" else if (append) existing + text else text
         val args = Bundle()
-        args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
-        return target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        args.putCharSequence(
+            AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+            finalText)
+        if (!target.performAction(
+                AccessibilityNodeInfo.ACTION_SET_TEXT, args))
+            return "not-verified"
+        try { Thread.sleep(350) } catch (e: InterruptedException) { }
+        val now = editableText()
+        return if (now.contains(text.trim().take(40))) "ok"
+            else "not-verified"
+    }
+
+    /** Focused (ya wahid) editable field ka maujooda text. */
+    fun editableText(): String {
+        val root = rootInActiveWindow ?: return ""
+        val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        if (focused != null && focused.isEditable && !focused.isPassword)
+            return focused.text?.toString().orEmpty()
+        val all = mutableListOf<AccessibilityNodeInfo>()
+        collectNodes(root, all, 0)
+        return all.firstOrNull {
+            it.isEditable && it.isVisibleToUser && !it.isPassword
+        }?.text?.toString().orEmpty()
     }
 
     fun scroll(down: Boolean): Boolean {

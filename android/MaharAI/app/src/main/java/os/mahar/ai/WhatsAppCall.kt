@@ -68,7 +68,7 @@ object WhatsAppCall {
         CallMode.notify(ctx, "📞 WhatsApp call — $caller",
             "Call Mode ON hai, Mahar AI WhatsApp call uthane ki " +
                 "koshish kar raha hai (best-effort). Khud uthana ho " +
-                "to WhatsApp khol kar Answer dabao.")
+                "to WhatsApp khol kar Answer dabao.", key = "whatsapp")
         // Ring delay ke baad Answer dhoondo (numbered/check-then-act)
         handler.postDelayed({
             Thread { tryAnswer(ctx, caller, answerIntent, openIntent) }
@@ -154,28 +154,13 @@ object WhatsAppCall {
         CallTalk.prepare(ctx, "WhatsApp")
         CallMode.notify(ctx, "📞 WhatsApp call par baat ho rahi hai",
             "$caller se Mahar AI baat kar raha hai. Khud baat karni " +
-                "ho to Call Mode band karo.")
+                "ho to Call Mode band karo.", key = "whatsapp")
         CallConversation.run(ctx, "", caller,
             speak = { text, done ->
                 CallTalk.speakOnCall(ctx, "WhatsApp", text,
                     isGreeting = text.contains("assistant")) { done() }
             },
-            listen = { callback ->
-                CallTalk.setStatus(ctx, "WhatsApp", "👂 Sun raha hoon…")
-                handler.post {
-                    Voice.listenOnce(ctx,
-                        onState = { state ->
-                            if (state.startsWith("error")) callback(null)
-                        },
-                        onResult = { callback(it) },
-                        onPartial = { partial ->
-                            if (partial.length > 3 && Voice.isSpeaking() &&
-                                !Voice.isEcho(partial,
-                                    Voice.currentSpokenText()))
-                                Voice.stopSpeaking()
-                        })
-                }
-            },
+            listen = CallTalk.listenFn(ctx, "WhatsApp"),
             hangUp = {
                 handling = false
                 // End call button numbered/check-then-act se dabao
