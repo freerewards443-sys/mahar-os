@@ -11,11 +11,11 @@ import shutil, socket, subprocess, sys, threading, time, urllib.parse, urllib.re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = "1.7"
+VERSION = "1.8"
 TAG_PREFIX = "pc-"
-# v1.7 = pc-7 tha; v1.7 ka release tag pc-8 hai (update check khud ko
-# update na bataye, is liye ye number asal tag se mila rakho)
-CURRENT_TAG_NUM = 8
+# v1.8 ka release tag pc-9 hai (update check khud ko update na bataye,
+# is liye ye number asal tag se mila rakho)
+CURRENT_TAG_NUM = 9
 REPO = "freerewards443-sys/mahar-os"
 APP_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("MAHAR_AI_DATA", Path.home() / ".mahar-ai-pc"))
@@ -622,7 +622,7 @@ def classify_intent(text):
     return "CHAT"
 
 # ---------------------------------------------------------------- Aik Baar Seekho (one-shot learning)
-SECRET_RE = re.compile(r"(?i)(password|otp|pin|api[ _-]?key|secret|token|bearer)\s*[:=]?\s*\S+")
+SECRET_RE = re.compile(r"(?i)(password|otp|pin|api[ _-]?key|secret|token|bearer)(?:\s*[:=]\s*|\s+)(?!\[chhupaya gaya\])\S+")  # idempotent: scrubbed text dobara scrub ho to waisa hi; "Password/PIN" jaisi fehrist secret nahi
 TOKEN_RE = re.compile(r"\b(sk-[A-Za-z0-9_\-]{10,}|AIza[A-Za-z0-9_\-]{10,}|ghp_[A-Za-z0-9]{10,}|gho_[A-Za-z0-9]{10,})\b")
 def _scrub(text):
     return TOKEN_RE.sub("[chhupaya gaya]", SECRET_RE.sub(r"\1: [chhupaya gaya]", text or ""))
@@ -847,6 +847,7 @@ def export_backup():
     """Poora backup: memory/lessons + seekhi skills + chats (keys NAHI)."""
     return {"format": "mahar-ai-backup/1", "memory": get_memory(),
             "learned_skills": learned_skills(), "chats": get_chats(),
+            "transcript": read_transcript(limit=5000),
             "settings": get_settings(), "phrasings": _load("phrasings.json", {})}
 def import_backup(data):
     """Restore = MERGE, overwrite kabhi nahi: purana bhi rahe, backup bhi aye."""
@@ -880,6 +881,23 @@ def import_backup(data):
         if isinstance(v, dict) and int(v.get("count", 0)) > int(phr.get(k, {}).get("count", 0)):
             phr[k] = v
     _save("phrasings.json", phr)
+    # transcript merge: wahi entry (chat+ts+role+content) dobara nahi
+    have_t = {(e.get("chat_id"), e.get("ts"), e.get("role"), e.get("content"))
+              for e in read_transcript(limit=100000)}
+    t_added = 0
+    for e in data.get("transcript", []):
+        if not isinstance(e, dict): continue
+        key = (str(e.get("chat_id", "")), e.get("ts"), e.get("role"),
+               _scrub(str(e.get("content", ""))))
+        if key in have_t: continue
+        with _TRANSCRIPT_LOCK:
+            _ensure()
+            with open(DATA_DIR / "transcript.jsonl", "a", encoding="utf-8") as f:
+                f.write(json.dumps({"ts": e.get("ts") or _now_iso(),
+                                    "chat_id": key[0], "role": e.get("role"),
+                                    "source": e.get("source", "backup"),
+                                    "content": key[3]}, ensure_ascii=False) + "\n")
+        have_t.add(key); t_added += 1
     return {"ok": True, "message": f"Backup merge ho gaya: lessons {len(m['lessons'])}, "
             f"{r['message']}, {added} chats wapas aayin. Purana kuch delete nahi hua."}
 
@@ -1072,10 +1090,11 @@ def planner_guard(steps, retries=0, elapsed_seconds=0):
     return {"ok": True, "reason": ""}
 
 # ---- settings / personality
-# Voice defaults mobile (Prefs.kt) ke mirror: rate 0.97, pitch 1.0.
+# Voice defaults: rate 1.0 = normal raftaar (v1.8, Rehan report
+# 2026-12-20: TTS speed normal default), pitch 1.0.
 # App ke andar auto-awaaz default OFF (mobile rule: andar text, 🔊 Sunao
 # dabao ya toggle ON karo to bolta hai) — pasand is PC par save rehti hai.
-VOICE_DEFAULTS = {"enabled": False, "voice_name": "", "rate": 0.97, "pitch": 1.0}
+VOICE_DEFAULTS = {"enabled": False, "voice_name": "", "rate": 1.0, "pitch": 1.0}
 VOICE_RATE_RANGE = (0.7, 1.3)
 VOICE_PITCH_RANGE = (0.7, 1.4)
 VOICE_PREVIEW_TEXT = ("Assalam-o-Alaikum, main Mahar AI hoon. "
@@ -1127,6 +1146,15 @@ def _live_session_settings(raw):
 def get_settings():
     s = _load("settings.json", {})
     if not isinstance(s, dict): s = {}
+    # v1.8 migration (aik dafa): purana default rate 1.0 (normal) tha — jo install
+    # abhi bhi bilkul wahi purana default par hai, use normal 1.0 kar do.
+    # User ne khud slider se rate chuna ho to set_voice_settings flag laga
+    # deta hai aur ye migration us pasand ko kabhi nahi chhuti.
+    _raw_voice = s.get("voice") if isinstance(s.get("voice"), dict) else {}
+    if not s.get("_voice_rate_normal_v18") and _raw_voice.get("rate") == 0.97:
+        _raw_voice = dict(_raw_voice); _raw_voice["rate"] = 1.0
+        s["voice"] = _raw_voice; s["_voice_rate_normal_v18"] = True
+        _save("settings.json", s)
     if s.get("personality") not in PERSONALITIES: s["personality"] = DEFAULT_PERSONALITY
     s["voice"] = _voice_settings(s.get("voice"))
     s["live_session"] = _live_session_settings(s.get("live_session"))
@@ -1146,6 +1174,7 @@ def set_voice_settings(patch):
     for k in VOICE_DEFAULTS:
         if k in patch: merged[k] = patch[k]
     s["voice"] = _voice_settings(merged)
+    s["_voice_rate_normal_v18"] = True   # user ki apni pasand, migration band
     _save("settings.json", s)
     return s
 def set_live_session_settings(patch):
@@ -1302,13 +1331,18 @@ class LiveSession:
         self.started_at = self.ends_at = self.last_activity_at = None
         self.paused_at = None; self.pause_reason = ""
         self.last_summary = summary
-        self._pending_event = {"type": "ended", **summary}
+        self._pending_event = {"type": "ended",
+            "event_id": f"live-{summary['generation']}-ended-"
+                        + hashlib.sha1(summary["message"].encode()).hexdigest()[:10],
+            **summary}
         return summary
     def _pause_locked(self, now, reason, sensitive=False):
         self.state = "paused"; self.paused_at = now; self.pause_reason = reason
         if sensitive: self.sensitive_pauses += 1
         event = {"type": "paused", "reason": reason, "sensitive": sensitive,
                  "generation": self.generation,
+                 "event_id": f"live-{self.generation}-paused-"
+                             + hashlib.sha1(reason.encode()).hexdigest()[:10],
                  "message": f"⏸️ Live session pause ho gaya — wajah: {reason}"}
         self._pending_event = event
         return event
@@ -1476,27 +1510,18 @@ def parse_live_command(text):
     return None
 
 def live_command_reply(cmd, now=None):
-    """Live Session control hukum ka jawab (start/stop/pause/resume/status)."""
+    """Live Session control hukum ka jawab (start/stop/pause/resume/status).
+    v1.8: har action verify hota hai — fail ho to wajah jawab me saaf."""
     action = cmd["action"]
-    if action == "start":
-        dur = cmd.get("duration_minutes")
-        if dur is not None and dur not in LIVE_SESSION_DURATIONS:
-            return {"reply": (f"Session duration sirf 5, 10, 20 ya 30 minute ho sakta hai — "
-                              f"{dur} minute wala nahi chalega. Masalan: "
-                              "'20 minute ka live session shuru karo'"),
-                    "ok": False, "status": LIVE_SESSION.status(now)}
-        r = LIVE_SESSION.start(now=now, duration_minutes=dur)
-        return {"reply": r["message"], "ok": r["ok"], "status": r["status"]}
-    if action == "stop":
-        r = LIVE_SESSION.stop(now=now)
-        return {"reply": r["message"], "ok": r["ok"], "status": r["status"],
-                "summary": r.get("summary")}
-    if action == "pause":
-        r = LIVE_SESSION.pause(now=now)
-        return {"reply": r["message"], "ok": r["ok"], "status": r["status"]}
-    if action == "resume":
-        r = LIVE_SESSION.resume(now=now)
-        return {"reply": r["message"], "ok": r["ok"], "status": r["status"]}
+    if action in ("start", "stop", "pause", "resume"):
+        r = live_action(action, cmd.get("duration_minutes"), now=now)
+        reply = r["message"]
+        if action == "start" and not r["ok"] and cmd.get("duration_minutes") is not None \
+                and cmd["duration_minutes"] not in LIVE_SESSION_DURATIONS:
+            reply += ". Masalan: '20 minute ka live session shuru karo'"
+        return {"reply": reply, "ok": r["ok"], "status": r["status"],
+                "summary": r.get("summary"), "verified": r["verified"],
+                "fail_reason": r["fail_reason"]}
     st = LIVE_SESSION.status(now)   # status
     extra = ""
     if st["state"] == "off" and st.get("last_summary"):
@@ -1505,7 +1530,151 @@ def live_command_reply(cmd, now=None):
         extra = (f" Ab tak {st['commands']} hukum, {st['elapsed_mmss']} chala, "
                  f"planned {st['duration_minutes']} minute"
                  + (", auto-stop ON" if st["auto_stop"] else ", auto-stop band") + ".")
-    return {"reply": st["label"] + "." + extra, "ok": True, "status": st}
+    v = verify_live_action("status", st, st, True)
+    return {"reply": st["label"] + "." + extra, "ok": True, "status": st,
+            "verified": v["verified"], "fail_reason": v["fail_reason"]}
+
+# ---------------------------------------------------------------- v1.8
+# Rehan report 2026-12-20 ke PC-applicable hisse:
+# (1) call/report notification dedupe — aik report, aik notification;
+#     wahi cheez dobara aye to repeat notification band.
+# (2) transcript live save — caller (user) + AI dono taraf, har turn
+#     foran persistent (append-only file, crash par bhi mehfooz).
+# (3) TTS speed normal default + chhote bole gaye jawab (upar voice).
+# (4) Live Session action verify + fail ho to wajah saaf.
+NOTIFY_WINDOW_SECONDS = 1800       # 30 minute: wahi report dobara = dedupe
+class NotificationDedupe:
+    """Aik cheez, aik notification. Kind + normalized key ka hash window
+    ke andar dobara aye to naya notification NAHI banta — purana id wapas
+    milta hai, count barhta hai. Halat file me persistent hai taake app
+    restart ke baad bhi repeat notification na aye. Waqt bahar se diya
+    ja sakta hai (test ke liye)."""
+    def __init__(self, window_seconds=NOTIFY_WINDOW_SECONDS):
+        self.window_seconds = window_seconds
+        self._lock = threading.RLock()
+    @staticmethod
+    def key_id(kind, key_text):
+        norm = re.sub(r"\s+", " ", _scrub(str(key_text or "")).lower()).strip()
+        return hashlib.sha1(f"{kind}|{norm}".encode()).hexdigest()[:16]
+    def notify_once(self, kind, key_text, title="", body="", now=None):
+        now = time.time() if now is None else now
+        nid = self.key_id(kind, key_text)
+        with self._lock:
+            data = _load("notifications.json", {})
+            if not isinstance(data, dict): data = {}
+            # purani entries saaf karo (window se bahar wali)
+            data = {k: v for k, v in data.items()
+                    if isinstance(v, dict)
+                    and now - float(v.get("last_at", 0)) < self.window_seconds}
+            old = data.get(nid)
+            if old:
+                old["count"] = int(old.get("count", 1)) + 1
+                old["last_at"] = now
+                data[nid] = old; _save("notifications.json", data)
+                return {"id": nid, "kind": kind, "shown": False,
+                        "deduped": True, "count": old["count"],
+                        "title": old.get("title", title),
+                        "message": "Yehi notification pehle ja chuki hai — "
+                                   "repeat roka gaya (aik report, aik notification)"}
+            data[nid] = {"kind": kind, "title": str(title)[:120],
+                         "count": 1, "first_at": now, "last_at": now}
+            _save("notifications.json", data)
+            return {"id": nid, "kind": kind, "shown": True, "deduped": False,
+                    "count": 1, "title": str(title)[:120],
+                    "message": "Notification bhej di (pehli dafa)"}
+NOTIFICATIONS = NotificationDedupe()
+def notify_once(kind, key_text, title="", body="", now=None):
+    return NOTIFICATIONS.notify_once(kind, key_text, title, body, now=now)
+
+# ---- transcript: dono taraf live save, append-only, persistent
+_TRANSCRIPT_LOCK = threading.RLock()
+def append_transcript(chat_id, role, content, source="chat"):
+    """Har turn (user/caller + AI) foran transcript.jsonl me append +
+    fsync — jawab ka intzar kiye baghair user ki baat save, AI ka jawab
+    bante hi save. Secret scrubbed rehta hai. App crash/restart ho jaye
+    tab bhi transcript mehfooz hai (chats.json se alag, append-only)."""
+    entry = {"ts": _now_iso(), "chat_id": str(chat_id or ""),
+             "role": role, "source": source,
+             "content": _scrub(str(content or ""))}
+    with _TRANSCRIPT_LOCK:
+        _ensure(); pth = DATA_DIR / "transcript.jsonl"
+        with open(pth, "a", encoding="utf-8") as f:
+            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+            f.flush(); os.fsync(f.fileno())
+    return entry
+def read_transcript(chat_id=None, limit=200):
+    """Saved transcript parho (aakhri `limit` entries, purani se nayi)."""
+    pth = DATA_DIR / "transcript.jsonl"
+    out = []
+    try:
+        for line in pth.read_text(encoding="utf-8").splitlines():
+            try: e = json.loads(line)
+            except Exception: continue
+            if chat_id and e.get("chat_id") != str(chat_id): continue
+            out.append(e)
+    except Exception:
+        return []
+    return out[-max(1, int(limit)):]
+
+# ---- Live Session action verify + fail wajah
+def verify_live_action(action, before, after, ok, message=""):
+    """Action ke baad asal halat check karo — 'ho gaya' saboot ke saath.
+    Fail ho to wajah saaf: kya hona chahiye tha, asal me kya hai."""
+    b_state = (before or {}).get("state", "off")
+    a_state = (after or {}).get("state", "off")
+    want = {"start": "live", "stop": "off", "pause": "paused",
+            "resume": "live"}.get(action)
+    if action == "status":
+        good = bool((after or {}).get("label"))
+        return {"verified": good,
+                "fail_reason": "" if good else "Status label nahi mila — session halat parhi nahi gayi"}
+    if not ok:
+        why = {"start": f"session pehle se {b_state} hai (generation "
+                        f"{(before or {}).get('generation')}) — naya shuru nahi hua",
+               "stop": "koi session chal hi nahi raha tha — band karne ko kuch nahi",
+               "pause": f"session {b_state} hai, live nahi — pause nahi hua",
+               "resume": f"session {b_state} hai, paused nahi — resume nahi hua",
+               }.get(action, message or "action nahi hua")
+        return {"verified": False, "fail_reason": why}
+    if want and a_state != want:
+        return {"verified": False,
+                "fail_reason": f"action ke baad halat '{a_state}' hai, "
+                               f"'{want}' honi chahiye thi — verify fail"}
+    if action == "start" and (after or {}).get("generation") == (before or {}).get("generation"):
+        return {"verified": False,
+                "fail_reason": "generation nahi badla — naya session asal me shuru nahi hua"}
+    return {"verified": True, "fail_reason": ""}
+def live_action(action, duration_minutes=None, now=None):
+    """Live Session action chalao + verify karo. Har jawab me verified
+    (True/False) aur fail ho to fail_reason lazmi — andaza nahi."""
+    before = LIVE_SESSION.status(now)
+    if action == "start":
+        if duration_minutes is not None and duration_minutes not in LIVE_SESSION_DURATIONS:
+            return {"ok": False, "verified": False,
+                    "fail_reason": f"duration {duration_minutes} minute allowed nahi — "
+                                   "sirf 5, 10, 20 ya 30 minute",
+                    "message": "Session duration sirf 5, 10, 20 ya 30 minute ho sakta hai",
+                    "status": before}
+        r = LIVE_SESSION.start(now=now, duration_minutes=duration_minutes)
+    elif action == "stop":
+        r = LIVE_SESSION.stop(now=now)
+    elif action == "pause":
+        r = LIVE_SESSION.pause(now=now)
+    elif action == "resume":
+        r = LIVE_SESSION.resume(now=now)
+    else:
+        action = "status"
+        r = {"ok": True, "message": before["label"], "status": before}
+    after = r.get("status") or LIVE_SESSION.status(now)
+    v = verify_live_action(action, before, after, bool(r.get("ok")),
+                           r.get("message", ""))
+    out = dict(r); out.update(v); out["action"] = action
+    if not v["verified"] and v["fail_reason"]:
+        out["message"] = (r.get("message", "") +
+                          f"\n⚠️ Verify nahi hua — wajah: {v['fail_reason']}")
+    elif v["verified"] and action != "status":
+        out["message"] = r.get("message", "") + "\n✅ Verify ho gaya: " + after["label"]
+    return out
 
 # ---- voice: picker score (mobile Voice.scoreVoice ka mirror + Uzma/Asad)
 # JS wala scoreVoice() UI me yehi weights use karta hai — dono saath badlo.
@@ -1673,15 +1842,18 @@ def chunk_sentences(text, max_len=180):
             part = part[cut:].strip(" ,;")
         if part: out.append(part)
     return out
+VOICE_REPLY_MAX_CHARS = 160   # v1.8: bola gaya jawab chhota (normal speed par bhi)
 def summarize_for_voice(text):
-    """Awaz me chhota khulasa, tafseel screen par — lecture nahi (mobile mirror)."""
+    """Awaz me chhota khulasa, tafseel screen par — lecture nahi.
+    v1.8 (Rehan report 2026-12-20): hadd 280 -> 160 harf, taake bola
+    gaya jawab hamesha chhota rahe; poori tafseel screen par rehti hai."""
     clean = re.sub(r"\s+", " ", (text or "").strip())
-    if len(clean) <= 280: return clean
+    if len(clean) <= VOICE_REPLY_MAX_CHARS: return clean
     out = ""
     for sentence in re.split(r"(?<=[.!?۔])\s+", clean):
-        if len(out) + len(sentence) > 260: break
+        if len(out) + len(sentence) > VOICE_REPLY_MAX_CHARS - 30: break
         out = (out + " " + sentence).strip()
-    summary = out or clean[:260]
+    summary = out or clean[:VOICE_REPLY_MAX_CHARS - 30].rsplit(" ", 1)[0]
     return summary + " Baaki tafseel screen par hai."
 def spoken_chunks(text):
     """Jawab -> bolne wale jumlay (chhota khulasa + tayyar text + queue)."""
@@ -2259,7 +2431,7 @@ def get_chats(): return _load("chats.json", [])
 def save_chats(c): _save("chats.json", c)
 
 def handle_chat(text, chat_id=None, mock=False, _record_user=True, _depth=0, _style=True,
-                generation=None):
+                generation=None, source="chat"):
     t0 = time.time()
     # (3) garbled Roman Urdu safai: asal jumla chat me rehta hai, amal saaf par
     _original_text = text
@@ -2290,7 +2462,11 @@ def handle_chat(text, chat_id=None, mock=False, _record_user=True, _depth=0, _st
         chat = {"id": str(int(time.time()*1000)), "title": _record_text[:40] or "Nayi chat", "messages": []}
         chats.insert(0, chat)
     if _record_user:
-        chat["messages"].append({"role":"user","content":_record_text}); save_chats(chats)
+        # transcript live save: user/caller ki baat jawab se PEHLE persistent
+        chat["messages"].append({"role":"user","content":_record_text,
+                                 "ts":_now_iso()}); save_chats(chats)
+        if _depth == 0:
+            append_transcript(chat["id"], "user", _record_text, source=source)
     if not _sensitive_block:
         learn_from(text)
     def done(reply, intent, skill, engine, _record_phrase=True, **extra):
@@ -2321,7 +2497,12 @@ def handle_chat(text, chat_id=None, mock=False, _record_user=True, _depth=0, _st
         extra.setdefault("agent", route_agent(text, skill))
         if _original_text != text:
             extra.setdefault("cleaned_text", text)
-        chat["messages"].append({"role":"assistant","content":reply}); save_chats(chats)
+        if _depth == 0:
+            # AI taraf bhi foran persistent (multi-command ke hisay alag
+            # save nahi hotay — mila hua jawab aik dafa save hota hai)
+            chat["messages"].append({"role":"assistant","content":reply,
+                                     "ts":_now_iso()}); save_chats(chats)
+            append_transcript(chat["id"], "assistant", reply, source=source)
         return {"chat_id": chat["id"], "reply": reply, "intent": intent,
                 "skill": skill["id"] if skill else None, "engine": engine,
                 "spoken": spoken_chunks(reply), **extra}
@@ -2330,7 +2511,9 @@ def handle_chat(text, chat_id=None, mock=False, _record_user=True, _depth=0, _st
         r = live_command_reply(_live_cmd)
         return done(r["reply"], "COMMAND", SKILL_BY_ID.get("live-session"),
                     "Live Session (local timer/guard)", _record_phrase=False,
-                    live_session=r["status"], live_ok=r["ok"])
+                    live_session=r["status"], live_ok=r["ok"],
+                    live_verified=r.get("verified"),
+                    live_fail_reason=r.get("fail_reason", ""))
     # GENERATION GUARD: purane session ka hukum — reject, chalao mat
     if _stale:
         return done("⛔ " + _guard["reason"], "COMMAND",
@@ -2380,6 +2563,11 @@ def handle_chat(text, chat_id=None, mock=False, _record_user=True, _depth=0, _st
             if _lst["state"] in ("live", "paused"):
                 reply += LIVE_SESSION.footer()
                 _extra["live_session"] = _lst
+            # v1.8 fix: mila hua multi-command jawab bhi chat + transcript
+            # me save hota hai (pehle ye save hi nahi hota tha)
+            chat["messages"].append({"role":"assistant","content":reply,
+                                     "ts":_now_iso()}); save_chats(chats)
+            append_transcript(chat["id"], "assistant", reply, source=source)
             return {"chat_id": chat["id"], "reply": reply, "intent": "COMMAND",
                     "skill": None, "agent": None,
                     "spoken": spoken_chunks(reply),
@@ -2471,7 +2659,12 @@ def claude_report(task="", stuck="", error=""):
       f"SKILLS: {len(SKILLS)} registry me\nLESSONS: {len(m['lessons'])} save hain\n\n"
       "Note: is report me private chats, API keys ya passwords nahi hain.\nMeherbani kar ke masla theek kar ke naya version de dein.")
     mailto = "mailto:freerewards443@gmail.com?subject=" + urllib.parse.quote("Mahar AI Report") + "&body=" + urllib.parse.quote(body)
-    return {"body": body, "mailto": mailto}
+    # v1.8 dedupe: wahi report (kaam/atka/error/version) 30 minute ke
+    # andar dobara bane to naya notification nahi — aik report, aik
+    # notification. Report ka text phir bhi wapas milta hai.
+    notif = notify_once("report", f"{task}|{stuck}|{error}|{VERSION}",
+                        title="Mahar AI report tayyar hai", body=body[:200])
+    return {"body": body, "mailto": mailto, "notification": notif}
 
 def update_available(latest_tag):
     try: return int(str(latest_tag).rsplit("-", 1)[1]) > CURRENT_TAG_NUM
@@ -2531,7 +2724,7 @@ input.k{width:100%;padding:10px;margin:5px 0;border-radius:10px;border:1px solid
 .setsec h3{margin:4px 0 8px}
 @media(max-width:700px){#side{display:none}}
 </style></head><body>
-<header><img src="/mascot.png"><div><h1>Mahar AI — PC</h1><div class="sub" id="eng">Mahar AI PC v1.7 • Roman Urdu assistant • apni free API key lagao</div><div class="sub" id="livestatus">⚪ Live session band hai</div></div>
+<header><img src="/mascot.png"><div><h1>Mahar AI — PC</h1><div class="sub" id="eng">Mahar AI PC v1.8 • Roman Urdu assistant • apni free API key lagao</div><div class="sub" id="livestatus">⚪ Live session band hai</div></div>
 <div style="margin-left:auto"><button class="btn" id="livebtn" onclick="toggleLive()" title="Live Session shuru/band (aik click)">🔴 Live Session</button>
 <button class="btn" onclick="panel('settings')">⚙️ Settings</button>
 <button class="btn" onclick="panel('share')">📥 Share</button>
@@ -2555,9 +2748,9 @@ function add(t,who,meta){let d=document.createElement('div');d.className='msg '+
   b.onclick=()=>speakText(t);d.appendChild(b)}
  msgs.appendChild(d);msgs.scrollTop=msgs.scrollHeight}
 let _sending=false;
-async function send(){if(_sending)return;let t=inp.value.trim();if(!t)return;_sending=true;inp.value='';add(t,'me');try{
+async function send(source){if(_sending)return;let t=inp.value.trim();if(!t)return;_sending=true;inp.value='';add(t,'me');try{
  if(/^(ruko|ruk jao|chup|chup karo|band karo|bas karo|bas|stop|khamosh)\b/i.test(t))stopSpeaking();
- let r=await j('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:t,chat_id:cid,generation:liveGen})});
+ let r=await j('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:t,chat_id:cid,generation:liveGen,source:source||'chat'})});
  cid=r.chat_id;add(r.reply,'ai',r.engine+' • intent: '+r.intent+(r.agent?' • agent: '+r.agent:'')+(r.skill?' • skill: '+r.skill:''));
  if(r.live_session)renderLive(r.live_session);
  if(voicePrefs.enabled&&r.spoken&&r.spoken.length)speakChunks(r.spoken);
@@ -2578,7 +2771,7 @@ function _noteOnline(){let cur=navigator.onLine;
  _onlineTimer=setTimeout(()=>{if(navigator.onLine===cur&&cur!==_onlineState){
   _onlineState=cur;_onlineFlaps=0;
   document.getElementById('eng').textContent=cur?
-   'Mahar AI PC v1.7 • online hai':'Mahar AI PC v1.7 • offline — local kaam chalega, brain key wala jawab rukega'}},wait)}
+   'Mahar AI PC v1.8 • online hai':'Mahar AI PC v1.8 • offline — local kaam chalega, brain key wala jawab rukega'}},wait)}
 window.addEventListener('online',_noteOnline);
 window.addEventListener('offline',_noteOnline);
 async function loadChats(){let cs=await j('/api/chats');chats.innerHTML='';
@@ -2586,7 +2779,7 @@ async function loadChats(){let cs=await j('/api/chats');chats.innerHTML='';
   c.messages.forEach(m=>add(m.content,m.role=='user'?'me':'ai'))};chats.appendChild(b)})}
 function newChat(){cid=null;msgs.innerHTML='';add('Assalam-o-Alaikum! Main Mahar AI hoon. Hukum do.','ai')}
 async function panel(w){let p=document.getElementById('panel');p.style.display='block';
- if(w=='settings'){let st=await j('/api/settings');p.innerHTML=`<h3>⚙️ Settings (v${st.version||'1.7'})</h3>
+ if(w=='settings'){let st=await j('/api/settings');p.innerHTML=`<h3>⚙️ Settings (v${st.version||'1.8'})</h3>
   <input class=k id=setsearch placeholder="🔍 Settings dhoondho… masalan: awaaz, key, memory, duplicate"
    oninput="filterSettings(this.value)">
   <p id=setnone style="display:none">Is lafz ki koi setting nahi mili — dusra lafz try karo (awaaz / key / memory / safety).</p>
@@ -2611,7 +2804,7 @@ async function panel(w){let p=document.getElementById('panel');p.style.display='
    oninput="voiceSlider()" onchange="voiceSliderSave()"> <b id=vpitchval></b></label><br>
   <button class=btn onclick="previewVoice(pickVoice())">▶ Meri awaaz suno</button>
   <button class=btn onclick="stopSpeaking()">⏹ Ruko</button>
-  <button class=btn onclick="voiceReset()">↺ Default (rate 0.97, pitch 1.0, auto voice)</button>
+  <button class=btn onclick="voiceReset()">↺ Default (rate 1.0 (normal), pitch 1.0, auto voice)</button>
   <p id=vnote></p>
   <p>Sach: PC par wake word (hamesha sunna) aur screen-tap control nahi hai —
   🎙️ mic button dabao ge tab hi sunta hai (browser permission se).</p></div>
@@ -2649,7 +2842,7 @@ async function panel(w){let p=document.getElementById('panel');p.style.display='
   purana hukum reject ho jata hai.</p></div>
   <div class=setsec data-search="about version update mahar ai pc">
   <h3>ℹ️ About — version aur update</h3>
-  <p>Mahar AI PC v${st.version||'1.7'} (Windows + Linux, Python stdlib only)</p>
+  <p>Mahar AI PC v${st.version||'1.8'} (Windows + Linux, Python stdlib only)</p>
   <button class=btn onclick="upd()">⬆️ Update check</button></div>`;renderVoicePanel(st);
   let ln=document.getElementById('lsnote');if(ln)ln.textContent=st.live_session_note||'';
   if(st.live_status)renderLive(st.live_status)}
@@ -2700,11 +2893,27 @@ async function shareAct(a){let v=document.getElementById('sharetext').value.trim
 async function saveKey(x){let v=document.getElementById('k_'+x).value;
  let r=await j('/api/key',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({provider:x,key:v})});
  alert(r.message);panel('keys')}
-async function report(){let r=await j('/api/report');if(confirm('Report tayyar hai. Email khulegi, tum sirf Send dabana.\n\n'+r.body))location.href=r.mailto}
+// v1.8 notification dedupe: server faisla karta hai (aik report, aik
+// notification); browser Notification par tag bhi wahi id hai, is liye
+// repeat kabhi stack nahi hoti — purani wali hi replace hoti hai.
+async function notifyOnce(kind,key,title,body){try{
+ let r=await j('/api/notify',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({kind:kind,key:key,title:title,body:body})});
+ if(r.shown&&'Notification' in window&&Notification.permission=='granted')
+  new Notification(title,{body:body,tag:'mahar-'+kind+'-'+r.id});
+ return r}catch(e){return{shown:false,deduped:false}}}
+function askNotifyPermission(){if('Notification' in window&&Notification.permission=='default')
+ Notification.requestPermission().catch(()=>{})}
+async function report(){askNotifyPermission();let r=await j('/api/report');
+ let n=r.notification||{};
+ if(n.shown&&'Notification' in window&&Notification.permission=='granted')
+  new Notification('Mahar AI report tayyar hai',{body:'Send tum dabao ge',tag:'mahar-report-'+n.id});
+ let note=n.deduped?'\n\n(yehi report pehle tayyar hai — dobara notification nahi bheji)':'';
+ if(confirm('Report tayyar hai. Email khulegi, tum sirf Send dabana.'+note+'\n\n'+r.body))location.href=r.mailto}
 async function upd(){let r=await j('/api/update');alert(r.message+(r.url?'\n'+r.url:''))}
 // ---- Voice (TTS): browser speechSynthesis, mobile Voice.kt ka mirror.
 // Picker tartib: ur-PK Uzma/Asad neural > ur > hi > en (score_voice weights).
-let voicePrefs={enabled:false,voice_name:'',rate:0.97,pitch:1.0};
+let voicePrefs={enabled:false,voice_name:'',rate:1.0,pitch:1.0};  // rate 1.0 = normal raftaar
 let voicePreview='Assalam-o-Alaikum, main Mahar AI hoon. Ye meri awaaz hai, kaisi lagi?';
 let keepAlive=null;
 function scoreVoice(v){let tag=(v.lang||'').toLowerCase().replace('_','-'),n=(v.name||'').toLowerCase(),s=0;
@@ -2765,7 +2974,7 @@ function voiceSlider(){voicePrefs.rate=parseFloat(document.getElementById('vrate
  document.getElementById('vrateval').textContent=voicePrefs.rate.toFixed(2);
  document.getElementById('vpitchval').textContent=voicePrefs.pitch.toFixed(2)}
 function voiceSliderSave(){voiceSlider();saveVoicePrefs();previewVoice(pickVoice())}
-function voiceReset(){voicePrefs={enabled:voicePrefs.enabled,voice_name:'',rate:0.97,pitch:1.0};
+function voiceReset(){voicePrefs={enabled:voicePrefs.enabled,voice_name:'',rate:1.0,pitch:1.0};
  saveVoicePrefs();panel('settings')}
 function renderVoiceList(){let box=document.getElementById('vlist');if(!box)return;
  let vs=allVoices(),cur=pickVoice(),st=document.getElementById('vstatus');
@@ -2792,18 +3001,24 @@ if('speechSynthesis' in window)speechSynthesis.onvoiceschanged=()=>renderVoiceLi
 // ---- Live Session (v1.7): status hamesha header me, aik click band,
 // har second local poll taake timer/auto-stop foran dikhe.
 let liveGen=null,liveState='off';
+let seenLiveEvents=new Set();  // v1.8: wahi live event dobara chat me nahi
 function renderLive(st){if(!st)return;liveState=st.state;
  liveGen=(st.state=='live'||st.state=='paused')?st.generation:null;
  let el=document.getElementById('livestatus');if(el)el.textContent=st.label;
  let el2=document.getElementById('livestatus2');if(el2)el2.textContent=st.label;
  let b=document.getElementById('livebtn');
  if(b)b.textContent=st.state=='off'?'🔴 Live Session':'⏹ Live band karo';
- if(st.event&&st.event.message)add(st.event.message,'ai','Live Session')}
+ if(st.event&&st.event.message){let k=st.event.event_id||st.event.message;
+  if(!seenLiveEvents.has(k)){seenLiveEvents.add(k);add(st.event.message,'ai','Live Session')}}}
 async function pollLive(){try{renderLive(await j('/api/live-session'))}catch(e){}}
-async function toggleLive(){let act=liveState=='off'?'start':'stop';
+async function toggleLive(){askNotifyPermission();
+ let act=liveState=='off'?'start':'stop';
  let r=await j('/api/live-session',{method:'POST',headers:{'Content-Type':'application/json'},
  body:JSON.stringify({action:act})});
- add(r.message,'ai','Live Session');if(r.status)renderLive(r.status)}
+ // verify fail ho to wajah message me pehle se hai; wahi event dobara nahi
+ let k='toggle-'+act+'-'+((r.status&&r.status.generation)||'')+'-'+(r.message||'');
+ if(!seenLiveEvents.has(k)){seenLiveEvents.add(k);add(r.message,'ai','Live Session')}
+ if(r.status)renderLive(r.status)}
 async function saveLiveSettings(){let body={live_session:{
  duration_minutes:parseInt(document.getElementById('lsdur').value),
  auto_stop:document.getElementById('lsauto').checked,
@@ -2816,7 +3031,16 @@ async function saveLiveSettings(){let body={live_session:{
 setInterval(pollLive,1000);pollLive();
 function mic(){let SR=window.SpeechRecognition||window.webkitSpeechRecognition;
  if(!SR){alert('Is browser me voice typing nahi hai — Chrome/Edge try karo');return}
- let r=new SR();r.lang='ur-PK';r.onresult=e=>{inp.value=e.results[0][0].transcript;send()};r.start()}
+ // v1.8: bolte hue transcript live dikhta hai (interim), final par bhejta
+ // hai — server par caller + AI dono taraf transcript persistent save hai
+ let r=new SR();r.lang='ur-PK';r.interimResults=true;r.continuous=false;
+ r.onresult=e=>{let fin='',interim='';
+  for(let i=e.resultIndex;i<e.results.length;i++){
+   if(e.results[i].isFinal)fin+=e.results[i][0].transcript;
+   else interim+=e.results[i][0].transcript}
+  inp.value=fin||interim;
+  if(fin.trim()){inp.value=fin.trim();send('voice')}};
+ r.onerror=()=>{};r.start()}
 newChat();loadChats();loadVoicePrefs();
 </script></body></html>"""
 
@@ -2851,6 +3075,11 @@ class Handler(BaseHTTPRequestHandler):
             st["version"] = VERSION; st["sections"] = SETTINGS_SECTIONS
             self._json(st)
         elif p == "/api/live-session": self._json(LIVE_SESSION.status())
+        elif p == "/api/transcript":
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            self._json({"transcript": read_transcript(
+                (q.get("chat_id") or [None])[0],
+                int((q.get("limit") or ["200"])[0]))})
         elif p == "/api/settings/search":
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             self._json({"query": (q.get("q") or [""])[0],
@@ -2863,21 +3092,17 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         p = urllib.parse.urlparse(self.path).path
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length",0))) or b"{}")
-        if p == "/api/chat": self._json(handle_chat(body.get("text",""), body.get("chat_id"), body.get("mock",False), generation=body.get("generation")))
+        if p == "/api/chat": self._json(handle_chat(body.get("text",""), body.get("chat_id"), body.get("mock",False), generation=body.get("generation"), source=str(body.get("source","chat"))[:20]))
         elif p == "/api/live-session":
-            action = body.get("action", "status")
-            if action == "start":
-                dur = body.get("duration_minutes")
-                if dur is not None and dur not in LIVE_SESSION_DURATIONS:
-                    self._json({"ok": False, "message": "Session duration sirf 5, 10, 20 ya 30 minute ho sakta hai",
-                                "status": LIVE_SESSION.status()}, 400)
-                else:
-                    self._json(LIVE_SESSION.start(duration_minutes=dur))
-            elif action == "stop": self._json(LIVE_SESSION.stop())
-            elif action == "pause": self._json(LIVE_SESSION.pause())
-            elif action == "resume": self._json(LIVE_SESSION.resume())
-            else: self._json({"ok": True, "status": LIVE_SESSION.status(),
-                              "message": LIVE_SESSION.status()["label"]})
+            # v1.8: har action verify + fail wajah ke saath
+            r = live_action(body.get("action", "status"),
+                            body.get("duration_minutes"))
+            self._json(r, 200 if r.get("ok") else 400)
+        elif p == "/api/notify":
+            # v1.8 dedupe: aik cheez, aik notification (call/report/live)
+            self._json(notify_once(str(body.get("kind", "info"))[:40],
+                                   body.get("key", ""),
+                                   body.get("title", ""), body.get("body", "")))
         elif p == "/api/key":
             ok, msg = test_key(body["provider"], body["key"])
             if ok: set_key(body["provider"], body["key"])

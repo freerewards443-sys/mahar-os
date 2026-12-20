@@ -317,7 +317,7 @@ triggers: darwaza check karo, darwaza band hai
 
 class TestJarvisPC14(unittest.TestCase):
     def test_version_seed_and_planner_limits(self):
-        self.assertEqual(M.VERSION, "1.7")
+        self.assertEqual(M.VERSION, "1.8")
         self.assertEqual(len(M.SEED_MEMORY["lessons"]), 44)
         self.assertEqual((M.PLANNER_MAX_STEPS, M.PLANNER_MAX_RETRIES,
                           M.PLANNER_TIMEOUT_SECONDS), (15, 2, 120))
@@ -439,7 +439,7 @@ class TestJarvisPC14(unittest.TestCase):
         self.assertEqual(rh["share_action"], "summarize")
 
     def test_voice_defaults_settings_clamp_persist(self):
-        self.assertEqual(M.VOICE_DEFAULTS["rate"], 0.97)
+        self.assertEqual(M.VOICE_DEFAULTS["rate"], 1.0)  # v1.8 normal raftaar
         self.assertEqual(M.VOICE_DEFAULTS["pitch"], 1.0)
         self.assertFalse(M.VOICE_DEFAULTS["enabled"])  # andar text, Sunao/toggle se awaaz
         try:
@@ -448,7 +448,7 @@ class TestJarvisPC14(unittest.TestCase):
             self.assertEqual(s["voice"]["rate"], 1.3)   # hadd ke andar clamp
             self.assertEqual(s["voice"]["pitch"], 0.7)
             s = M.set_voice_settings({"rate": "galat", "pitch": None})
-            self.assertEqual(s["voice"]["rate"], 0.97)  # galat value = default
+            self.assertEqual(s["voice"]["rate"], 1.0)  # galat value = normal default
             self.assertEqual(s["voice"]["pitch"], 1.0)
             self.assertTrue(s["voice"]["enabled"])      # baaki pasand qaim
             self.assertEqual(M.get_settings()["voice"]["voice_name"], "Uzma")
@@ -456,7 +456,7 @@ class TestJarvisPC14(unittest.TestCase):
             self.assertEqual(M.get_settings()["voice"]["voice_name"], "Uzma")
         finally:
             M.set_voice_settings({"enabled": False, "voice_name": "",
-                                  "rate": 0.97, "pitch": 1.0})
+                                  "rate": 1.0, "pitch": 1.0})
             M.set_personality("brief")
         with self.assertRaises(ValueError):
             M.set_voice_settings("uzma")
@@ -529,7 +529,7 @@ class TestJarvisPC14(unittest.TestCase):
                        "▶ Suno", "Chuno", "🔊 Sunao", "speakChunks",
                        "onvoiceschanged", "id=vrate", "min=0.70", "max=1.30",
                        "id=vpitch", "max=1.40", "step=0.01",
-                       "rate:0.97", "pitch:1.0", "/api/speech"]:
+                       "rate:1.0", "pitch:1.0", "/api/speech"]:
             self.assertIn(needle, M.UI, needle)
         for needle in ["clone nahi", "Gemini ki Urdu awaaz is",
                        "Kokoro awaaz Hindi hai, Urdu"]:
@@ -549,7 +549,7 @@ class TestJarvisPC14(unittest.TestCase):
             return json.loads(urllib.request.urlopen(req, timeout=5).read())
         try:
             st = call("/api/settings")
-            self.assertEqual(st["voice"]["rate"], 0.97)
+            self.assertEqual(st["voice"]["rate"], 1.0)
             self.assertIn("clone nahi", st["voice_note"])
             st = call("/api/settings", {"voice": {"rate": 1.1, "pitch": 0.9}})
             self.assertEqual(st["voice"]["rate"], 1.1)
@@ -561,7 +561,7 @@ class TestJarvisPC14(unittest.TestCase):
         finally:
             srv.shutdown()
             M.set_voice_settings({"enabled": False, "voice_name": "",
-                                  "rate": 0.97, "pitch": 1.0})
+                                  "rate": 1.0, "pitch": 1.0})
 
 
 class TestMaharPC16Fixes(unittest.TestCase):
@@ -747,17 +747,17 @@ class TestMaharPC16Fixes(unittest.TestCase):
         for needle in ["id=setsearch", "filterSettings", "class=setsec",
                        "Aam — personality", "Awaaz — voice", "Dimaag — API key",
                        "Memory — pasand", "Safety — confirmation",
-                       "About — version", "v1.7", "wake word"]:
+                       "About — version", "v1.8", "wake word"]:
             self.assertIn(needle, M.UI, needle)
 
-    def test_version_17_everywhere(self):
-        self.assertEqual(M.VERSION, "1.7")
-        self.assertIn("Mahar AI PC 1.7", M.claude_report()["body"])
-        self.assertIn("v1.7", M.UI)
-        # update check khud ko update na bataye (v1.7 = pc-8)
-        self.assertFalse(M.update_available("pc-7"))
+    def test_version_18_everywhere(self):
+        self.assertEqual(M.VERSION, "1.8")
+        self.assertIn("Mahar AI PC 1.8", M.claude_report()["body"])
+        self.assertIn("v1.8", M.UI)
+        # update check khud ko update na bataye (v1.8 = pc-9)
         self.assertFalse(M.update_available("pc-8"))
-        self.assertTrue(M.update_available("pc-9"))
+        self.assertFalse(M.update_available("pc-9"))
+        self.assertTrue(M.update_available("pc-10"))
 
 class TestLiveSessionPC17(unittest.TestCase):
     """v1.7 Live Session (Joyride technique, MIT): timer/auto-stop/idle
@@ -1031,6 +1031,161 @@ class TestLiveSessionPC17(unittest.TestCase):
             self.assertTrue(stop["ok"])
             self.assertEqual(stop["summary"]["commands"], 1)
             self.assertEqual(call("/api/live-session")["state"], "off")
+        finally:
+            srv.shutdown()
+
+
+class TestZZPC18(unittest.TestCase):
+    """v1.8 (Rehan report 2026-12-20, PC hisse): notification dedupe,
+    transcript dono taraf live save, TTS normal + chhota jawab,
+    Live Session verify + fail wajah, training 44 lessons/61 skills."""
+
+    def setUp(self):
+        M.LIVE_SESSION = M.LiveSession()
+
+    def tearDown(self):
+        M.LIVE_SESSION = M.LiveSession()
+
+    def test_notification_dedupe_aik_report_aik_notification(self):
+        key = "call-report-dedupe-test-" + str(os.getpid())
+        r1 = M.notify_once("report", key, "Report", now=100000)
+        r2 = M.notify_once("report", key, "Report", now=100100)
+        r3 = M.notify_once("report", "  " + key.upper() + "  ", "Report",
+                           now=100200)   # wahi cheez, likhai ka farq nahi
+        self.assertTrue(r1["shown"]); self.assertFalse(r1["deduped"])
+        self.assertFalse(r2["shown"]); self.assertTrue(r2["deduped"])
+        self.assertEqual(r1["id"], r2["id"]); self.assertEqual(r2["count"], 2)
+        self.assertTrue(r3["deduped"]); self.assertEqual(r3["count"], 3)
+        # window guzar jaye to nayi notification ja sakti hai
+        r4 = M.notify_once("report", key, "Report",
+                           now=100200 + M.NOTIFY_WINDOW_SECONDS + 10)
+        self.assertTrue(r4["shown"])
+        # claude_report: wahi report dobara = deduped, text phir bhi milta hai
+        a = M.claude_report("dedupe kaam xyz", "atka xyz", "")
+        b = M.claude_report("dedupe kaam xyz", "atka xyz", "")
+        self.assertEqual(a["notification"]["id"], b["notification"]["id"])
+        self.assertTrue(b["notification"]["deduped"])
+        self.assertIn("dedupe kaam xyz", b["body"])
+        for needle in ["notifyOnce", "seenLiveEvents", "mahar-report-",
+                       "tag:'mahar-'"]:
+            self.assertIn(needle, M.UI, needle)
+
+    def test_transcript_dono_taraf_live_persistent(self):
+        r = M.handle_chat("waqt kya hai", mock=True, source="voice")
+        tr = M.read_transcript(r["chat_id"])
+        self.assertEqual([e["role"] for e in tr], ["user", "assistant"])
+        self.assertEqual(tr[0]["content"], "waqt kya hai")
+        self.assertEqual(tr[0]["source"], "voice")       # caller taraf
+        self.assertTrue(tr[1]["content"])                # AI taraf
+        self.assertTrue(all(e["ts"] for e in tr))
+        # file asal me disk par hai (restart ke baad bhi parhi jati hai)
+        self.assertTrue((M.DATA_DIR / "transcript.jsonl").exists())
+        # chat messages par bhi ts hai
+        chat = next(c for c in M.get_chats() if c["id"] == r["chat_id"])
+        self.assertTrue(all(m.get("ts") for m in chat["messages"]))
+        # multi-command mila jawab bhi save (pehle save nahi hota tha)
+        r2 = M.handle_chat("waqt kya hai aur phir tareekh kya hai", mock=True)
+        tr2 = M.read_transcript(r2["chat_id"])
+        self.assertEqual([e["role"] for e in tr2], ["user", "assistant"])
+        self.assertIn("1.", tr2[1]["content"])
+        chat2 = next(c for c in M.get_chats() if c["id"] == r2["chat_id"])
+        self.assertEqual(chat2["messages"][-1]["role"], "assistant")
+        # backup me transcript, import par duplicate nahi
+        bak = M.export_backup()
+        self.assertTrue(bak["transcript"])
+        before = len(M.read_transcript(limit=100000))
+        M.import_backup(bak)
+        self.assertEqual(len(M.read_transcript(limit=100000)), before)
+        for needle in ["interimResults", "send('voice')"]:
+            self.assertIn(needle, M.UI, needle)
+
+    def test_tts_normal_speed_chhota_jawab(self):
+        self.assertEqual(M.VOICE_DEFAULTS["rate"], 1.0)   # normal raftaar
+        self.assertIn("rate:1.0", M.UI)
+        self.assertIn("rate 1.0 (normal)", M.UI)
+        long_reply = " ".join(f"Ye jumla number {i} hai aur tafseel lambi hai."
+                              for i in range(1, 15))
+        summary = M.summarize_for_voice(long_reply)
+        self.assertLessEqual(len(summary), M.VOICE_REPLY_MAX_CHARS)
+        self.assertTrue(summary.endswith("Baaki tafseel screen par hai."))
+        # chhota jawab waisa hi bolta hai, kata nahi
+        self.assertEqual(M.summarize_for_voice("Ho gaya."), "Ho gaya.")
+
+    def test_live_action_verify_fail_wajah(self):
+        r = M.live_action("start", 10, now=200000)
+        self.assertTrue(r["ok"]); self.assertTrue(r["verified"])
+        self.assertEqual(r["fail_reason"], "")
+        self.assertIn("✅ Verify ho gaya", r["message"])
+        # dobara start = fail + wajah saaf
+        r2 = M.live_action("start", 10, now=200010)
+        self.assertFalse(r2["ok"]); self.assertFalse(r2["verified"])
+        self.assertIn("pehle se", r2["fail_reason"])
+        self.assertIn("⚠️ Verify nahi hua — wajah:", r2["message"])
+        # galat duration = fail + wajah
+        M.live_action("stop", now=200020)
+        r3 = M.live_action("start", 7, now=200030)
+        self.assertFalse(r3["verified"]); self.assertIn("7 minute", r3["fail_reason"])
+        # band session band karna / resume = fail wajah
+        r4 = M.live_action("stop", now=200040)
+        self.assertFalse(r4["verified"]); self.assertIn("chal hi nahi", r4["fail_reason"])
+        r5 = M.live_action("resume", now=200050)
+        self.assertFalse(r5["verified"]); self.assertIn("paused nahi", r5["fail_reason"])
+        # chat hukum se bhi verify fields aate hain
+        chat = M.handle_chat("live session shuru karo", mock=True)
+        self.assertTrue(chat["live_verified"])
+        self.assertIn("✅ Verify ho gaya", chat["reply"])
+        chat2 = M.handle_chat("live session shuru karo", mock=True)
+        self.assertFalse(chat2["live_verified"])
+        self.assertTrue(chat2["live_fail_reason"])
+        M.handle_chat("live session band karo", mock=True)
+
+    def test_training_44_lessons_61_skills_backup(self):
+        import json
+        self.assertEqual(len(M.SEED_MEMORY["lessons"]), 44)
+        path = os.path.join(os.path.dirname(__file__), "..", "training",
+                            "backup-2026-12-20.json")
+        with open(path, encoding="utf-8") as f:
+            bak = json.load(f)
+        self.assertEqual(len(bak["memory"]["lessons"]), 44)
+        self.assertEqual(len(bak["learned_skills"]), 61)
+        r = M.import_backup(bak)      # merge, overwrite nahi
+        self.assertTrue(r["ok"], r)
+        self.assertGreaterEqual(len(M.learned_skills()), 61)
+        self.assertGreaterEqual(len(M.get_memory()["lessons"]), 44)
+
+    def test_v18_http_endpoints(self):
+        import json, threading, urllib.error, urllib.request
+        from http.server import ThreadingHTTPServer
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), M.Handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{srv.server_address[1]}"
+        def call(path, body=None):
+            req = urllib.request.Request(
+                base + path,
+                data=json.dumps(body).encode() if body is not None else None,
+                headers={"Content-Type": "application/json"})
+            try:
+                return json.loads(urllib.request.urlopen(req, timeout=5).read())
+            except urllib.error.HTTPError as e:
+                return json.loads(e.read())
+        try:
+            n1 = call("/api/notify", {"kind": "call", "key": "http-dedupe-1",
+                                      "title": "Call report"})
+            n2 = call("/api/notify", {"kind": "call", "key": "http-dedupe-1",
+                                      "title": "Call report"})
+            self.assertTrue(n1["shown"]); self.assertTrue(n2["deduped"])
+            chat = call("/api/chat", {"text": "waqt kya hai", "mock": True,
+                                      "source": "voice"})
+            tr = call("/api/transcript?chat_id=" + chat["chat_id"])["transcript"]
+            self.assertEqual([e["role"] for e in tr], ["user", "assistant"])
+            st = call("/api/live-session", {"action": "start",
+                                            "duration_minutes": 5})
+            self.assertTrue(st["verified"])
+            bad = call("/api/live-session", {"action": "start",
+                                             "duration_minutes": 5})
+            self.assertFalse(bad["verified"]); self.assertTrue(bad["fail_reason"])
+            self.assertTrue(call("/api/live-session",
+                                 {"action": "stop"})["verified"])
         finally:
             srv.shutdown()
 

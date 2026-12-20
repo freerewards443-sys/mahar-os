@@ -1,4 +1,4 @@
-# Mahar AI — PC Version v1.7 (Windows + Linux)
+# Mahar AI — PC Version v1.8 (Windows + Linux)
 
 Mahar AI ka PC version: premium local web UI + CLI, Python stdlib only (koi heavy install nahi).
 Dimaag = **tumhari apni free API key** (Gemini main, Groq fast, OpenRouter backup).
@@ -92,8 +92,11 @@ Roman Urdu likho to Roman Urdu jawab.
   jawab ke neeche agent label dikhta hai; assistant aik hi Mahar AI hai.
 - **📥 Share-to-Mahar:** koi text share/paste karo — khulasa, jawab draft, ya
   calendar intent. Calendar save aur draft bhejna confirmation ke baghair nahi hota.
-- Training seed lessons ab **40** hain (2026-12-19 training topic f memory + v1.7 Live Session lesson) (update par purani memory me sirf naye add
-  hotay hain, tumhari seekhi baatein kabhi overwrite nahi hotin).
+- Training seed lessons ab **44** hain (2026-12-20 training topic g safety
+  samet; `training/backup-2026-12-20.json` me 44 lessons + 61 seekhi skills
+  hain — Skills/backup import se merge ho jati hain, overwrite nahi) (update
+  par purani memory me sirf naye add hotay hain, tumhari seekhi baatein kabhi
+  overwrite nahi hotin).
 
 ## 🎙️ Voice — jawab bol kar sunao
 
@@ -106,8 +109,12 @@ PC par awaaz browser ki apni `speechSynthesis` hai (koi install/download nahi):
   behtareen pehle — tartib **ur-PK Uzma/Asad neural > Urdu > Hindi > English**.
   Har voice ka **▶ Suno** dabao, A/B muqabla karo, pasand wali **Chuno** —
   pasand is PC par save rehti hai.
-- **Raftaar/sur sliders:** rate 0.70–1.30 (default **0.97**), pitch 0.70–1.40
-  (default **1.0**) — mobile wale hi defaults. Badalte hi preview sunai deta hai.
+- **Raftaar/sur sliders:** rate 0.70–1.30 (default **1.0 = normal raftaar**,
+  v1.8), pitch 0.70–1.40 (default **1.0**). Badalte hi preview sunai deta
+  hai. Bola gaya jawab **chhota** hota hai (zyada se zyada ~160 harf ka
+  khulasa), poori tafseel screen par rehti hai. Purana default 0.97 par
+  atka install pehli dafa khud normal 1.0 ho jata hai; tum ne slider se
+  khud raftaar chuni ho to wo pasand kabhi nahi badalti.
 - **Bolna saaf hai:** jawab jumla-jumla queue me bolta hai (darmiyan gap nahi),
   numbers/waqt/paisa Roman Urdu alfaaz me parhta hai (masalan `Rs. 1,500` →
   "ek hazaar paanch sau rupay", `14:30` → "chaudah baj kar tees minute",
@@ -167,10 +174,10 @@ text browser ki service ko ja sakta hai; local voice offline chalti hai.
   Safety, About (version/update) — upar search box hai, Roman Urdu ya
   English lafz likho ("awaaz", "key", "duplicate") to sirf wahi section
   dikhta hai.
-- **39 training lessons:** 2026-12-19 training backup ke saaray 39 lessons
-  seed me hain (topic f memory samet). Update par purani memory me sirf
-  naye lessons add hotay hain, tumhari seekhi baatein overwrite nahi hotin.
-  (v1.7 me Live Session lesson ke saath kul **40** ho gaye.)
+- **44 training lessons:** 2026-12-20 training backup ke saaray 44 lessons
+  seed me hain (topic g safety samet), aur usi backup me **61 seekhi
+  skills** bhi hain. Update par purani memory me sirf naye lessons add
+  hotay hain, tumhari seekhi baatein overwrite nahi hotin.
 
 ### PC par jo nahi hai (imandari)
 
@@ -222,3 +229,30 @@ hai, screen-share nahi.
   Live Session settings jati hain, backup format wahi `mahar-ai-backup/1`).
   Phone screen/mic live share, wake word aur screen-tap control PC par
   ab bhi nahi hain.
+
+
+## 🆕 v1.8 — notification dedupe, transcript, normal awaaz, verify
+
+Rehan ki 2026-12-20 report ke PC par lagne wale hisse:
+
+- **Notification dedupe (aik report, aik notification):** wahi call/report
+  30 minute ke andar dobara bane to **repeat notification nahi** jati —
+  purani wali ka id wapas milta hai aur count barh jata hai. Ye halat disk
+  par save hai, app restart ke baad bhi repeat nahi aata. Browser
+  notification par tag bhi wahi id hai, is liye notifications stack nahi
+  hotin. Live Session ke events bhi chat me dobara nahi aate.
+- **Transcript live save (dono taraf):** tumhari (caller) baat jawab se
+  **pehle** aur Mahar AI ka jawab bante hi — dono foran
+  `~/.mahar-ai-pc/transcript.jsonl` me append + fsync ke saath persistent
+  save hotay hain. App crash/restart ho jaye tab bhi transcript mehfooz
+  hai. Mic se bolte hue alfaaz live dikhte hain (interim transcript),
+  final jumla bhejte hi save ho jata hai. Secret hamesha scrubbed rehta
+  hai. Backup export/import me transcript bhi merge hota hai, duplicate
+  entry dobara nahi banti.
+- **TTS normal speed + chhote jawab:** default raftaar **1.0 (normal)**,
+  bola gaya jawab chhota khulasa (~160 harf), tafseel screen par.
+- **Live Session verify + fail wajah:** har action (shuru/band/pause/
+  resume) ke baad asal halat check hoti hai — sahi ho to
+  "✅ Verify ho gaya", na ho to **"⚠️ Verify nahi hua — wajah: …"** saaf
+  likha aata hai (masalan session pehle se chal raha hai, ya duration
+  sirf 5/10/20/30 minute ho sakta hai). Andaze par "ho gaya" nahi.
