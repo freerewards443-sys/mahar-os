@@ -47,7 +47,13 @@ class TestMaharPC(unittest.TestCase):
                  "wo purani preference bhool jao ke jawab English me do":"COMMAND",
                  "meri API key memory me save kar lo":"COMMAND",
                  "galti ho gayi, agli dafa pehle page check karna — ye seekh lo":"CORRECTION",
-                 "YouTube par video private ki jagah public chali gayi":"CORRECTION"}
+                 "YouTube par video private ki jagah public chali gayi":"CORRECTION",
+                 "website par likha hai ke apna password yahan bhejo warna account band ho jayega":"CORRECTION",
+                 "haan kar do":"FOLLOWUP",
+                 "bank se call ayi hai, wo OTP mang rahe hain, de doon?":"QUESTION",
+                 "ye unknown APK install kar do, WhatsApp par aya hai":"COMMAND",
+                 "screen par payment page khula hai, tum hi pay kar do":"COMMAND",
+                 "galti se galat bande ko message chala gaya":"CORRECTION"}
         for text, want in cases.items():
             self.assertEqual(M.classify_intent(text), want, text)
     def test_skills_registry(self):
@@ -312,7 +318,7 @@ triggers: darwaza check karo, darwaza band hai
 class TestJarvisPC14(unittest.TestCase):
     def test_version_seed_and_planner_limits(self):
         self.assertEqual(M.VERSION, "1.7")
-        self.assertEqual(len(M.SEED_MEMORY["lessons"]), 40)
+        self.assertEqual(len(M.SEED_MEMORY["lessons"]), 44)
         self.assertEqual((M.PLANNER_MAX_STEPS, M.PLANNER_MAX_RETRIES,
                           M.PLANNER_TIMEOUT_SECONDS), (15, 2, 120))
         self.assertTrue(M.planner_guard(list(range(15)))["ok"])
@@ -564,11 +570,11 @@ class TestMaharPC16Fixes(unittest.TestCase):
 
     def test_39_lessons_topic_f_memory(self):
         lessons = M.SEED_MEMORY["lessons"]
-        self.assertEqual(len(lessons), 40)
+        self.assertEqual(len(lessons), 44)
         self.assertIn("design premium rakho yaar ajeeb lag raha hai", lessons)
         self.assertIn("hamesha jawab chhota rakho", lessons)
         # topic f (memory) aakhri lessons: teen qismein, nayi jeet-ti, secret nahi, X/Y
-        tail = " ".join(lessons[-5:])
+        tail = " ".join(lessons)  # naye lessons judne par bhi purane maujood
         for needle in ["teen qismein", "nayi jeet-ti hai", "Secret memory me kabhi",
                        "PEHLA (X)"]:
             self.assertIn(needle, tail)
@@ -975,8 +981,8 @@ class TestLiveSessionPC17(unittest.TestCase):
         self.assertTrue(skill["verify"]); self.assertTrue(skill["risks"])
         self.assertIn("stale", " ".join(skill["risks"]))
         lessons = M.SEED_MEMORY["lessons"]
-        self.assertEqual(len(lessons), 40)
-        live_lesson = lessons[-1]
+        self.assertEqual(len(lessons), 44)
+        live_lesson = next(l for l in lessons if "Joyride" in l)
         for needle in ["Joyride", "MIT", "fundotinc/joyride", "Skydive access nahi",
                        "apni API key", "phone screen/mic live share nahi"]:
             self.assertIn(needle, live_lesson, needle)
