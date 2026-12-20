@@ -205,7 +205,7 @@ object Lessons {
             app = app.ifBlank { existing.app }, labels = labels,
             verify = cleanVerify.ifBlank { existing.verify })
         val out = list.filter { it.key != existing.key } + updated
-        return out.takeLast(40) to
+        return out.takeLast(80) // 44 seed lessons + user ki apni to
             if (sameSteps) RecordOutcome.SAME
             else RecordOutcome.VERSION_BUMP
     }
@@ -334,7 +334,7 @@ object Lessons {
     fun mergeLessons(existing: List<String>, incoming: List<String>): List<String> {
         val out = existing.toMutableList()
         for (l in incoming) { val c = l.trim(); if (c.isNotBlank() && c !in out) out.add(c) }
-        return out.takeLast(40)
+        return out.takeLast(80) // 44 seed lessons + user ki apni
     }
 
     /**
