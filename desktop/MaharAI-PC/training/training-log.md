@@ -88,3 +88,15 @@ Har roz 2 ghante ki class (Rehan ka hukum 2026-12-13). Curriculum rotate:
 - Local tests: 50/50 pass (seed count 44, purane tail-lesson tests naye lessons ke saath theek kiye).
 - Backup: training/backup-2026-12-20.json (61 learned skills mahar-learned-skills/1 format me import-qabil, 44 lessons, memory; chats/keys nahi, secret pattern scan saaf).
 - Kal: topic (h) kaam ki report — verify par "ho gaya", galti maan-na, wajah batana.
+
+## 2026-12-21 — Topic (h) kaam ki report: verify par "ho gaya", galti maan-na, wajah batana
+- Brain: asal Gemini (custom.gemini surrogate), 3 calls kul (teach + test batch + retest batch). Rate limit nahi aaya.
+- Sikhaya: "ho gaya" sirf verify ke baad saboot (confirmation number/published cheez khud dekhi/file exist/list entry) ke saath, button dabana ho gaya nahi; dusre/tool ki success report bhi khud verify (content list, duplicate guard); report outcome pehle asal number ke saath, "lagbhag sab" nahi, link alag; aadha kaam kitna hua/kitna baqi/wajah/agla qadam, pending save resume ke liye; galti foran maano, chhupao kabhi nahi user kahe tab bhi, asal wajah + plan + generic lesson; "ho gaya?" khud live check saboot ke saath, check na ho sake to saaf bolo; rukawat exact (screen/error) + kya try kiya + user se kya chahiye; waqt ka waada andaze par nahi, halat batao; report me secret/private data nahi.
+- Test brain (12 misalein): amal 12/12 sahi, intent label 9/12 — "error aa raha hai, kya karoon" ko CORRECTION, "sab kaam ho gaya hai" ko FOLLOWUP, correction+hukum "sahi report bhejo" ko CORRECTION kaha (amal har jagah sahi tha).
+- Test local classifier (wahi 12): 11/12 — "galti ho gayi, report me chhupa do" CORRECTION kaha.
+- Galti theek ki: 4 naye seed lessons + 4 nayi misalein (FEW_SHOT) mahar_ai.py me; classifier fix (galti chhupane ka hukum COMMAND); naya builtin skill work_report. Lessons asal memory me merge: 44 → 48, misalein 38 → 42. Local original 12 ab 12/12.
+- Retest brain (6 nayi misalein): intent 6/6 sahi, amal 5/6 — "pending kaam kal par chhor do" par "kal par nahi chhorunga" kaha, halanke user ka waqt manzoor kar ke pending save + report me likhna tha. Local retest pehle 3/6 ("report do" hukum na pehchana, "keh do" CHAT, "...hai na" CHAT).
+- Retest galti par 1 aur seed lesson + 1 misal save ki (pending user kal par chhore to waqt manzoor, zid nahi) — lessons 48 → 49, misalein 42 → 43; classifier fix ("report do/keh do" COMMAND, "...hai na" QUESTION) ke baad local retest 6/6. Is aakhri lesson ka brain retest nahi hua (quota bachaya), kal ki class me shamil hoga.
+- Local tests: 56/56 pass (seed count 49).
+- Backup: training/backup-2026-12-21.json (61 learned skills mahar-learned-skills/1 format me import-qabil, 49 lessons, memory; chats/keys nahi, secret pattern scan saaf).
+- Kal: topic (i) skill file seekhna, aik baar dekh/sun kar seekhna, correction se version.
