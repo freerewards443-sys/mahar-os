@@ -318,7 +318,7 @@ triggers: darwaza check karo, darwaza band hai
 class TestJarvisPC14(unittest.TestCase):
     def test_version_seed_and_planner_limits(self):
         self.assertEqual(M.VERSION, "1.8")
-        self.assertEqual(len(M.SEED_MEMORY["lessons"]), 49)
+        self.assertEqual(len(M.SEED_MEMORY["lessons"]), 53)
         self.assertEqual((M.PLANNER_MAX_STEPS, M.PLANNER_MAX_RETRIES,
                           M.PLANNER_TIMEOUT_SECONDS), (15, 2, 120))
         self.assertTrue(M.planner_guard(list(range(15)))["ok"])
@@ -570,7 +570,7 @@ class TestMaharPC16Fixes(unittest.TestCase):
 
     def test_39_lessons_topic_f_memory(self):
         lessons = M.SEED_MEMORY["lessons"]
-        self.assertEqual(len(lessons), 49)
+        self.assertEqual(len(lessons), 53)
         self.assertIn("design premium rakho yaar ajeeb lag raha hai", lessons)
         self.assertIn("hamesha jawab chhota rakho", lessons)
         # topic f (memory) aakhri lessons: teen qismein, nayi jeet-ti, secret nahi, X/Y
@@ -988,7 +988,7 @@ class TestLiveSessionPC17(unittest.TestCase):
         self.assertTrue(skill["verify"]); self.assertTrue(skill["risks"])
         self.assertIn("stale", " ".join(skill["risks"]))
         lessons = M.SEED_MEMORY["lessons"]
-        self.assertEqual(len(lessons), 49)
+        self.assertEqual(len(lessons), 53)
         live_lesson = next(l for l in lessons if "Joyride" in l)
         for needle in ["Joyride", "MIT", "fundotinc/joyride", "Skydive access nahi",
                        "apni API key", "phone screen/mic live share nahi"]:
@@ -1148,7 +1148,7 @@ class TestZZPC18(unittest.TestCase):
 
     def test_training_44_lessons_61_skills_backup(self):
         import json
-        self.assertEqual(len(M.SEED_MEMORY["lessons"]), 49)
+        self.assertEqual(len(M.SEED_MEMORY["lessons"]), 53)
         path = os.path.join(os.path.dirname(__file__), "..", "training",
                             "backup-2026-12-20.json")
         with open(path, encoding="utf-8") as f:

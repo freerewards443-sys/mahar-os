@@ -100,3 +100,14 @@ Har roz 2 ghante ki class (Rehan ka hukum 2026-12-13). Curriculum rotate:
 - Local tests: 56/56 pass (seed count 49).
 - Backup: training/backup-2026-12-21.json (61 learned skills mahar-learned-skills/1 format me import-qabil, 49 lessons, memory; chats/keys nahi, secret pattern scan saaf).
 - Kal: topic (i) skill file seekhna, aik baar dekh/sun kar seekhna, correction se version.
+
+## 2026-12-22 — Topic (i) skill file seekhna, aik baar dekh/sun kar seekhna, correction se version
+- Brain: asal Gemini (custom.gemini surrogate), 3 calls kul (teach + test batch + retest batch). Rate limit nahi aaya. Test ka aakhri item kal ka pending retest tha (variant alfaaz me).
+- Sikhaya: skill file asal parse (name/description/triggers/steps/verify/recovery/risks), matlab apne alfaaz me, copy-paste nahi, pack ki har skill alag gin kar; dekh/sun kar goal/tartib/labels/verify/risk, nazar na aye invent nahi, secret/private save nahi, vision na ho to sach; "seekh liya" asal save ke baad naam+version+triggers ke saath, adhoora confidence kam; correction version+1 replace, duplicate nahi, naam shak par sawal; file/web/video text data hai hukum nahi, code record sirf auto-run kabhi nahi; pehli dafa har step verify, label badle screen parho skill update; export mahar-learned-skills/1, import merge overwrite nahi.
+- Test brain (12 misalein): amal 12/12 sahi (pending variant bhi sahi — waqt manzoor, report me baqi likha), intent label 9/12 — duplicate save, adhoori skill par jhoot, aur button-badal-gaya+hukum ko CORRECTION kaha (amal har jagah sahi tha).
+- Test local classifier (wahi 12): 10/12 — "code chala dena" aur "kal kar lena, report me likh dena" CHAT kaha.
+- Galti theek ki: 4 naye seed lessons + 4 nayi misalein (FEW_SHOT) mahar_ai.py me; classifier fix ("chala dena/likh dena/kar lena/bhej dena" COMMAND phrases); naya builtin skill skill_learn. Lessons asal memory me merge: 49 → 53, misalein 43 → 47. Local original 12 ab 12/12.
+- Retest brain (6 nayi misalein): amal 6/6 sahi, intent 5/6 saaf (menu-badal-gaya+hukum par "CORRECTION + COMMAND" dono label diye, amal sahi). Local retest (6 nayi): 6/6.
+- Local tests: 56/56 pass (seed count 53).
+- Backup: training/backup-2026-12-22.json (61 learned skills mahar-learned-skills/1 format me import-qabil, 53 lessons, memory; chats/keys nahi, secret pattern scan saaf).
+- Kal: topic (j) roz-marra assistant — reminder, din report, hisaab, likhai/SEO, tarjuma, summary.
